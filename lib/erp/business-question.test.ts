@@ -75,6 +75,10 @@ describe("business questions preserve measures, scope and supporting records", (
     expect(plan).toMatchObject({ source: "posTickets", timeRange: range, view: "summary" });
     const spec = buildBusinessSpec(plan);
     expect(requestFidelityIssue(intent, spec)).toBeNull();
+    const localStart = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santo_Domingo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(range.from));
+    expect(String(spec.elements.root.props.subtitle)).toContain(localStart);
+    expect(String(spec.elements.root.props.subtitle)).toContain("hora RD");
+    expect(String(spec.elements.root.props.subtitle)).not.toContain("UTC");
     const detail = Object.values(spec.elements).find((element) => element.type === "DataTable")!;
     const records = detail.props.data as Record<string, unknown>[];
     expect(records).toHaveLength(4);

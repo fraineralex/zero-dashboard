@@ -39,6 +39,12 @@ const periodValue = (period: BusinessPlan["period"], today: string) => period ==
 const periodLabel = (period: BusinessPlan["period"], today: string) => period === "today" ? `Hoy · ${today}` : period === "yesterday" ? `Ayer · ${yesterday(today)}` : period === "previousMonth" ? `Mes anterior · ${previousMonth(today.slice(0, 7))}` : period === "thisMonth" ? `Mes actual · ${today.slice(0, 7)}` : "Todos los registros disponibles";
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
 const minusDays = (today: string, days: number) => isoDay(new Date(new Date(`${today}T12:00:00Z`).getTime() - days * 86_400_000));
+const dominicanTimeRange = (range: NonNullable<BusinessPlan["timeRange"]>) => {
+  const format = (value: string) => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santo_Domingo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(value));
+  const from = format(range.from);
+  const to = format(range.to);
+  return `${from.slice(0, 10) === to.slice(0, 10) ? "" : `${from.slice(0, 10)} `}${from.slice(11)}–${from.slice(0, 10) === to.slice(0, 10) ? "" : `${to.slice(0, 10)} `}${to.slice(11)} hora RD`;
+};
 
 export function requestedDateRange(intent: string, today = demoToday): BusinessPlan["dateRange"] | undefined {
   const text = normal(intent);
@@ -306,7 +312,7 @@ export function buildBusinessSpec(plan: BusinessPlan, provider: ErpReadProvider 
   const monetary = plan.measures.every((measure) => moneyFields.has(measure.field) && measure.aggregation !== "distinctCount");
   const format = monetary ? "dop" : "number";
   const display = monetary ? money : number;
-  const scope = plan.source === "payroll" ? `${result.rows.length} empleados de muestra · sin período asignado · ${monetary ? "RD$" : "unidades"} · datos simulados` : `${plan.timeRange ? `Última hora · ${plan.timeRange.from.slice(11, 16)}–${plan.timeRange.to.slice(11, 16)} UTC` : plan.dateRange ? `${plan.dateRange.from} – ${plan.dateRange.to}` : plan.month ? `Mes ${plan.month}` : periodLabel(plan.period, today)} · ${monetary ? "RD$" : "unidades"} · datos simulados`;
+  const scope = plan.source === "payroll" ? `${result.rows.length} empleados de muestra · sin período asignado · ${monetary ? "RD$" : "unidades"} · datos simulados` : `${plan.timeRange ? `Última hora · ${dominicanTimeRange(plan.timeRange)}` : plan.dateRange ? `${plan.dateRange.from} – ${plan.dateRange.to}` : plan.month ? `Mes ${plan.month}` : periodLabel(plan.period, today)} · ${monetary ? "RD$" : "unidades"} · datos simulados`;
   const elements: Record<string, DashboardElement> = {};
   const children: string[] = [];
   const add = (id: string, type: string, props: Record<string, unknown>) => { elements[id] = node(type, props); children.push(id); };
