@@ -10,6 +10,8 @@ import { resolveCandidates } from "@/lib/dashboard/candidates";
 import { buildIntentSpec } from "@/lib/dashboard/specs";
 import { buildBusinessSpec } from "@/lib/erp/business-question";
 import { planBusinessWithLuna, shouldPlanBusinessWithLuna } from "@/lib/erp/luna-business-planner";
+import { buildMultiBusinessSpec, isMultiBusinessQuestion } from "@/lib/erp/multi-business";
+import { planMultiBusinessWithLuna } from "@/lib/erp/luna-multi-planner";
 import { deterministicCapabilityDecision, evaluateCapabilityDecision } from "@/lib/ui-memory/decision";
 import { findUiRecipe } from "@/lib/ui-memory/registry";
 import type { AnalyticsContext, DashboardSpec } from "@/types/analytics";
@@ -85,6 +87,7 @@ export async function POST(request: Request) {
   const preparedErp = Boolean(prepared.state?.erp || prepared.state?.business);
   const fidelityIssue = payload.source === "navigation" ? null : requestFidelityIssue(payload.intent, prepared);
   const dynamicBusiness = payload.source !== "navigation" && !prepared.state?.business && (!preparedErp || Boolean(fidelityIssue)) && shouldPlanBusinessWithLuna(payload.intent);
+  const multiBusiness = payload.source !== "navigation" && isMultiBusinessQuestion(payload.intent);
   const fallback = fidelityIssue ? unavailableSpec(fidelityIssue) : prepared;
   const memoryRecipe = findUiRecipe(payload.intent);
   // Vercel injects runtime OIDC into the function Request, not process.env.
@@ -98,6 +101,44 @@ export async function POST(request: Request) {
       const focusedBilling = memoryRecipe?.id === "customer-billing-ranking" || memoryRecipe?.id === "recent-customer-billing";
       const explicitPie = Object.values(fallback.elements).some((element) => element.type === "PieChartCard");
       const comparison = (prepared.state?.erp as { collection?: string } | undefined)?.collection === "moduleComparison";
+      if (multiBusiness) {
+        let uiMemory = deterministicCapabilityDecision(memoryRecipe);
+        if (!apiKey) {
+          const unavailable = unavailableSpec("Esta comparación necesita planificación semántica y el modelo no está configurado en este entorno.");
+          send({ type: "step", spec: unavailable, diagnostics: { mode: "development-fallback", stopReason: "multi-business-planner-unavailable", uiMemory } });
+          send({ type: "complete", spec: unavailable });
+          controller.close();
+          return;
+        }
+        try {
+          const [plan, decision] = await Promise.all([
+            planMultiBusinessWithLuna(payload.intent, AbortSignal.timeout(24_000)),
+            (async () => {
+              try {
+                const evaluate = experimental_createEvaluator({ model: "typesafe-ai/jev", apiKey, timeoutMs: 10_000 });
+                return await evaluateCapabilityDecision(payload.intent, memoryRecipe, evaluate, AbortSignal.timeout(4_500));
+              } catch (error) {
+                logCompositionFailure("jev-multi-business-preflight", error);
+                return uiMemory;
+              }
+            })(),
+          ]);
+          uiMemory = decision;
+          const generated = buildMultiBusinessSpec(plan, payload.intent);
+          const issue = validateCanvasDesign(generated) ?? requestFidelityIssue(payload.intent, generated);
+          if (issue || !dashboardCatalog.validate(generated).success) throw new Error(issue ?? "Generated multi-business view failed catalog validation.");
+          send({ type: "step", spec: generated, diagnostics: { mode: "luna", stopReason: "validated-multi-business-plan", uiMemory } });
+          send({ type: "complete", spec: generated });
+        } catch (error) {
+          logCompositionFailure("luna-multi-business-planning", error);
+          const unavailable = unavailableSpec("No pude alinear todas las medidas solicitadas al mismo mes con registros verificables.");
+          send({ type: "step", spec: unavailable, diagnostics: { mode: "deterministic", stopReason: "multi-business-plan-rejected", uiMemory } });
+          send({ type: "complete", spec: unavailable });
+        } finally {
+          controller.close();
+        }
+        return;
+      }
       if (dynamicBusiness) {
         let uiMemory = deterministicCapabilityDecision(memoryRecipe);
         if (!apiKey) {

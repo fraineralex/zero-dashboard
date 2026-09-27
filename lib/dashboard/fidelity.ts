@@ -3,6 +3,7 @@ import { parseErpIntent } from "@/lib/erp/intent";
 import { businessFidelityIssue } from "@/lib/erp/business-question";
 import { crossModuleFidelityIssue, dynamicFidelityIssue, semanticFidelityIssue } from "@/lib/erp/query";
 import { flexibleComparisonFidelityIssue } from "@/lib/erp/comparison";
+import { multiBusinessFidelityIssue } from "@/lib/erp/multi-business";
 import { normalizeErpQuestion } from "@/lib/erp/question-language";
 import { requestedDateRange, requestedTimeRange, type BusinessPlan } from "@/lib/erp/business-question";
 import type { DashboardElement, DashboardSpec } from "@/types/analytics";
@@ -11,6 +12,8 @@ const normalize = normalizeErpQuestion;
 const rows = (element: DashboardElement | undefined) => Array.isArray(element?.props.data) ? element.props.data as Record<string, unknown>[] : [];
 
 export function requestFidelityIssue(intent: string, spec: DashboardSpec): string | null {
+  const multiIssue = multiBusinessFidelityIssue(intent, spec);
+  if (multiIssue !== undefined) return multiIssue;
   const value = normalize(intent);
   const erpScoped = Boolean(spec.state?.erp || spec.state?.business);
   const expectedRange = requestedDateRange(intent);

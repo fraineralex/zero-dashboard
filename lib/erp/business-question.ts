@@ -9,6 +9,7 @@ export type BusinessPlan = {
   period: "today" | "yesterday" | "thisMonth" | "previousMonth" | "all";
   dateRange?: { from: string; to: string };
   timeRange?: { from: string; to: string };
+  month?: string;
   measures: { field: string; label: string; aggregation?: "sum" | "average" | "min" | "max" | "distinctCount" }[];
   filters?: { field: string; op?: "eq" | "lt" | "lte" | "gt" | "gte"; value: string | number }[];
   groupBy?: string;
@@ -248,6 +249,7 @@ export function validateBusinessPlan(plan: BusinessPlan): string | null {
   if (!fields || (plan.period !== "all" && !dateFields[plan.source])) return "El origen no tiene fechas consultables en esta muestra.";
   if (plan.dateRange && (!dateFields[plan.source] || dateFields[plan.source] === "period" || plan.period !== "all" || !/^\d{4}-\d{2}-\d{2}$/.test(plan.dateRange.from) || !/^\d{4}-\d{2}-\d{2}$/.test(plan.dateRange.to) || plan.dateRange.from > plan.dateRange.to)) return "El rango de fechas no es válido para este modelo.";
   if (plan.timeRange && (plan.source !== "posTickets" || plan.period !== "all" || plan.dateRange || !Number.isFinite(Date.parse(plan.timeRange.from)) || !Number.isFinite(Date.parse(plan.timeRange.to)) || plan.timeRange.from > plan.timeRange.to)) return "El intervalo horario requiere tickets POS con hora exacta.";
+  if (plan.month && (plan.period !== "all" || plan.dateRange || plan.timeRange || !dateFields[plan.source] || !/^\d{4}-(0[1-9]|1[0-2])$/.test(plan.month))) return "El mes explícito no es válido para este modelo.";
   if (!plan.measures.length || plan.measures.length > 3 || plan.measures.some((measure) => ![...fields.measures, ...fields.dimensions, "count"].includes(measure.field) || measure.label.length < 2 || measure.label.length > 45 || (measure.aggregation && !["sum", "average", "min", "max", "distinctCount"].includes(measure.aggregation)) || (measure.field === "count" && measure.aggregation && measure.aggregation !== "sum") || (fields.dimensions.includes(measure.field) && measure.aggregation !== "distinctCount"))) return "La medida no pertenece al modelo solicitado.";
   if ((plan.filters?.length ?? 0) > 3 || plan.filters?.some((filter) => (!fields.dimensions.includes(filter.field) && !fields.measures.includes(filter.field)) || ![undefined, "eq", "lt", "lte", "gt", "gte"].includes(filter.op) || String(filter.value).length > 80 || (filter.op && filter.op !== "eq" && !["date", "due", "period", ...fields.measures].includes(filter.field)))) return "El filtro no pertenece al modelo solicitado.";
   if (plan.groupBy && !fields.dimensions.includes(plan.groupBy)) return "La agrupación no pertenece al modelo solicitado.";
@@ -275,7 +277,7 @@ export function executeBusinessPlan(plan: BusinessPlan, provider: ErpReadProvide
     if (filter.op === "gte") return value >= filter.value;
     return value === filter.value;
   });
-  const inPeriod = (row: ErpRecord) => plan.timeRange ? String(row.soldAt ?? "") >= plan.timeRange.from && String(row.soldAt ?? "") <= plan.timeRange.to : plan.dateRange ? String(row[field!] ?? "") >= plan.dateRange.from && String(row[field!] ?? "") <= plan.dateRange.to : plan.period === "all" || String(row[field!] ?? "").startsWith(target);
+  const inPeriod = (row: ErpRecord) => plan.timeRange ? String(row.soldAt ?? "") >= plan.timeRange.from && String(row.soldAt ?? "") <= plan.timeRange.to : plan.dateRange ? String(row[field!] ?? "") >= plan.dateRange.from && String(row[field!] ?? "") <= plan.dateRange.to : plan.month ? String(row[field!] ?? "").startsWith(plan.month) : plan.period === "all" || String(row[field!] ?? "").startsWith(target);
   const rows = provider.list(plan.source).filter((row) => inPeriod(row) && matchesFilters(row));
   const aggregate = (records: readonly ErpRecord[], measure: BusinessPlan["measures"][number]) => {
     if (measure.field === "count") return records.length;
@@ -304,7 +306,7 @@ export function buildBusinessSpec(plan: BusinessPlan, provider: ErpReadProvider 
   const monetary = plan.measures.every((measure) => moneyFields.has(measure.field) && measure.aggregation !== "distinctCount");
   const format = monetary ? "dop" : "number";
   const display = monetary ? money : number;
-  const scope = plan.source === "payroll" ? `${result.rows.length} empleados de muestra · sin período asignado · ${monetary ? "RD$" : "unidades"} · datos simulados` : `${plan.timeRange ? `Última hora · ${plan.timeRange.from.slice(11, 16)}–${plan.timeRange.to.slice(11, 16)} UTC` : plan.dateRange ? `${plan.dateRange.from} – ${plan.dateRange.to}` : periodLabel(plan.period, today)} · ${monetary ? "RD$" : "unidades"} · datos simulados`;
+  const scope = plan.source === "payroll" ? `${result.rows.length} empleados de muestra · sin período asignado · ${monetary ? "RD$" : "unidades"} · datos simulados` : `${plan.timeRange ? `Última hora · ${plan.timeRange.from.slice(11, 16)}–${plan.timeRange.to.slice(11, 16)} UTC` : plan.dateRange ? `${plan.dateRange.from} – ${plan.dateRange.to}` : plan.month ? `Mes ${plan.month}` : periodLabel(plan.period, today)} · ${monetary ? "RD$" : "unidades"} · datos simulados`;
   const elements: Record<string, DashboardElement> = {};
   const children: string[] = [];
   const add = (id: string, type: string, props: Record<string, unknown>) => { elements[id] = node(type, props); children.push(id); };
@@ -342,7 +344,7 @@ export function buildBusinessSpec(plan: BusinessPlan, provider: ErpReadProvider 
     const labels: Record<string, string> = { id: plan.source === "posTickets" ? "Ticket" : plan.source === "attendance" ? "Marcación" : plan.source === "stock" ? "SKU" : plan.source === "creditNotes" ? "Nota" : "Referencia", date: "Fecha", soldAtLocal: "Hora RD", cashier: "Cajera", period: "Mes", basis: "Base contable", category: "Categoría", customer: "Cliente", supplier: "Proveedor", employee: "Empleado", department: "Departamento", product: "Producto", invoiceId: "Factura", register: "Caja", paymentMethod: "Medio de pago", checkIn: "Entrada", checkOut: "Salida", items: "Ítems", amount: plan.source === "posTickets" ? "Cobrado" : plan.source === "creditNotes" ? "Emitido" : "Importe", gross: "Bruto", net: "Neto", deductions: "Descuentos", available: "Disponible", minimum: "Mínimo", appliedAmount: "Consumido", remainingAmount: "Disponible", status: "Estado" };
     add("records", "DataTable", { title: plan.source === "creditNotes" ? "Notas emitidas y consumo individual" : plan.measures[0].aggregation === "average" ? "Registros usados para el promedio" : plan.measures[0].aggregation === "distinctCount" ? "Registros usados para contar entidades únicas" : "Registros que respaldan el total", description: plan.source === "creditNotes" ? `${rows.length} notas · aplicado + disponible = importe emitido` : `${rows.length} registros · ${sourceLabels[plan.source] ?? "ERP"}`, data: rows, columns: preferred.map((key) => ({ key, label: labels[key] ?? key, ...(["amount", "appliedAmount", "remainingAmount", "gross", "net", "deductions"].includes(key) ? { format: "dop" } : {}) })), currency: "DOP", span: "wide" });
   }
-  elements.root = { type: plan.groupBy ? "TableFocus" : "AnalysisGrid", props: { title: plan.title, subtitle: scope, periodLabel: plan.timeRange ? "Última hora" : plan.dateRange ? `${plan.dateRange.from} – ${plan.dateRange.to}` : periodLabel(plan.period, today) }, children };
+  elements.root = { type: plan.groupBy ? "TableFocus" : "AnalysisGrid", props: { title: plan.title, subtitle: scope, periodLabel: plan.timeRange ? "Última hora" : plan.dateRange ? `${plan.dateRange.from} – ${plan.dateRange.to}` : plan.month ?? periodLabel(plan.period, today) }, children };
   return { root: "root", state: { business: { plan, today, source: "demo" } }, elements };
 }
 
