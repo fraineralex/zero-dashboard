@@ -1,7 +1,7 @@
 import { demoErpProvider, demoToday, type ErpCollection, type ErpReadProvider, type ErpRecord } from "@/lib/erp/demo";
 import { erpFields } from "@/lib/erp/query";
 import { normalizeErpQuestion } from "@/lib/erp/question-language";
-import { discoverBusinessSources, isPayrollCostBreakdownQuestion, payrollCostDetailCategory } from "@/lib/erp/source-discovery";
+import { discoverBusinessSources, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, payrollCostDetailCategory } from "@/lib/erp/source-discovery";
 import type { DashboardElement, DashboardSpec } from "@/types/analytics";
 
 export type BusinessPlan = {
@@ -21,14 +21,14 @@ export type BusinessPlan = {
 
 const dateFields: Partial<Record<ErpCollection, string>> = {
   purchaseOrders: "date", salesOrders: "date", salesLines: "date", vendorBills: "date", customerInvoices: "date",
-  creditNotes: "date", posTickets: "date", expenseEntries: "date", journalEntries: "date", payrollRuns: "period", payrollCostLines: "period", payrollTaxPayments: "date", attendance: "date",
+  creditNotes: "date", posTickets: "date", expenseEntries: "date", journalEntries: "date", payrollRuns: "period", payrollCostLines: "period", payrollCostAllocations: "period", payrollTaxPayments: "date", attendance: "date",
 };
 const normal = normalizeErpQuestion;
 const money = (value: number) => new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(value);
 const number = (value: number) => new Intl.NumberFormat("es-DO", { maximumFractionDigits: 2 }).format(value);
 const moneyFields = new Set(["amount", "appliedAmount", "remainingAmount", "subtotal", "gross", "net", "employerCost", "employerTaxes", "tssEmployer", "infotepEmployer", "debit", "credit"]);
 const groupLabels: Record<string, string> = { customer: "cliente", supplier: "proveedor", product: "producto", category: "categoría", date: "día", period: "mes", paymentMethod: "método de pago", status: "estado", department: "departamento", cashier: "cajera" };
-const sourceLabels: Partial<Record<ErpCollection, string>> = { customerInvoices: "facturas emitidas", creditNotes: "notas de crédito", posTickets: "tickets POS", expenseEntries: "gastos registrados", salesOrders: "órdenes de venta", purchaseOrders: "órdenes de compra", salesLines: "líneas de venta", payroll: "empleados de la nómina", payrollRuns: "nóminas cerradas", payrollCostLines: "componentes del costo de nómina", attendance: "marcaciones de asistencia", stock: "productos en inventario" };
+const sourceLabels: Partial<Record<ErpCollection, string>> = { customerInvoices: "facturas emitidas", creditNotes: "notas de crédito", posTickets: "tickets POS", expenseEntries: "gastos registrados", salesOrders: "órdenes de venta", purchaseOrders: "órdenes de compra", salesLines: "líneas de venta", payroll: "empleados de la nómina", payrollRuns: "nóminas cerradas", payrollCostLines: "componentes del costo de nómina", payrollCostAllocations: "asignaciones departamentales simuladas de nómina", attendance: "marcaciones de asistencia", stock: "productos en inventario" };
 const node = (type: string, props: Record<string, unknown>): DashboardElement => ({ type, props, children: [] });
 const previousMonth = (month: string) => {
   const [year, number] = month.split("-").map(Number);
@@ -84,6 +84,15 @@ export function requestedDateRange(intent: string, today = demoToday): BusinessP
   return undefined;
 }
 
+export function requestedFullMonth(intent: string): string | undefined {
+  const range = requestedDateRange(intent);
+  if (!range) return undefined;
+  const month = range.from.slice(0, 7);
+  const [year, number] = month.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year, number, 0)).getUTCDate();
+  return range.from === `${month}-01` && range.to === `${month}-${String(lastDay).padStart(2, "0")}` ? month : undefined;
+}
+
 export function requestedTimeRange(intent: string, now = new Date()): BusinessPlan["timeRange"] | undefined {
   const text = normal(intent);
   const match = text.match(/\bultimas?\s+(\d{1,2})?\s*horas?\b/);
@@ -97,6 +106,7 @@ export function requestedTimeRange(intent: string, now = new Date()): BusinessPl
 /** Fast plans for common wording; the executor and renderer below are shared with generated plans. */
 export function planBusinessQuestion(intent: string): BusinessPlan | null {
   const text = normal(intent);
+  if (isMonthlyPayrollDepartmentQuestion(intent)) return null;
   if (isPayrollCostBreakdownQuestion(intent)) return {
     source: "payrollCostLines", period: /mes anterior|mes pasado/.test(text) ? "previousMonth" : "thisMonth",
     measures: [{ field: "amount", label: "Costo empresa de nómina" }], groupBy: "category",
@@ -228,7 +238,7 @@ function planCompositionalQuestion(intent: string): BusinessPlan | null {
   const measureBySource: Partial<Record<ErpCollection, string>> = {
     posTickets: /\b(?:cuantos?|numero|cantidad)\s+(?:de\s+)?tickets?\b/.test(text) ? "count" : "amount",
     expenseEntries: "amount", creditNotes: /consumid|aplicad|utilizad/.test(text) ? "appliedAmount" : /disponible|restante|remanente/.test(text) ? "remainingAmount" : "amount",
-    payroll: /\bnet[oa]\b/.test(text) ? "net" : "gross", attendance: "count",
+    payroll: /\bnet[oa]\b/.test(text) ? "net" : "gross", payrollCostAllocations: "amount", attendance: "count",
     stock: /\bcosto\b/.test(text) ? "unitCost" : /cuantos?|cantidad|sin stock|agotad/.test(text) ? "count" : "available",
     salesLines: /unidades?|cantidad|volumen/.test(text) ? "quantity" : "subtotal",
     journalEntries: /credito|haber/.test(text) ? "credit" : "debit",
@@ -337,7 +347,7 @@ export function buildBusinessSpec(plan: BusinessPlan, provider: ErpReadProvider 
     const chartData = selected.map((row) => ({ name: String(row[plan.groupBy!] ?? ""), ...Object.fromEntries(plan.measures.map((series) => [series.field, Number(row[series.field] ?? 0)])), value: Number(row[measure.field] ?? 0) }));
     const groupLabel = groupLabels[plan.groupBy] ?? plan.groupBy;
     if (plan.view !== "table") add("chart", plan.view === "pie" ? "PieChartCard" : plan.view === "line" ? "LineChartCard" : "BarChartCard", plan.view === "pie"
-      ? { title: `${measure.label} por ${groupLabel}`, description: plan.source === "payrollCostLines" ? "Salario + comisiones + horas extra = bruto; TSS e INFOTEP son aportes patronales, no ISR retenido · datos simulados" : `Cada porción muestra su porcentaje del total · ${plan.source === "payroll" ? "bruto o neto según la medida · " : ""}datos simulados`, data: chartData, nameKey: "name", valueKey: "value", format, unitLabel: `Total de ${measure.label.toLowerCase()}`, span: "wide" }
+      ? { title: `${measure.label} por ${groupLabel}`, description: plan.source === "payrollCostLines" ? "Salario + comisiones + horas extra = bruto; TSS e INFOTEP son aportes patronales, no ISR retenido · datos simulados" : plan.source === "payrollCostAllocations" ? "Asignación demo proporcional al salario bruto; suma igual al costo empresarial mensual · datos simulados" : `Cada porción muestra su porcentaje del total · ${plan.source === "payroll" ? "bruto o neto según la medida · " : ""}datos simulados`, data: chartData, nameKey: "name", valueKey: "value", format, unitLabel: `Total de ${measure.label.toLowerCase()}`, span: "wide" }
       : { title: `${plan.measures.map((series) => series.label).join(" vs ")} por ${groupLabel}`, description: plan.view === "line" ? "Evolución cronológica de las medidas" : "Mayor valor de la primera medida primero · detalle exacto en la tabla", data: chartData, xKey: "name", series: plan.measures.map((series) => ({ key: series.field, label: series.label, format: moneyFields.has(series.field) && series.aggregation !== "distinctCount" ? "dop" : "number" })), format, ...(plan.view === "bar" ? { horizontal: true } : {}), span: "wide" });
     add("records", "DataTable", { title: `Detalle por ${groupLabel}`, description: `${selected.length} grupos · ${sourceLabels[plan.source] ?? "registros ERP"} · datos simulados`, data: selected, columns: [{ key: "rank", label: "#" }, { key: plan.groupBy, label: groupLabel[0].toUpperCase() + groupLabel.slice(1) }, ...plan.measures.map((series) => ({ key: series.field, label: series.label, ...(moneyFields.has(series.field) && series.aggregation !== "distinctCount" ? { format: "dop" } : {}) })), ...(plan.view === "pie" || plan.groupBy === "cashier" ? [{ key: "share", label: "% del total", format: "percent" }] : [])], ...(monetary && plan.measures.length === 1 && (!measure.aggregation || measure.aggregation === "sum") ? { currency: "DOP", total: selectedTotal } : monetary ? { currency: "DOP" } : {}), span: "wide" });
   } else {

@@ -1,7 +1,7 @@
 import type { ErpCollection } from "@/lib/erp/demo";
 import { normalizeErpQuestion } from "@/lib/erp/question-language";
 
-export const businessSources = ["purchaseOrders", "salesOrders", "salesLines", "vendorBills", "customerInvoices", "creditNotes", "posTickets", "expenseEntries", "journalEntries", "stock", "payroll", "payrollRuns", "payrollCostLines", "payrollTaxPayments", "attendance"] as const satisfies readonly ErpCollection[];
+export const businessSources = ["purchaseOrders", "salesOrders", "salesLines", "vendorBills", "customerInvoices", "creditNotes", "posTickets", "expenseEntries", "journalEntries", "stock", "payroll", "payrollRuns", "payrollCostLines", "payrollCostAllocations", "payrollTaxPayments", "attendance"] as const satisfies readonly ErpCollection[];
 
 /** Descriptions are semantic context, not authorization to fabricate missing fields or data. */
 export const sourceDescriptions: Record<ErpCollection, string> = {
@@ -18,9 +18,16 @@ export const sourceDescriptions: Record<ErpCollection, string> = {
   payroll: "Empleados con departamento y nómina bruta, deducciones y neta; SIN fecha ni período.",
   payrollRuns: "Nóminas mensuales cerradas; bruto, neto, aportes y costo empresa; SIN departamento ni empleado.",
   payrollCostLines: "Componentes mensuales aditivos del costo de nómina de la empresa: salario base, comisiones, horas extra, TSS e INFOTEP patronales. Cada mes reconcilia exactamente con employerCost de payrollRuns. No incluye retenciones del empleado ni gastos generales.",
+  payrollCostAllocations: "Costo empresarial mensual de nómina por departamento y categoría. En esta muestra, las categorías se asignan proporcionalmente al salario bruto de cada departamento; sus sumas reconcilian con payrollCostLines y payrollRuns. No equivale a importes reales de empleados ni a una atribución contable de Odoo.",
   payrollTaxPayments: "Pagos mensuales de TSS e INFOTEP patronal; fecha, estado e importe.",
   attendance: "Marcaciones de empleados por fecha y departamento; estado de puntualidad.",
 };
+
+export function isMonthlyPayrollDepartmentQuestion(intent: string): boolean {
+  const text = normalizeErpQuestion(intent);
+  return /nomina|planilla|salarios?|sueldos?|remuneracion|costo de personal/.test(text) && /departamentos?/.test(text)
+    && /este mes|mes actual|mes anterior|mes pasado|20\d{2}-(?:0[1-9]|1[0-2])|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre/.test(text);
+}
 
 export function isPayrollCostBreakdownQuestion(intent: string): boolean {
   const text = normalizeErpQuestion(intent);
@@ -42,6 +49,7 @@ export function payrollCostDetailCategory(intent: string): "Comisiones" | "Horas
 /** Restrict obvious requests, but give the planner the whole catalog for novel wording. */
 export function discoverBusinessSources(intent: string): ErpCollection[] {
   const text = normalizeErpQuestion(intent);
+  if (isMonthlyPayrollDepartmentQuestion(intent)) return ["payrollCostAllocations"];
   if (isPayrollCostBreakdownQuestion(intent)) return ["payrollCostLines"];
   if (payrollCostDetailCategory(intent)) return ["payrollCostLines"];
   if (/cajer[oa]s?/.test(text) || /ventas? de la ultima hora|ventas? en la ultima hora/.test(text)) return ["posTickets"];

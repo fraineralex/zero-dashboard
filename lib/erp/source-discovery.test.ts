@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { businessSources, discoverBusinessSources, isPayrollCostBreakdownQuestion, looksLikeBusinessQuestion } from "@/lib/erp/source-discovery";
+import { businessSources, discoverBusinessSources, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, looksLikeBusinessQuestion } from "@/lib/erp/source-discovery";
 
 describe("semantic ERP source discovery", () => {
   it("separates payroll cost components from general operating expenses", () => {
@@ -25,5 +25,11 @@ describe("semantic ERP source discovery", () => {
     expect(discoverBusinessSources("¿Cuál fue el movimiento de caja de la quincena?")).toHaveLength(businessSources.length);
     expect(looksLikeBusinessQuestion("¿Cuál fue el movimiento de caja de la quincena?")).toBe(true);
     expect(looksLikeBusinessQuestion("Analyze churn and cohort retention")).toBe(false);
+  });
+
+  it("discovers a monthly cost-center source without changing undated employee payroll", () => {
+    expect(isMonthlyPayrollDepartmentQuestion("Gráfico de tarta del costo de nómina por departamento este mes")).toBe(true);
+    expect(discoverBusinessSources("Gráfico de tarta del costo de nómina por departamento este mes")).toEqual(["payrollCostAllocations"]);
+    expect(discoverBusinessSources("Gráfico de tarta de nómina neta por departamento")).toEqual(["payroll"]);
   });
 });

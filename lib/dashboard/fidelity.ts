@@ -5,7 +5,8 @@ import { crossModuleFidelityIssue, dynamicFidelityIssue, semanticFidelityIssue }
 import { flexibleComparisonFidelityIssue } from "@/lib/erp/comparison";
 import { multiBusinessFidelityIssue } from "@/lib/erp/multi-business";
 import { normalizeErpQuestion } from "@/lib/erp/question-language";
-import { requestedDateRange, requestedTimeRange, type BusinessPlan } from "@/lib/erp/business-question";
+import { requestedDateRange, requestedFullMonth, requestedTimeRange, type BusinessPlan } from "@/lib/erp/business-question";
+import { isMonthlyPayrollDepartmentQuestion } from "@/lib/erp/source-discovery";
 import type { DashboardElement, DashboardSpec } from "@/types/analytics";
 
 const normalize = normalizeErpQuestion;
@@ -17,11 +18,13 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
   const value = normalize(intent);
   const erpScoped = Boolean(spec.state?.erp || spec.state?.business);
   const expectedRange = requestedDateRange(intent);
+  const fullMonth = requestedFullMonth(intent);
   const businessPlan = (spec.state?.business as { plan?: BusinessPlan } | undefined)?.plan;
   const expectedTime = requestedTimeRange(intent);
+  if (isMonthlyPayrollDepartmentQuestion(intent) && (businessPlan?.source !== "payrollCostAllocations" || businessPlan.groupBy !== "department" || businessPlan.measures[0]?.field !== "amount")) return "La vista no distribuye el costo de nómina del período entre departamentos.";
   if (erpScoped && expectedTime && (businessPlan?.source !== "posTickets" || businessPlan.timeRange?.from !== expectedTime.from || businessPlan.timeRange?.to !== expectedTime.to)) return "La vista no filtra tickets POS por la hora exacta solicitada.";
   if (erpScoped && /cajer[oa]s?/.test(value) && (businessPlan?.source !== "posTickets" || businessPlan.groupBy !== "cashier")) return "La vista no identifica ni compara a las cajeras.";
-  if (erpScoped && expectedRange && (businessPlan?.dateRange?.from !== expectedRange.from || businessPlan.dateRange.to !== expectedRange.to)) return "La vista no aplica el rango de fechas solicitado a los registros.";
+  if (erpScoped && expectedRange && (fullMonth && businessPlan?.month === fullMonth && businessPlan?.period === "all" ? false : businessPlan?.dateRange?.from !== expectedRange.from || businessPlan?.dateRange?.to !== expectedRange.to)) return "La vista no aplica el rango de fechas solicitado a los registros.";
   if (erpScoped && /\b(?:promedio|media|average)\b/.test(value) && businessPlan?.measures[0]?.aggregation !== "average") return "La vista no calcula el promedio de los registros solicitados.";
   if (erpScoped && /\b(?:unicos?|distintos?|diferentes?|unique)\b/.test(value) && businessPlan?.measures[0]?.aggregation !== "distinctCount") return "La vista no cuenta las entidades distintas solicitadas.";
   const businessIssue = businessFidelityIssue(intent, spec);

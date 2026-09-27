@@ -1,6 +1,6 @@
 /** Fictional Dominican company dataset. Replace this provider with authenticated ERP API adapters. */
 export type ErpRecord = Record<string, string | number>;
-export type ErpCollection = "purchaseOrders" | "salesOrders" | "salesLines" | "vendorBills" | "customerInvoices" | "creditNotes" | "posTickets" | "expenseEntries" | "journalEntries" | "stock" | "payroll" | "payrollRuns" | "payrollCostLines" | "payrollTaxPayments" | "attendance";
+export type ErpCollection = "purchaseOrders" | "salesOrders" | "salesLines" | "vendorBills" | "customerInvoices" | "creditNotes" | "posTickets" | "expenseEntries" | "journalEntries" | "stock" | "payroll" | "payrollRuns" | "payrollCostLines" | "payrollCostAllocations" | "payrollTaxPayments" | "attendance";
 
 export interface ErpReadProvider {
   list(collection: ErpCollection): readonly ErpRecord[];
@@ -44,6 +44,17 @@ const payrollCostLines = payrollRuns.flatMap((run) => {
     { category: "TSS patronal", amount: run.tssEmployer, basis: "Aporte empresa" },
     { category: "INFOTEP patronal", amount: run.infotepEmployer, basis: "Aporte empresa" },
   ].map((line, index) => ({ id: `${run.id}-C${index + 1}`, period: run.period, ...line }));
+});
+/** Fictional cost-center allocation. Each month's category totals reconcile with payrollCostLines. */
+const payrollCostAllocations = payrollCostLines.flatMap((line) => {
+  const departments = [...new Set(payroll.map((employee) => employee.department))];
+  let allocated = 0;
+  return departments.map((department, index) => {
+    const departmentGross = payroll.filter((employee) => employee.department === department).reduce((total, employee) => total + employee.gross, 0);
+    const amount = index === departments.length - 1 ? line.amount - allocated : Math.round(line.amount * departmentGross / payrollGross);
+    allocated += amount;
+    return { id: `${line.id}-D${index + 1}`, period: line.period, department, category: line.category, amount, basis: line.basis, allocationBasis: "Muestra simulada · proporcional al salario bruto" };
+  });
 });
 const salesLines = salesOrders.flatMap((order, orderIndex) => {
   const base = Math.floor(order.amount / order.items);
@@ -108,6 +119,7 @@ const data: Record<ErpCollection, ErpRecord[]> = {
   payroll,
   payrollRuns,
   payrollCostLines,
+  payrollCostAllocations,
   payrollTaxPayments,
   attendance: employees.map((employee, index) => ({ id: `ATT-${String(901 + index)}`, date: date(index), employee, department: ["Ventas", "Compras", "Contabilidad", "Almacén"][index % 4], checkIn: index % 4 === 0 ? "08:18" : "07:58", checkOut: "17:02", status: index % 4 === 0 ? "Tardanza" : "A tiempo" })),
 };

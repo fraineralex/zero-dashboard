@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBusinessSpec, businessFidelityIssue, executeBusinessPlan, planBusinessQuestion, requestedDateRange, requestedTimeRange, validateBusinessPlan } from "@/lib/erp/business-question";
+import { buildBusinessSpec, businessFidelityIssue, executeBusinessPlan, planBusinessQuestion, requestedDateRange, requestedFullMonth, requestedTimeRange, validateBusinessPlan } from "@/lib/erp/business-question";
 import { demoErpProvider, demoToday } from "@/lib/erp/demo";
 import { buildErpSpec } from "@/lib/erp/intent";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
@@ -35,6 +35,35 @@ describe("business questions preserve measures, scope and supporting records", (
       expect(lines.filter((row) => row.basis === "Aporte empresa").reduce((sum, row) => sum + Number(row.amount), 0)).toBe(run.employerTaxes);
       expect(lines.reduce((sum, row) => sum + Number(row.amount), 0)).toBe(run.employerCost);
     }
+  });
+
+  it("allocates each payroll category to departments without losing or double-counting a cent", () => {
+    for (const line of demoErpProvider.list("payrollCostLines")) {
+      const allocations = demoErpProvider.list("payrollCostAllocations").filter((row) => row.period === line.period && row.category === line.category);
+      expect(allocations).toHaveLength(4);
+      expect(allocations.reduce((sum, row) => sum + Number(row.amount), 0)).toBe(line.amount);
+    }
+    const intent = "Gráfico de tarta del costo de nómina por departamento este mes";
+    expect(planBusinessQuestion(intent)).toBeNull();
+    const plan = { source: "payrollCostAllocations" as const, period: "thisMonth" as const, groupBy: "department", measures: [{ field: "amount", label: "Costo de nómina" }], view: "pie" as const, limit: 20, title: "Costo mensual de nómina por departamento" };
+    const spec = buildBusinessSpec(plan);
+    const monthlyRun = demoErpProvider.list("payrollRuns").find((row) => row.period === demoToday.slice(0, 7))!;
+    const slices = spec.elements.chart.props.data as { name: string; value: number }[];
+    expect(slices).toHaveLength(4);
+    expect(slices.reduce((sum, row) => sum + row.value, 0)).toBe(monthlyRun.employerCost);
+    expect(String(spec.elements.chart.props.description)).toContain("proporcional al salario bruto");
+    expect(requestFidelityIssue(intent, spec)).toBeNull();
+    expect(validateCanvasDesign(spec)).toBeNull();
+    expect(requestFidelityIssue(intent, buildErpSpec("nomina")!)).toContain("departamentos");
+  });
+
+  it("keeps an explicitly named payroll month on its monthly ledger", () => {
+    const intent = "Tarta del costo de nómina por departamento en agosto de 2026";
+    expect(requestedFullMonth(intent)).toBe("2026-08");
+    const plan = { source: "payrollCostAllocations" as const, period: "all" as const, month: "2026-08", groupBy: "department", measures: [{ field: "amount", label: "Costo de nómina" }], view: "pie" as const, limit: 20, title: "Costo de nómina por departamento en agosto" };
+    const spec = buildBusinessSpec(plan);
+    expect((spec.elements.chart.props.data as { value: number }[]).reduce((sum, row) => sum + row.value, 0)).toBe(demoErpProvider.list("payrollRuns").find((row) => row.period === "2026-08")?.employerCost);
+    expect(requestFidelityIssue(intent, spec)).toBeNull();
   });
 
   it("keeps a generic expense-category request outside payroll", () => {
