@@ -179,12 +179,13 @@ export function buildMultiBusinessSpec(plan: MultiBusinessPlan, intent: string, 
   const denominator = plan.derived ? rows[plan.derived.denominator] : null;
   if (denominator && denominator.value === 0) throw new Error("El denominador es cero; no existe un porcentaje verificable.");
   const evidence = plan.derived ? rows.map((row, index) => ({ ...row, role: index === plan.derived!.numerator ? "Numerador" : "Denominador" })) : rows;
+  const showChart = !plan.derived || /grafic|barras?|visualiza/.test(normalizeErpQuestion(intent));
   const month = plan.month;
   const element = (type: string, props: Record<string, unknown>): DashboardElement => ({ type, props, children: [] });
   return { root: "root", state: { multiBusiness: { plan, source: "demo", today } }, elements: {
-    root: { type: "AnalysisGrid", props: { title: plan.title, subtitle: `${month} · importes en RD$ de fuentes distintas · datos simulados`, periodLabel: month }, children: plan.derived ? ["ratio", "chart", "records"] : ["chart", "records"] },
+    root: { type: "AnalysisGrid", props: { title: plan.title, subtitle: `${month} · importes en RD$ de fuentes distintas · datos simulados`, periodLabel: month }, children: [...(plan.derived ? ["ratio"] : []), ...(showChart ? ["chart"] : []), "records"] },
     ...(numerator && denominator ? { ratio: element("MetricCard", { label: `${numerator.name} como proporción de ${denominator.name.toLowerCase()}`, value: `${(numerator.value / denominator.value * 100).toFixed(2)}%`, tone: "neutral", helper: `${new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(numerator.value)} ÷ ${new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(denominator.value)} × 100`, span: "wide" }) } : {}),
-    chart: element("BarChartCard", { title: "Comparación entre áreas", description: "Mismo mes y moneda; cada barra conserva su definición contable. No son partes de un único total.", data: rows, xKey: "name", series: [{ key: "value", label: "Importe", format: "dop" }], format: "dop", horizontal: true, span: "wide" }),
+    ...(showChart ? { chart: element("BarChartCard", { title: "Comparación entre áreas", description: "Mismo mes y moneda; cada barra conserva su definición contable. No son partes de un único total.", data: rows, xKey: "name", series: [{ key: "value", label: "Importe", format: "dop" }], format: "dop", horizontal: true, span: "wide" }) } : {}),
     records: element("DataTable", { title: "Base de cada medida", description: "Origen, definición y número de registros usados para cada importe", data: evidence, columns: [...(plan.derived ? [{ key: "role", label: "Fórmula" }] : []), { key: "name", label: "Medida" }, { key: "value", label: "Importe", format: "dop" }, { key: "basis", label: "Base de cálculo" }, { key: "records", label: "Registros" }, { key: "module", label: "Módulo" }], currency: "DOP", span: "wide" }),
   } };
 }

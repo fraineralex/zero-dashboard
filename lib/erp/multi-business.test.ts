@@ -65,6 +65,8 @@ describe("cross-module business plan", () => {
     ], derived: { kind: "ratioPercent", numerator: 0, denominator: 1 } };
     expect(validateMultiBusinessPlan(ratioPlan, question)).toBeNull();
     const spec = buildMultiBusinessSpec(ratioPlan, question);
+    expect(spec.elements.root.children).toEqual(["ratio", "records"]);
+    expect(spec.elements.chart).toBeUndefined();
     const rows = spec.elements.records.props.data as { value: number; role: string }[];
     expect(rows.map((row) => row.role)).toEqual(["Numerador", "Denominador"]);
     expect(spec.elements.ratio.props.value).toBe(`${(rows[0].value / rows[1].value * 100).toFixed(2)}%`);
@@ -73,6 +75,7 @@ describe("cross-module business plan", () => {
     expect(requestFidelityIssue(question, buildBusinessSpec({ source: "payrollRuns", period: "thisMonth", measures: [{ field: "employerCost", label: "Costo de nómina" }], comparePreviousMonth: true, view: "summary", limit: 2, title: "Crecimiento de nómina" }))).toContain("compara");
     expect(validateMultiBusinessPlan({ ...ratioPlan, derived: { kind: "ratioPercent", numerator: 1, denominator: 0 } }, question)).toContain("numerador");
     expect(validateMultiBusinessPlan({ ...ratioPlan, derived: undefined }, question)).toContain("proporción");
+    expect(buildMultiBusinessSpec(ratioPlan, `Muéstrame un gráfico de barras: ${question}`).elements.chart.type).toBe("BarChartCard");
   });
 
   it("preserves numerator and denominator when phrased in the opposite order", () => {
