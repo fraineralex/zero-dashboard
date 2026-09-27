@@ -7,6 +7,53 @@ import { dashboardCatalog } from "@/lib/dashboard/catalog";
 import { validateCanvasDesign } from "@/lib/dashboard/design-system";
 
 describe("business questions preserve measures, scope and supporting records", () => {
+  it.each([
+    "grafico de tarta que distribuya las categorias de gastos e nominas. sario, comisiones, horas extra, impuestos, etc",
+    "Gráfico de torta del costo de nómina: salarios, comisiones, horas extra e impuestos",
+    "Distribución de gastos de nómina por categoría",
+  ])("composes a faithful payroll-cost breakdown for %s", (intent) => {
+    const plan = planBusinessQuestion(intent)!;
+    expect(plan).toMatchObject({ source: "payrollCostLines", groupBy: "category", view: "pie", period: "thisMonth" });
+    const spec = buildBusinessSpec(plan);
+    expect(spec.elements.chart.type).toBe("PieChartCard");
+    const slices = spec.elements.chart.props.data as { name: string; value: number }[];
+    expect(slices.map((slice) => slice.name).sort()).toEqual(["Comisiones", "Horas extra", "INFOTEP patronal", "Salario base", "TSS patronal"]);
+    const run = demoErpProvider.list("payrollRuns").find((row) => row.period === demoToday.slice(0, 7))!;
+    expect(slices.reduce((sum, slice) => sum + slice.value, 0)).toBe(run.employerCost);
+    const rows = spec.elements.records.props.data as { category: string; amount: number; share: number }[];
+    expect(rows).toHaveLength(5);
+    expect(rows.reduce((sum, row) => sum + row.share, 0)).toBeCloseTo(100);
+    expect(requestFidelityIssue(intent, spec)).toBeNull();
+    expect(requestFidelityIssue(intent, buildBusinessSpec({ source: "expenseEntries", period: "thisMonth", groupBy: "category", measures: [{ field: "amount", label: "Gastos registrados" }], view: "pie", limit: 20, title: "Gastos por categoría" }))).toContain("consulta de negocio");
+  });
+
+  it("reconciles each monthly payroll component ledger with gross pay and employer contributions", () => {
+    for (const run of demoErpProvider.list("payrollRuns")) {
+      const lines = demoErpProvider.list("payrollCostLines").filter((row) => row.period === run.period);
+      expect(lines).toHaveLength(5);
+      expect(lines.filter((row) => row.basis === "Remuneración bruta").reduce((sum, row) => sum + Number(row.amount), 0)).toBe(run.gross);
+      expect(lines.filter((row) => row.basis === "Aporte empresa").reduce((sum, row) => sum + Number(row.amount), 0)).toBe(run.employerTaxes);
+      expect(lines.reduce((sum, row) => sum + Number(row.amount), 0)).toBe(run.employerCost);
+    }
+  });
+
+  it("keeps a generic expense-category request outside payroll", () => {
+    expect(planBusinessQuestion("gráfico de tarta de gastos por categoría")?.source).toBe("expenseEntries");
+  });
+
+  it("answers a specific payroll component and its monthly trajectory from the same ledger", () => {
+    const commissionIntent = "¿Cuánto pagamos en comisiones de nómina este mes?";
+    const commission = planBusinessQuestion(commissionIntent)!;
+    expect(commission).toMatchObject({ source: "payrollCostLines", period: "thisMonth", filters: [{ field: "category", value: "Comisiones" }], view: "summary" });
+    expect(executeBusinessPlan(commission).totals.amount).toBe(demoErpProvider.list("payrollCostLines").find((row) => row.period === demoToday.slice(0, 7) && row.category === "Comisiones")?.amount);
+    expect(requestFidelityIssue(commissionIntent, buildBusinessSpec(commission))).toBeNull();
+
+    const trendIntent = "Tendencia de horas extra de nómina por meses";
+    const trend = planBusinessQuestion(trendIntent)!;
+    expect(trend).toMatchObject({ source: "payrollCostLines", period: "all", groupBy: "period", filters: [{ field: "category", value: "Horas extra" }], view: "line" });
+    expect((buildBusinessSpec(trend).elements.chart.props.data as unknown[])).toHaveLength(12);
+    expect(requestFidelityIssue(trendIntent, buildBusinessSpec(trend))).toBeNull();
+  });
   it("identifies cashiers and ranks their POS collections instead of showing invoices", () => {
     const intent = "Cajera que mas factura respecto a las demas";
     const plan = planBusinessQuestion(intent)!;

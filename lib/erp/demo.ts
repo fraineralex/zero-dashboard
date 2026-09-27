@@ -1,6 +1,6 @@
 /** Fictional Dominican company dataset. Replace this provider with authenticated ERP API adapters. */
 export type ErpRecord = Record<string, string | number>;
-export type ErpCollection = "purchaseOrders" | "salesOrders" | "salesLines" | "vendorBills" | "customerInvoices" | "creditNotes" | "posTickets" | "expenseEntries" | "journalEntries" | "stock" | "payroll" | "payrollRuns" | "payrollTaxPayments" | "attendance";
+export type ErpCollection = "purchaseOrders" | "salesOrders" | "salesLines" | "vendorBills" | "customerInvoices" | "creditNotes" | "posTickets" | "expenseEntries" | "journalEntries" | "stock" | "payroll" | "payrollRuns" | "payrollCostLines" | "payrollTaxPayments" | "attendance";
 
 export interface ErpReadProvider {
   list(collection: ErpCollection): readonly ErpRecord[];
@@ -33,6 +33,18 @@ const payrollTaxPayments = payrollRuns.flatMap((run) => [
   { id: `TSS-${run.period}`, period: run.period, date: `${run.period}-20`, type: "TSS patronal", amount: run.tssEmployer, status: "Pagado" },
   { id: `INF-${run.period}`, period: run.period, date: `${run.period}-21`, type: "INFOTEP patronal", amount: run.infotepEmployer, status: "Pagado" },
 ]);
+/** Additive company-cost components: gross pay plus employer contributions, never employee withholdings. */
+const payrollCostLines = payrollRuns.flatMap((run) => {
+  const commission = Math.round(run.gross * 0.1);
+  const overtime = Math.round(run.gross * 0.04);
+  return [
+    { category: "Salario base", amount: run.gross - commission - overtime, basis: "Remuneración bruta" },
+    { category: "Comisiones", amount: commission, basis: "Remuneración bruta" },
+    { category: "Horas extra", amount: overtime, basis: "Remuneración bruta" },
+    { category: "TSS patronal", amount: run.tssEmployer, basis: "Aporte empresa" },
+    { category: "INFOTEP patronal", amount: run.infotepEmployer, basis: "Aporte empresa" },
+  ].map((line, index) => ({ id: `${run.id}-C${index + 1}`, period: run.period, ...line }));
+});
 const salesLines = salesOrders.flatMap((order, orderIndex) => {
   const base = Math.floor(order.amount / order.items);
   return Array.from({ length: order.items }, (_, lineIndex) => {
@@ -95,6 +107,7 @@ const data: Record<ErpCollection, ErpRecord[]> = {
   stock: products.map((product, index) => { const available = [4, 0, 11, 16, 20, 8, 3, 0, 14, 6, 18, 9][index]; return { id: `SKU-${String(3201 + index)}`, product, warehouse: index % 2 ? "Santiago" : "Santo Domingo", available, minimum: 12, unitCost: 95 + index * 42, status: available === 0 ? "Sin stock" : available < 12 ? "Reponer" : "Disponible" }; }),
   payroll,
   payrollRuns,
+  payrollCostLines,
   payrollTaxPayments,
   attendance: employees.map((employee, index) => ({ id: `ATT-${String(901 + index)}`, date: date(index), employee, department: ["Ventas", "Compras", "Contabilidad", "Almacén"][index % 4], checkIn: index % 4 === 0 ? "08:18" : "07:58", checkOut: "17:02", status: index % 4 === 0 ? "Tardanza" : "A tiempo" })),
 };

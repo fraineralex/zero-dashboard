@@ -1,7 +1,7 @@
 import { demoErpProvider, demoToday, type ErpCollection, type ErpReadProvider, type ErpRecord } from "@/lib/erp/demo";
 import { erpFields } from "@/lib/erp/query";
 import { normalizeErpQuestion } from "@/lib/erp/question-language";
-import { discoverBusinessSources } from "@/lib/erp/source-discovery";
+import { discoverBusinessSources, isPayrollCostBreakdownQuestion, payrollCostDetailCategory } from "@/lib/erp/source-discovery";
 import type { DashboardElement, DashboardSpec } from "@/types/analytics";
 
 export type BusinessPlan = {
@@ -20,14 +20,14 @@ export type BusinessPlan = {
 
 const dateFields: Partial<Record<ErpCollection, string>> = {
   purchaseOrders: "date", salesOrders: "date", salesLines: "date", vendorBills: "date", customerInvoices: "date",
-  creditNotes: "date", posTickets: "date", expenseEntries: "date", journalEntries: "date", payrollRuns: "period", payrollTaxPayments: "date", attendance: "date",
+  creditNotes: "date", posTickets: "date", expenseEntries: "date", journalEntries: "date", payrollRuns: "period", payrollCostLines: "period", payrollTaxPayments: "date", attendance: "date",
 };
 const normal = normalizeErpQuestion;
 const money = (value: number) => new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(value);
 const number = (value: number) => new Intl.NumberFormat("es-DO", { maximumFractionDigits: 2 }).format(value);
 const moneyFields = new Set(["amount", "appliedAmount", "remainingAmount", "subtotal", "gross", "net", "employerCost", "employerTaxes", "tssEmployer", "infotepEmployer", "debit", "credit"]);
 const groupLabels: Record<string, string> = { customer: "cliente", supplier: "proveedor", product: "producto", category: "categoría", date: "día", period: "mes", paymentMethod: "método de pago", status: "estado", department: "departamento", cashier: "cajera" };
-const sourceLabels: Partial<Record<ErpCollection, string>> = { customerInvoices: "facturas emitidas", creditNotes: "notas de crédito", posTickets: "tickets POS", expenseEntries: "gastos registrados", salesOrders: "órdenes de venta", purchaseOrders: "órdenes de compra", salesLines: "líneas de venta", payroll: "empleados de la nómina", payrollRuns: "nóminas cerradas", attendance: "marcaciones de asistencia", stock: "productos en inventario" };
+const sourceLabels: Partial<Record<ErpCollection, string>> = { customerInvoices: "facturas emitidas", creditNotes: "notas de crédito", posTickets: "tickets POS", expenseEntries: "gastos registrados", salesOrders: "órdenes de venta", purchaseOrders: "órdenes de compra", salesLines: "líneas de venta", payroll: "empleados de la nómina", payrollRuns: "nóminas cerradas", payrollCostLines: "componentes del costo de nómina", attendance: "marcaciones de asistencia", stock: "productos en inventario" };
 const node = (type: string, props: Record<string, unknown>): DashboardElement => ({ type, props, children: [] });
 const previousMonth = (month: string) => {
   const [year, number] = month.split("-").map(Number);
@@ -90,6 +90,20 @@ export function requestedTimeRange(intent: string, now = new Date()): BusinessPl
 /** Fast plans for common wording; the executor and renderer below are shared with generated plans. */
 export function planBusinessQuestion(intent: string): BusinessPlan | null {
   const text = normal(intent);
+  if (isPayrollCostBreakdownQuestion(intent)) return {
+    source: "payrollCostLines", period: /mes anterior|mes pasado/.test(text) ? "previousMonth" : "thisMonth",
+    measures: [{ field: "amount", label: "Costo empresa de nómina" }], groupBy: "category",
+    view: /tarta|torta|pastel|circular|\bpie\b|\bdonut\b|\bdona\b|porcent|distribu|participacion|repart/.test(text) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar",
+    limit: 20, title: "Composición del costo de nómina",
+  };
+  const payrollCategory = payrollCostDetailCategory(intent);
+  if (payrollCategory && !/tarta|torta|pastel|circular|\bpie\b|\bdonut\b/.test(text)) return {
+    source: "payrollCostLines", period: /mes anterior|mes pasado/.test(text) ? "previousMonth" : /tendencia|evolucion|por meses|mes a mes/.test(text) ? "all" : "thisMonth",
+    measures: [{ field: "amount", label: payrollCategory }], filters: [{ field: "category", value: payrollCategory }],
+    ...(/tendencia|evolucion|por meses|mes a mes/.test(text) ? { groupBy: "period" } : {}),
+    view: /tendencia|evolucion|por meses|mes a mes/.test(text) ? "line" : "summary", limit: 12,
+    title: `${payrollCategory} de nómina`,
+  };
   const timeRange = requestedTimeRange(intent);
   if (timeRange && /ventas?|cobros?|tickets?|punto de venta|\bpos\b/.test(text)) return {
     source: "posTickets", period: "all", timeRange, measures: [{ field: "amount", label: "Ventas POS cobradas" }],
@@ -315,7 +329,7 @@ export function buildBusinessSpec(plan: BusinessPlan, provider: ErpReadProvider 
     const chartData = selected.map((row) => ({ name: String(row[plan.groupBy!] ?? ""), ...Object.fromEntries(plan.measures.map((series) => [series.field, Number(row[series.field] ?? 0)])), value: Number(row[measure.field] ?? 0) }));
     const groupLabel = groupLabels[plan.groupBy] ?? plan.groupBy;
     if (plan.view !== "table") add("chart", plan.view === "pie" ? "PieChartCard" : plan.view === "line" ? "LineChartCard" : "BarChartCard", plan.view === "pie"
-      ? { title: `${measure.label} por ${groupLabel}`, description: `Cada porción muestra su porcentaje del total · ${plan.source === "payroll" ? "bruto o neto según la medida · " : ""}datos simulados`, data: chartData, nameKey: "name", valueKey: "value", format, unitLabel: `Total de ${measure.label.toLowerCase()}`, span: "wide" }
+      ? { title: `${measure.label} por ${groupLabel}`, description: plan.source === "payrollCostLines" ? "Salario + comisiones + horas extra = bruto; TSS e INFOTEP son aportes patronales, no ISR retenido · datos simulados" : `Cada porción muestra su porcentaje del total · ${plan.source === "payroll" ? "bruto o neto según la medida · " : ""}datos simulados`, data: chartData, nameKey: "name", valueKey: "value", format, unitLabel: `Total de ${measure.label.toLowerCase()}`, span: "wide" }
       : { title: `${plan.measures.map((series) => series.label).join(" vs ")} por ${groupLabel}`, description: plan.view === "line" ? "Evolución cronológica de las medidas" : "Mayor valor de la primera medida primero · detalle exacto en la tabla", data: chartData, xKey: "name", series: plan.measures.map((series) => ({ key: series.field, label: series.label, format: moneyFields.has(series.field) && series.aggregation !== "distinctCount" ? "dop" : "number" })), format, ...(plan.view === "bar" ? { horizontal: true } : {}), span: "wide" });
     add("records", "DataTable", { title: `Detalle por ${groupLabel}`, description: `${selected.length} grupos · ${sourceLabels[plan.source] ?? "registros ERP"} · datos simulados`, data: selected, columns: [{ key: "rank", label: "#" }, { key: plan.groupBy, label: groupLabel[0].toUpperCase() + groupLabel.slice(1) }, ...plan.measures.map((series) => ({ key: series.field, label: series.label, ...(moneyFields.has(series.field) && series.aggregation !== "distinctCount" ? { format: "dop" } : {}) })), ...(plan.view === "pie" || plan.groupBy === "cashier" ? [{ key: "share", label: "% del total", format: "percent" }] : [])], ...(monetary && plan.measures.length === 1 && (!measure.aggregation || measure.aggregation === "sum") ? { currency: "DOP", total: selectedTotal } : monetary ? { currency: "DOP" } : {}), span: "wide" });
   } else {
@@ -324,8 +338,8 @@ export function buildBusinessSpec(plan: BusinessPlan, provider: ErpReadProvider 
       const value = plan.view === "table" && (!measure.aggregation || measure.aggregation === "sum") ? rows.reduce((sum, row) => sum + (measure.field === "count" ? 1 : Number(row[measure.field] ?? 0)), 0) : Number(result.totals[measure.field]);
       add(`metric${index}`, "MetricCard", { label: measure.label, value: display(value), tone: "neutral", helper: plan.view === "table" ? `${rows.length} registros visibles` : `${result.rows.length} registros del período` });
     }
-    const preferred = plan.source === "creditNotes" ? ["id", "date", "customer", "invoiceId", "amount", "appliedAmount", "remainingAmount", "status"] : plan.source === "posTickets" ? ["id", "date", "soldAtLocal", "cashier", "register", "paymentMethod", "amount", "status"] : Object.keys(rows[0]).slice(0, 8);
-    const labels: Record<string, string> = { id: plan.source === "posTickets" ? "Ticket" : plan.source === "attendance" ? "Marcación" : plan.source === "stock" ? "SKU" : plan.source === "creditNotes" ? "Nota" : "Referencia", date: "Fecha", soldAtLocal: "Hora RD", cashier: "Cajera", period: "Mes", customer: "Cliente", supplier: "Proveedor", employee: "Empleado", department: "Departamento", product: "Producto", invoiceId: "Factura", register: "Caja", paymentMethod: "Medio de pago", checkIn: "Entrada", checkOut: "Salida", items: "Ítems", amount: plan.source === "posTickets" ? "Cobrado" : plan.source === "creditNotes" ? "Emitido" : "Importe", gross: "Bruto", net: "Neto", deductions: "Descuentos", available: "Disponible", minimum: "Mínimo", appliedAmount: "Consumido", remainingAmount: "Disponible", status: "Estado" };
+    const preferred = plan.source === "creditNotes" ? ["id", "date", "customer", "invoiceId", "amount", "appliedAmount", "remainingAmount", "status"] : plan.source === "posTickets" ? ["id", "date", "soldAtLocal", "cashier", "register", "paymentMethod", "amount", "status"] : plan.source === "payrollCostLines" ? ["period", "category", "basis", "amount"] : Object.keys(rows[0]).slice(0, 8);
+    const labels: Record<string, string> = { id: plan.source === "posTickets" ? "Ticket" : plan.source === "attendance" ? "Marcación" : plan.source === "stock" ? "SKU" : plan.source === "creditNotes" ? "Nota" : "Referencia", date: "Fecha", soldAtLocal: "Hora RD", cashier: "Cajera", period: "Mes", basis: "Base contable", category: "Categoría", customer: "Cliente", supplier: "Proveedor", employee: "Empleado", department: "Departamento", product: "Producto", invoiceId: "Factura", register: "Caja", paymentMethod: "Medio de pago", checkIn: "Entrada", checkOut: "Salida", items: "Ítems", amount: plan.source === "posTickets" ? "Cobrado" : plan.source === "creditNotes" ? "Emitido" : "Importe", gross: "Bruto", net: "Neto", deductions: "Descuentos", available: "Disponible", minimum: "Mínimo", appliedAmount: "Consumido", remainingAmount: "Disponible", status: "Estado" };
     add("records", "DataTable", { title: plan.source === "creditNotes" ? "Notas emitidas y consumo individual" : plan.measures[0].aggregation === "average" ? "Registros usados para el promedio" : plan.measures[0].aggregation === "distinctCount" ? "Registros usados para contar entidades únicas" : "Registros que respaldan el total", description: plan.source === "creditNotes" ? `${rows.length} notas · aplicado + disponible = importe emitido` : `${rows.length} registros · ${sourceLabels[plan.source] ?? "ERP"}`, data: rows, columns: preferred.map((key) => ({ key, label: labels[key] ?? key, ...(["amount", "appliedAmount", "remainingAmount", "gross", "net", "deductions"].includes(key) ? { format: "dop" } : {}) })), currency: "DOP", span: "wide" });
   }
   elements.root = { type: plan.groupBy ? "TableFocus" : "AnalysisGrid", props: { title: plan.title, subtitle: scope, periodLabel: plan.timeRange ? "Última hora" : plan.dateRange ? `${plan.dateRange.from} – ${plan.dateRange.to}` : periodLabel(plan.period, today) }, children };
@@ -345,7 +359,7 @@ export function businessFidelityIssue(intent: string, spec: DashboardSpec): stri
   if (!plan && !marker?.plan) return undefined;
   const requested = normal(intent);
   const selected = plan ?? marker?.plan;
-  if (selected && (/tarta|pastel|circular|\bpie\b|\bdonut\b/.test(requested) && selected.view !== "pie" || /grafic[oa].*barras?|barras?.*grafic[oa]/.test(requested) && selected.view !== "bar" || /grafic[oa].*lineas?|lineas?.*grafic[oa]/.test(requested) && selected.view !== "line")) return "La visualización no coincide con el gráfico solicitado.";
+  if (selected && (/tarta|torta|pastel|circular|\bpie\b|\bdonut\b/.test(requested) && selected.view !== "pie" || /grafic[oa].*barras?|barras?.*grafic[oa]/.test(requested) && selected.view !== "bar" || /grafic[oa].*lineas?|lineas?.*grafic[oa]/.test(requested) && selected.view !== "line")) return "La visualización no coincide con el gráfico solicitado.";
   if (!plan && marker?.plan) {
     const issue = validateBusinessPlan(marker.plan);
     if (issue) return issue;

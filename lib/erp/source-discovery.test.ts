@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { businessSources, discoverBusinessSources, looksLikeBusinessQuestion } from "@/lib/erp/source-discovery";
+import { businessSources, discoverBusinessSources, isPayrollCostBreakdownQuestion, looksLikeBusinessQuestion } from "@/lib/erp/source-discovery";
 
 describe("semantic ERP source discovery", () => {
+  it("separates payroll cost components from general operating expenses", () => {
+    const intent = "grafico de tarta que distribuya las categorias de gastos e nominas. sario, comisiones, horas extra, impuestos, etc";
+    expect(isPayrollCostBreakdownQuestion(intent)).toBe(true);
+    expect(discoverBusinessSources(intent)).toEqual(["payrollCostLines"]);
+    expect(isPayrollCostBreakdownQuestion("Gráfico de tarta de gastos por categoría")).toBe(false);
+    expect(discoverBusinessSources("Gráfico de tarta de gastos por categoría")).toEqual(["expenseEntries"]);
+  });
   it.each([
     ["grafico de torta con el porcentage que se lleva cada deparmento en nomina", "payroll"],
     ["¿Qué suplidores concentran más cuentas por pagar?", "vendorBills"],

@@ -1,7 +1,7 @@
 import type { ErpCollection } from "@/lib/erp/demo";
 import { normalizeErpQuestion } from "@/lib/erp/question-language";
 
-export const businessSources = ["purchaseOrders", "salesOrders", "salesLines", "vendorBills", "customerInvoices", "creditNotes", "posTickets", "expenseEntries", "journalEntries", "stock", "payroll", "payrollRuns", "payrollTaxPayments", "attendance"] as const satisfies readonly ErpCollection[];
+export const businessSources = ["purchaseOrders", "salesOrders", "salesLines", "vendorBills", "customerInvoices", "creditNotes", "posTickets", "expenseEntries", "journalEntries", "stock", "payroll", "payrollRuns", "payrollCostLines", "payrollTaxPayments", "attendance"] as const satisfies readonly ErpCollection[];
 
 /** Descriptions are semantic context, not authorization to fabricate missing fields or data. */
 export const sourceDescriptions: Record<ErpCollection, string> = {
@@ -17,13 +17,33 @@ export const sourceDescriptions: Record<ErpCollection, string> = {
   stock: "Existencias actuales por producto y almacén; disponible, mínimo y costo unitario.",
   payroll: "Empleados con departamento y nómina bruta, deducciones y neta; SIN fecha ni período.",
   payrollRuns: "Nóminas mensuales cerradas; bruto, neto, aportes y costo empresa; SIN departamento ni empleado.",
+  payrollCostLines: "Componentes mensuales aditivos del costo de nómina de la empresa: salario base, comisiones, horas extra, TSS e INFOTEP patronales. Cada mes reconcilia exactamente con employerCost de payrollRuns. No incluye retenciones del empleado ni gastos generales.",
   payrollTaxPayments: "Pagos mensuales de TSS e INFOTEP patronal; fecha, estado e importe.",
   attendance: "Marcaciones de empleados por fecha y departamento; estado de puntualidad.",
 };
 
+export function isPayrollCostBreakdownQuestion(intent: string): boolean {
+  const text = normalizeErpQuestion(intent);
+  if (!/nomina|planilla|payroll/.test(text) || /\b(?:vs|versus)\b|compras?.*ventas?|ventas?.*compras?/.test(text)) return false;
+  const mentions = [/salarios?|sueldos?/, /comisiones?/, /horas? extras?/, /impuestos?|aportes?|tss|infotep/].filter((pattern) => pattern.test(text)).length;
+  return mentions >= 2 || mentions > 0 && /categorias?|rubros?|componentes?|desglose|distribu|composicion|participacion|repart/.test(text) || /gastos?|costos?/.test(text) && /categorias?|componentes?|desglose|distribu|composicion/.test(text);
+}
+
+/** Components only present in the monthly payroll-cost ledger, not employee gross/net rows. */
+export function payrollCostDetailCategory(intent: string): "Comisiones" | "Horas extra" | null {
+  const text = normalizeErpQuestion(intent);
+  if (!/nomina|planilla|payroll/.test(text) || /departamentos?|empleados?|\b(?:vs|versus)\b|compras?|ventas?|crecim|variacion/.test(text)) return null;
+  const commission = /comisiones?/.test(text);
+  const overtime = /horas? extras?/.test(text);
+  if (commission === overtime) return null;
+  return commission ? "Comisiones" : "Horas extra";
+}
+
 /** Restrict obvious requests, but give the planner the whole catalog for novel wording. */
 export function discoverBusinessSources(intent: string): ErpCollection[] {
   const text = normalizeErpQuestion(intent);
+  if (isPayrollCostBreakdownQuestion(intent)) return ["payrollCostLines"];
+  if (payrollCostDetailCategory(intent)) return ["payrollCostLines"];
   if (/cajer[oa]s?/.test(text) || /ventas? de la ultima hora|ventas? en la ultima hora/.test(text)) return ["posTickets"];
   if (/notas? de credito|devolucion(?:es)? de factur/.test(text)) return ["creditNotes"];
   if (/\b(?:tss|infotep)\b/.test(text)) return ["payrollTaxPayments", "payrollRuns"];

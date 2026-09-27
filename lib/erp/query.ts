@@ -25,6 +25,7 @@ export const erpFields: Record<ErpCollection, { dimensions: string[]; measures: 
   journalEntries: { dimensions: ["id", "date", "reference", "account"], measures: ["debit", "credit"] },
   payrollTaxPayments: { dimensions: ["period", "type", "date", "status"], measures: ["amount"] },
   payrollRuns: { dimensions: ["period", "month", "status"], measures: ["gross", "net", "employerTaxes", "employerCost", "tssEmployer", "infotepEmployer"] },
+  payrollCostLines: { dimensions: ["id", "period", "category", "basis"], measures: ["amount"] },
   payroll: { dimensions: ["id", "employee", "department", "status"], measures: ["gross", "deductions", "net"] },
   stock: { dimensions: ["id", "product", "warehouse", "status"], measures: ["available", "minimum", "unitCost"] },
   attendance: { dimensions: ["id", "date", "employee", "department", "status"], measures: [] },
