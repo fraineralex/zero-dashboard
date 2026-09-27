@@ -15,8 +15,41 @@ export type MultiBusinessMetric = {
 export type MultiBusinessPlan = {
   month: string;
   metrics: MultiBusinessMetric[];
+  derived?: { kind: "ratioPercent"; numerator: number; denominator: number };
   title: string;
 };
+
+type BusinessFamily = "payroll" | "expenses" | "sales" | "purchases" | "billing" | "pos";
+
+function familyInPhrase(phrase: string): BusinessFamily | null {
+  if (/punto de venta|\bpos\b|tickets?/.test(phrase)) return "pos";
+  if (/nomina|planilla|salarios?|sueldos?|comisiones?|horas? extras?/.test(phrase)) return "payroll";
+  if (/gastos?|egresos?/.test(phrase)) return "expenses";
+  if (/facturaci[oó]n|facturas? de clientes?/.test(phrase)) return "billing";
+  if (/compras?|adquisiciones?/.test(phrase)) return "purchases";
+  if (/ventas?|ordenes? de venta/.test(phrase)) return "sales";
+  return null;
+}
+
+function metricFamily(metric: MultiBusinessMetric): BusinessFamily | null {
+  if (["payrollRuns", "payrollCostLines", "payrollTaxPayments"].includes(metric.source)) return "payroll";
+  if (metric.source === "expenseEntries") return "expenses";
+  if (["salesOrders", "salesLines"].includes(metric.source)) return "sales";
+  if (metric.source === "purchaseOrders") return "purchases";
+  if (metric.source === "customerInvoices") return "billing";
+  if (metric.source === "posTickets") return "pos";
+  return null;
+}
+
+/** Ratio wording names two different business bases; the order is part of the question. */
+export function requestedBusinessRatio(intent: string): { numerator: BusinessFamily; denominator: BusinessFamily } | null {
+  const text = normalizeErpQuestion(intent);
+  const reversed = text.match(/\bporcentaje de (.+?) represent(?:a|an) (.+)/);
+  const direct = text.match(/\b(.+?) como porcentaje (?:de|del) (.+)/);
+  const numerator = reversed ? familyInPhrase(reversed[2]) : direct ? familyInPhrase(direct[1]) : null;
+  const denominator = reversed ? familyInPhrase(reversed[1]) : direct ? familyInPhrase(direct[2]) : null;
+  return numerator && denominator && numerator !== denominator ? { numerator, denominator } : null;
+}
 
 /** Only additive DOP measures with a meaningful monthly date or period. */
 export const comparableMoneyFields: Partial<Record<ErpCollection, readonly string[]>> = {
@@ -68,6 +101,7 @@ const patterns = [
 ];
 
 export function isMultiBusinessQuestion(intent: string): boolean {
+  if (requestedBusinessRatio(intent)) return true;
   if (requestedComparisonSources(intent).length || isCrossModuleComparison(intent)) return false;
   const text = normalizeErpQuestion(intent);
   if (/compras?/.test(text) && /ventas?/.test(text) && !/nomina|planilla|gastos?|facturaci[oó]n|punto de venta|\bpos\b/.test(text)) return false;
@@ -93,6 +127,11 @@ export function validateMultiBusinessPlan(plan: MultiBusinessPlan, intent: strin
   const text = normalizeErpQuestion(intent);
   if (requestedComparisonMonth(intent) !== plan.month) return "El mes no coincide con la solicitud o el intervalo no es mensual.";
   if (/tarta|torta|pastel|\bpie\b|donut|lineas?|tendencia|evolucion/.test(text)) return "Estas medidas de módulos distintos no forman por sí solas una tarta ni una serie temporal alineada.";
+  const ratio = requestedBusinessRatio(intent);
+  if (ratio) {
+    if (plan.metrics.length !== 2 || plan.derived?.kind !== "ratioPercent" || !Number.isInteger(plan.derived.numerator) || !Number.isInteger(plan.derived.denominator) || plan.derived.numerator === plan.derived.denominator || ![0, 1].includes(plan.derived.numerator) || ![0, 1].includes(plan.derived.denominator)) return "La proporción requiere exactamente dos medidas y una fórmula porcentual válida.";
+    if (metricFamily(plan.metrics[plan.derived.numerator]) !== ratio.numerator || metricFamily(plan.metrics[plan.derived.denominator]) !== ratio.denominator) return "El numerador y el denominador no corresponden a la proporción solicitada.";
+  } else if (plan.derived) return "La consulta no solicitó una proporción calculada.";
   const signatures = new Set<string>();
   for (const metric of plan.metrics) {
     if (!comparableMoneyFields[metric.source]?.includes(metric.field) || metric.label.length < 2 || metric.label.length > 45 || !Array.isArray(metric.filters) || metric.filters.length > 2) return "Una medida no es un importe monetario mensual permitido.";
@@ -107,6 +146,7 @@ export function validateMultiBusinessPlan(plan: MultiBusinessPlan, intent: strin
     signatures.add(signature);
   }
   if (/nomina|planilla|salarios?|sueldos?/.test(text) && !plan.metrics.some((metric) => metric.source === "payrollRuns" || metric.source === "payrollCostLines")) return "Falta la medida de nómina.";
+  if (/costo de nomina/.test(text) && !plan.metrics.some((metric) => metric.source === "payrollRuns" && metric.field === "employerCost")) return "El costo de nómina debe incluir bruto y aportes patronales.";
   if (/gastos? generales|gastos? operativos|gastos? de operacion/.test(text) && !plan.metrics.some((metric) => metric.source === "expenseEntries")) return "Faltan los gastos operativos.";
   if (/facturacion|facturas? de clientes?/.test(text) && !plan.metrics.some((metric) => metric.source === "customerInvoices")) return "Falta la facturación emitida.";
   if (/compras?/.test(text) && !plan.metrics.some((metric) => metric.source === "purchaseOrders")) return "Las compras solicitadas requieren órdenes de compra, no facturas de proveedor.";
@@ -135,12 +175,17 @@ export function buildMultiBusinessSpec(plan: MultiBusinessPlan, intent: string, 
   if (issue) throw new Error(issue);
   const rows = computedRows(plan, provider, today);
   if (rows.some((row) => !row.records)) throw new Error("Una de las medidas no tiene registros en el mismo mes; no se sustituyó por otro período.");
+  const numerator = plan.derived ? rows[plan.derived.numerator] : null;
+  const denominator = plan.derived ? rows[plan.derived.denominator] : null;
+  if (denominator && denominator.value === 0) throw new Error("El denominador es cero; no existe un porcentaje verificable.");
+  const evidence = plan.derived ? rows.map((row, index) => ({ ...row, role: index === plan.derived!.numerator ? "Numerador" : "Denominador" })) : rows;
   const month = plan.month;
   const element = (type: string, props: Record<string, unknown>): DashboardElement => ({ type, props, children: [] });
   return { root: "root", state: { multiBusiness: { plan, source: "demo", today } }, elements: {
-    root: { type: "AnalysisGrid", props: { title: plan.title, subtitle: `${month} · importes en RD$ de fuentes distintas · datos simulados`, periodLabel: month }, children: ["chart", "records"] },
+    root: { type: "AnalysisGrid", props: { title: plan.title, subtitle: `${month} · importes en RD$ de fuentes distintas · datos simulados`, periodLabel: month }, children: plan.derived ? ["ratio", "chart", "records"] : ["chart", "records"] },
+    ...(numerator && denominator ? { ratio: element("MetricCard", { label: `${numerator.name} como proporción de ${denominator.name.toLowerCase()}`, value: `${(numerator.value / denominator.value * 100).toFixed(2)}%`, tone: "neutral", helper: `${new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(numerator.value)} ÷ ${new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(denominator.value)} × 100`, span: "wide" }) } : {}),
     chart: element("BarChartCard", { title: "Comparación entre áreas", description: "Mismo mes y moneda; cada barra conserva su definición contable. No son partes de un único total.", data: rows, xKey: "name", series: [{ key: "value", label: "Importe", format: "dop" }], format: "dop", horizontal: true, span: "wide" }),
-    records: element("DataTable", { title: "Base de cada medida", description: "Origen, definición y número de registros usados para cada importe", data: rows, columns: [{ key: "name", label: "Medida" }, { key: "value", label: "Importe", format: "dop" }, { key: "basis", label: "Base de cálculo" }, { key: "records", label: "Registros" }, { key: "module", label: "Módulo" }], currency: "DOP", span: "wide" }),
+    records: element("DataTable", { title: "Base de cada medida", description: "Origen, definición y número de registros usados para cada importe", data: evidence, columns: [...(plan.derived ? [{ key: "role", label: "Fórmula" }] : []), { key: "name", label: "Medida" }, { key: "value", label: "Importe", format: "dop" }, { key: "basis", label: "Base de cálculo" }, { key: "records", label: "Registros" }, { key: "module", label: "Módulo" }], currency: "DOP", span: "wide" }),
   } };
 }
 

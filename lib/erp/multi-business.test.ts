@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
 import { buildBusinessSpec } from "@/lib/erp/business-question";
 import { demoErpProvider, demoToday } from "@/lib/erp/demo";
-import { buildMultiBusinessSpec, isMultiBusinessQuestion, requestedComparisonMonth, validateMultiBusinessPlan, type MultiBusinessPlan } from "@/lib/erp/multi-business";
+import { buildMultiBusinessSpec, isMultiBusinessQuestion, requestedBusinessRatio, requestedComparisonMonth, validateMultiBusinessPlan, type MultiBusinessPlan } from "@/lib/erp/multi-business";
+import { validateCanvasDesign } from "@/lib/dashboard/design-system";
 
 describe("cross-module business plan", () => {
   const intent = "Compara costo de nómina vs gastos generales este mes";
@@ -52,5 +53,36 @@ describe("cross-module business plan", () => {
   it("keeps existing prepared comparisons outside the new path", () => {
     expect(isMultiBusinessQuestion("gráfico mostrando nómina vs compras vs ventas")).toBe(false);
     expect(isMultiBusinessQuestion("Compara compras y ventas")).toBe(false);
+  });
+
+  it("computes payroll as a share of sales rather than payroll growth", () => {
+    const question = "Qué porcentaje de las ventas representa el costo de nómina este mes";
+    expect(requestedBusinessRatio(question)).toEqual({ numerator: "payroll", denominator: "sales" });
+    expect(isMultiBusinessQuestion(question)).toBe(true);
+    const ratioPlan: MultiBusinessPlan = { month: demoToday.slice(0, 7), title: "Peso de la nómina en ventas", metrics: [
+      { source: "payrollRuns", field: "employerCost", label: "Costo de nómina", filters: [] },
+      { source: "salesOrders", field: "amount", label: "Órdenes de venta", filters: [] },
+    ], derived: { kind: "ratioPercent", numerator: 0, denominator: 1 } };
+    expect(validateMultiBusinessPlan(ratioPlan, question)).toBeNull();
+    const spec = buildMultiBusinessSpec(ratioPlan, question);
+    const rows = spec.elements.records.props.data as { value: number; role: string }[];
+    expect(rows.map((row) => row.role)).toEqual(["Numerador", "Denominador"]);
+    expect(spec.elements.ratio.props.value).toBe(`${(rows[0].value / rows[1].value * 100).toFixed(2)}%`);
+    expect(requestFidelityIssue(question, spec)).toBeNull();
+    expect(validateCanvasDesign(spec)).toBeNull();
+    expect(requestFidelityIssue(question, buildBusinessSpec({ source: "payrollRuns", period: "thisMonth", measures: [{ field: "employerCost", label: "Costo de nómina" }], comparePreviousMonth: true, view: "summary", limit: 2, title: "Crecimiento de nómina" }))).toContain("compara");
+    expect(validateMultiBusinessPlan({ ...ratioPlan, derived: { kind: "ratioPercent", numerator: 1, denominator: 0 } }, question)).toContain("numerador");
+    expect(validateMultiBusinessPlan({ ...ratioPlan, derived: undefined }, question)).toContain("proporción");
+  });
+
+  it("preserves numerator and denominator when phrased in the opposite order", () => {
+    const question = "Ventas como porcentaje del costo de nómina este mes";
+    expect(requestedBusinessRatio(question)).toEqual({ numerator: "sales", denominator: "payroll" });
+    const ratioPlan: MultiBusinessPlan = { month: demoToday.slice(0, 7), title: "Ventas como proporción de nómina", metrics: [
+      { source: "payrollRuns", field: "employerCost", label: "Costo de nómina", filters: [] },
+      { source: "salesOrders", field: "amount", label: "Ventas", filters: [] },
+    ], derived: { kind: "ratioPercent", numerator: 1, denominator: 0 } };
+    expect(validateMultiBusinessPlan(ratioPlan, question)).toBeNull();
+    expect(requestFidelityIssue(question, buildMultiBusinessSpec(ratioPlan, question))).toBeNull();
   });
 });
