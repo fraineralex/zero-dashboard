@@ -160,7 +160,9 @@ export function BarChartCard({ props }: { props: BaseCardProps & { data: ChartRo
 }
 
 export function PieChartCard({ props }: { props: BaseCardProps & { data: ChartRow[]; nameKey: string; valueKey: string; format?: string; unitLabel?: string } }) {
-  const values = props.data.map((row) => ({ name: String(row[props.nameKey] ?? ""), value: Number(row[props.valueKey] ?? 0) })).filter((row) => Number.isFinite(row.value) && row.value > 0);
+  const values = props.data.map((row, index) => ({ name: String(row[props.nameKey] ?? ""), value: Number(row[props.valueKey] ?? 0), color: `var(--pie-${(index % 12) + 1})` })).filter((row) => Number.isFinite(row.value) && row.value >= 0);
+  // Zero parts remain identifiable in the legend; only positive parts draw arcs.
+  const slices = values.filter((row) => row.value > 0);
   const total = values.reduce((sum, row) => sum + row.value, 0);
   const maximum = values.reduce((best, row) => row.value > best.value ? row : best, { name: "", value: 0 });
   const exact = (value: number) => props.format === "currency"
@@ -169,11 +171,11 @@ export function PieChartCard({ props }: { props: BaseCardProps & { data: ChartRo
     : new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }).format(value);
 
   return <CardFrame {...props} className="pie-chart-card">
-    {values.length ? <div className="pie-card-body">
+    {total > 0 ? <div className="pie-card-body">
       <ChartContainer config={{ value: { label: props.title } }} className="pie-graphic" aria-label={`${props.title}: ${values.map((row) => `${row.name} ${exact(row.value)}`).join(", ")}`}>
         <PieChart>
-          <Pie data={values} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius="82%" paddingAngle={1} stroke="var(--panel)" strokeWidth={2} isAnimationActive={false}>
-            {values.map((row, index) => <Cell key={row.name} fill={`var(--pie-${(index % 12) + 1})`} />)}
+          <Pie data={slices} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius="82%" paddingAngle={slices.length > 1 ? 1 : 0} stroke="var(--panel)" strokeWidth={slices.length > 1 ? 2 : 0} isAnimationActive={false}>
+            {slices.map((row) => <Cell key={row.name} fill={row.color} />)}
           </Pie>
           <ChartTooltip content={({ active, payload }) => {
             const entry = payload?.[0];
@@ -185,7 +187,7 @@ export function PieChartCard({ props }: { props: BaseCardProps & { data: ChartRo
       </ChartContainer>
       <div className="pie-detail">
         <div className="pie-summary"><span>{props.unitLabel ?? "Suma del período"}</span><strong>{exact(total)}</strong><small>Mayor porción: {maximum.name} · {exact(maximum.value)}</small></div>
-        <ol className="pie-legend">{values.map((row, index) => <li key={row.name}><span className="pie-swatch" style={{ background: `var(--pie-${(index % 12) + 1})` }} /><span>{row.name}</span><strong>{total ? ((row.value / total) * 100).toFixed(1) : "0"}%</strong></li>)}</ol>
+        <ol className="pie-legend">{values.map((row) => <li key={row.name}><span className="pie-swatch" style={{ background: row.color }} /><span>{row.name}</span><strong>{total ? ((row.value / total) * 100).toFixed(1) : "0"}%</strong></li>)}</ol>
       </div>
     </div> : <p className="pie-empty">No hay valores positivos para este período.</p>}
   </CardFrame>;
