@@ -10,6 +10,7 @@ import { isMonthlyPayrollDepartmentQuestion, requestedBusinessDimensions, reques
 import type { DashboardElement, DashboardSpec } from "@/types/analytics";
 import { requestedMatrixView } from "@/lib/erp/source-discovery";
 import { requestedOrderMode, requestedBusinessOrder, requestedRankingDimension } from "@/lib/erp/business-order";
+import { measureRatioRequestIssue } from "@/lib/erp/measure-ratio";
 
 const normalize = normalizeErpQuestion;
 const rows = (element: DashboardElement | undefined) => Array.isArray(element?.props.data) ? element.props.data as Record<string, unknown>[] : [];
@@ -24,6 +25,8 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
   const expectedRange = requestedDateRange(intent);
   const fullMonth = requestedFullMonth(intent);
   const businessPlan = (spec.state?.business as { plan?: BusinessPlan } | undefined)?.plan;
+  const ratioIssue = measureRatioRequestIssue(businessPlan, intent);
+  if (ratioIssue) return ratioIssue;
   const orderMode = requestedOrderMode(intent);
   const hasValidatedLegacyRanking = Object.values(spec.elements).some((element) => element.type === "CustomerRanking" || element.type === "BillingLedger");
   if (orderMode && (businessPlan || ["lowest", "earliest"].includes(orderMode) && !hasValidatedLegacyRanking)) {

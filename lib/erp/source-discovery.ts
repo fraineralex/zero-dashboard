@@ -1,5 +1,6 @@
 import type { ErpCollection } from "@/lib/erp/demo";
 import { normalizeErpQuestion } from "@/lib/erp/question-language";
+import { isMeasureRatioQuestion } from "@/lib/erp/measure-ratio";
 
 export const businessSources = ["purchaseOrders", "salesOrders", "salesLines", "vendorBills", "customerInvoices", "creditNotes", "posTickets", "expenseEntries", "journalEntries", "stock", "payroll", "payrollRuns", "payrollCostLines", "payrollCostAllocations", "payrollTaxPayments", "attendance"] as const satisfies readonly ErpCollection[];
 
@@ -88,6 +89,7 @@ export function payrollCostDetailCategory(intent: string): "Comisiones" | "Horas
 /** Restrict obvious requests, but give the planner the whole catalog for novel wording. */
 export function discoverBusinessSources(intent: string): ErpCollection[] {
   const text = normalizeErpQuestion(intent);
+  if (isMeasureRatioQuestion(intent) && /nomina|salarios?|sueldos?|personal/.test(text) && /aportes?|patronal|impuestos?|tss|infotep/.test(text)) return ["payrollRuns"];
   if (isMonthlyPayrollDepartmentQuestion(intent)) return ["payrollCostAllocations"];
   if (isPayrollCostBreakdownQuestion(intent)) return ["payrollCostLines"];
   if (payrollCostDetailCategory(intent)) return ["payrollCostLines"];

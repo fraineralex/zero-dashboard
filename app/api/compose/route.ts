@@ -86,7 +86,8 @@ export async function POST(request: Request) {
   const prepared = buildIntentSpec(payload.intent, context, payload.initialSpec);
   const preparedErp = Boolean(prepared.state?.erp || prepared.state?.business);
   const fidelityIssue = payload.source === "navigation" ? null : requestFidelityIssue(payload.intent, prepared);
-  const dynamicBusiness = payload.source !== "navigation" && !prepared.state?.business && (!preparedErp || Boolean(fidelityIssue)) && shouldPlanBusinessWithLuna(payload.intent);
+  // A prepared/generated marker is not proof of fidelity. Re-plan rejected views too.
+  const dynamicBusiness = payload.source !== "navigation" && (!prepared.state?.business || Boolean(fidelityIssue)) && (!preparedErp || Boolean(fidelityIssue)) && shouldPlanBusinessWithLuna(payload.intent);
   const multiBusiness = payload.source !== "navigation" && isMultiBusinessQuestion(payload.intent);
   const fallback = fidelityIssue ? unavailableSpec(fidelityIssue) : prepared;
   const memoryRecipe = findUiRecipe(payload.intent);

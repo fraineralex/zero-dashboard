@@ -16,7 +16,7 @@ export function requestedOrderMode(intent: string): "lowest" | "highest" | "earl
 export function requestedBusinessOrder(intent: string, plan: BusinessPlan): BusinessOrder | undefined {
   const mode = requestedOrderMode(intent);
   if (!mode) return undefined;
-  if (mode === "lowest" || mode === "highest") return { field: plan.measures[0].field, direction: mode === "lowest" ? "asc" : "desc" };
+  if (mode === "lowest" || mode === "highest") return { field: plan.derived ? "ratioPercent" : plan.measures[0].field, direction: mode === "lowest" ? "asc" : "desc" };
   const field = plan.source === "posTickets" ? "soldAt" : ["payrollRuns", "payrollCostLines", "payrollCostAllocations", "payrollTaxPayments"].includes(plan.source) ? "period" : "date";
   return { field, direction: mode === "earliest" ? "asc" : "desc" };
 }
@@ -24,7 +24,7 @@ export function requestedBusinessOrder(intent: string, plan: BusinessPlan): Busi
 export function requestedRankingDimension(intent: string, plan: BusinessPlan): string | undefined {
   if (!["lowest", "highest"].includes(requestedOrderMode(intent) ?? "")) return undefined;
   const text = normalizeErpQuestion(intent);
-  if (plan.source === "customerInvoices" && /clientes?|usuarios?/.test(text)) return "customer";
+  if (["customerInvoices", "creditNotes"].includes(plan.source) && /clientes?|usuarios?/.test(text)) return "customer";
   if (plan.source === "salesLines" && /productos?|articulos?/.test(text)) return "product";
   if (["purchaseOrders", "vendorBills"].includes(plan.source) && /proveedores?|suplidores?/.test(text) && !/ordenes?|facturas?/.test(text)) return "supplier";
   return undefined;
