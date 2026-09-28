@@ -15,6 +15,7 @@ import { extractAnalyticalViews, splitAnalyticalRequest } from "@/lib/dashboard/
 import { measureDifferenceRequestIssue } from "@/lib/erp/measure-difference";
 import { rowProductRequestIssue } from "@/lib/erp/row-product";
 import { requestedScatterView, scatterRequestIssue } from "@/lib/erp/scatter";
+import { relationshipRequestIssue } from "@/lib/erp/relationships";
 
 const normalize = normalizeErpQuestion;
 const rows = (element: DashboardElement | undefined) => Array.isArray(element?.props.data) ? element.props.data as Record<string, unknown>[] : [];
@@ -30,6 +31,8 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
     return null;
   }
   const matrixView = requestedMatrixView(intent);
+  const relationshipIssue = relationshipRequestIssue((spec.state?.business as { plan?: BusinessPlan } | undefined)?.plan, intent);
+  if (relationshipIssue) return relationshipIssue;
   if (requestedScatterView(intent)) {
     const plan = (spec.state?.business as { plan?: BusinessPlan } | undefined)?.plan;
     const issue = scatterRequestIssue(plan, intent);

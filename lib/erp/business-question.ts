@@ -11,9 +11,11 @@ import { buildRowProductSpec, isInventoryValueQuestion, rowProductRequestIssue, 
 import { calculateSalesFinancials, grossMarginDisclosure, grossMarginRequestIssue, isGrossMarginQuestion, salesFinancialFields } from "./sales-financials";
 import { accountingPieRequestIssue, accountingRatioPartition, assertAccountingPartitionRecords } from "./ratio-partition";
 import { requestedScatterView } from "./scatter";
+import { businessFields, enrichBusinessRows, relatedFields, relationships, requestedRelationships, validateRelationships, type RelationshipId } from "./relationships";
 
 export type BusinessPlan = {
   source: ErpCollection;
+  relations?: RelationshipId[];
   period: "today" | "yesterday" | "thisMonth" | "previousMonth" | "all";
   dateRange?: { from: string; to: string };
   timeRange?: { from: string; to: string };
@@ -52,11 +54,11 @@ const dateFields: Partial<Record<ErpCollection, string>> = {
 const normal = normalizeErpQuestion;
 const money = (value: number) => new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(value);
 const number = (value: number) => new Intl.NumberFormat("es-DO", { maximumFractionDigits: 2 }).format(value);
-const moneyFields = new Set(["amount", "appliedAmount", "remainingAmount", "subtotal", "gross", "deductions", "net", "employerCost", "employerTaxes", "tssEmployer", "infotepEmployer", "debit", "credit", "unitCost", ...salesFinancialFields]);
+const moneyFields = new Set(["amount", "appliedAmount", "remainingAmount", "subtotal", "gross", "deductions", "net", "employerCost", "employerTaxes", "tssEmployer", "infotepEmployer", "debit", "credit", "unitCost", ...salesFinancialFields, ...Object.values(relationships).flatMap((relation) => Object.entries(relation.fields).filter(([, field]) => field.monetary).map(([key]) => key))]);
 const groupLabels: Record<string, string> = { customer: "cliente", supplier: "proveedor", product: "producto", productId: "SKU", id: "Referencia", category: "categoría", date: "día", period: "mes", paymentMethod: "método de pago", status: "estado", department: "departamento", cashier: "cajera" };
 const timeLabels: Record<BusinessTimeGrain, string> = { day: "día", week: "semana (inicio lunes)", month: "mes", quarter: "trimestre", year: "año" };
 const timeDimensions: Record<BusinessTimeGrain, string> = { day: "date", week: "week", month: "period", quarter: "quarter", year: "year" };
-export const businessPlanDimensions = (plan: BusinessPlan) => [plan.groupBy, plan.seriesBy].filter(Boolean).map((field) => plan.timeGrain && ["date", "period"].includes(field!) ? timeDimensions[plan.timeGrain] : field);
+export const businessPlanDimensions = (plan: BusinessPlan) => [plan.groupBy, plan.seriesBy].filter(Boolean).map((field) => plan.timeGrain && ["date", "period"].includes(field!) ? timeDimensions[plan.timeGrain] : field === "stockWarehouse" ? "warehouse" : ["orderStatus", "invoiceStatus", "stockStatus"].includes(field!) ? "status" : field);
 
 /** Calendar buckets retain the source's precision; a monthly record cannot become a daily one. */
 function timeBucket(value: unknown, grain: BusinessTimeGrain): string {
@@ -149,6 +151,7 @@ export function requestedTimeRange(intent: string, now = new Date()): BusinessPl
 
 /** Fast plans for common wording; the executor and renderer below are shared with generated plans. */
 export function planBusinessQuestion(intent: string): BusinessPlan | null {
+  if (requestedRelationships(intent).length) return null;
   if (requestedScatterView(intent)) return null;
   if (isMeasureRatioQuestion(intent) || isMeasureDifferenceQuestion(intent) || isInventoryValueQuestion(intent) || isGrossMarginQuestion(intent)) return null;
   const mode = requestedOrderMode(intent);
@@ -322,14 +325,17 @@ function planCompositionalQuestion(intent: string): BusinessPlan | null {
 }
 
 export function validateBusinessPlan(plan: BusinessPlan): string | null {
+  if (!Object.hasOwn(erpFields, plan.source)) return "El origen no está autorizado.";
+  const relationshipIssue = validateRelationships(plan);
+  if (relationshipIssue) return relationshipIssue;
   if (plan.source === "salesLines" && plan.measures.some((measure) => measure.field === "unitCostAtSale" && !["average", "min", "max"].includes(measure.aggregation ?? "sum"))) return "El costo unitario histórico no es aditivo; usa promedio, mínimo o máximo, no la suma de precios unitarios.";
   const rowProductIssue = validateRowProduct(plan);
   if (rowProductIssue) return rowProductIssue;
   if (!["summary", "bar", "pie", "line", "table", "matrix", "heatmap", "scatter"].includes(plan.view)) return "La visualización no está soportada.";
-  if (plan.view === "scatter" && (plan.measures.length !== 2 || plan.measures[0].field === plan.measures[1].field || plan.derived || plan.comparePreviousMonth || plan.seriesBy || !plan.groupBy || plan.measures.some((measure) => !erpFields[plan.source]?.measures.includes(measure.field)))) return "La dispersión requiere dos medidas numéricas distintas y una identidad de agrupación del mismo modelo, sin cálculo derivado.";
+  if (plan.view === "scatter" && (plan.measures.length !== 2 || plan.measures[0].field === plan.measures[1].field || plan.derived || plan.comparePreviousMonth || plan.seriesBy || !plan.groupBy || plan.measures.some((measure) => !businessFields(plan).measures.includes(measure.field)))) return "La dispersión requiere dos medidas numéricas distintas y una identidad de agrupación verificable, sin cálculo derivado.";
   if (plan.view === "scatter" && plan.source === "stock" && plan.measures.some((measure) => measure.field === "unitCost" && !["average", "min", "max"].includes(measure.aggregation ?? "sum"))) return "El costo unitario no es aditivo: usa promedio, mínimo o máximo.";
   if (["matrix", "heatmap"].includes(plan.view) && (!plan.groupBy || !plan.seriesBy || plan.measures.length !== 1)) return "La matriz requiere dos dimensiones y una sola medida.";
-  const fields = erpFields[plan.source];
+  const fields = businessFields(plan);
   const numerator = plan.measures.find((measure) => businessMeasureKey(measure) === plan.derived?.numerator);
   const denominator = plan.measures.find((measure) => businessMeasureKey(measure) === plan.derived?.denominator);
   const subsetPie = plan.view === "pie" && (numerator?.field === denominator?.field && (numerator?.filters?.length ?? 0) > 0 && !denominator?.filters?.length || Boolean(accountingRatioPartition(plan)));
@@ -372,11 +378,13 @@ export function executeBusinessPlan(plan: BusinessPlan, provider: ErpReadProvide
   const matchesFilters = (row: ErpRecord) => matchesBusinessFilters(row, plan.filters);
   const inPeriod = (row: ErpRecord) => plan.timeRange ? String(row.soldAt ?? "") >= plan.timeRange.from && String(row.soldAt ?? "") <= plan.timeRange.to : plan.dateRange ? String(row[field!] ?? "") >= plan.dateRange.from && String(row[field!] ?? "") <= plan.dateRange.to : plan.month ? String(row[field!] ?? "").startsWith(plan.month) : plan.period === "all" || String(row[field!] ?? "").startsWith(target);
   const financialSales = plan.source === "salesLines" && [...plan.measures.map((measure) => measure.field), ...(plan.filters?.map((filter) => filter.field) ?? []), ...plan.measures.flatMap((measure) => measure.filters?.map((filter) => filter.field) ?? [])].some((key) => salesFinancialFields.includes(key));
-  const sourceRows = (period: (row: ErpRecord) => boolean) => provider.list(plan.source).filter(period).filter((row) => matchesBusinessFilters(row, plan.filters?.filter((filter) => !salesFinancialFields.includes(filter.field)))).map((row) => financialSales ? calculateSalesFinancials(row) : row).filter(matchesFilters);
+  const enriched = enrichBusinessRows(plan, provider);
+  const sourceRows = (period: (row: ErpRecord) => boolean) => enriched.filter(period).filter((row) => matchesBusinessFilters(row, plan.filters?.filter((filter) => !salesFinancialFields.includes(filter.field)))).map((row) => financialSales ? calculateSalesFinancials(row) : row).filter(matchesFilters);
   const rows = sourceRows(inPeriod);
   assertAccountingPartitionRecords(plan, rows);
   const aggregate = (allRecords: readonly ErpRecord[], measure: BusinessPlan["measures"][number]) => {
     const records = measure.filters?.length ? allRecords.filter((row) => matchesBusinessFilters(row, measure.filters)) : allRecords;
+    if (relatedFields(plan).some(([field, metadata]) => field === measure.field && metadata.kind === "snapshot") && records.some((row) => typeof row[measure.field] !== "number" || !Number.isFinite(row[measure.field]))) throw new Error("Falta un valor numérico relacionado verificable; no se sustituyó por cero.");
     if (plan.derived?.kind === "difference" && records.some((row) => typeof row[measure.field] !== "number" || !Number.isFinite(row[measure.field]))) throw new Error("Falta un operando numérico verificable para calcular la diferencia.");
     if (measure.field === "count") return records.length;
     if (measure.aggregation === "distinctCount") return new Set(records.filter((row) => row[measure.field] !== undefined && row[measure.field] !== "").map((row) => String(row[measure.field]))).size;
@@ -514,7 +522,7 @@ function buildBusinessView(plan: BusinessPlan, provider: ErpReadProvider, today:
     add("records", "DataTable", { title: `Detalle por ${groupLabel}`, description: `${selected.length} grupos · ${sourceLabels[plan.source] ?? "registros ERP"} · datos simulados`, data: selected, columns: [{ key: "rank", label: "#" }, { key: plan.groupBy, label: groupLabel[0].toUpperCase() + groupLabel.slice(1) }, ...plan.measures.map((series) => ({ key: businessMeasureKey(series), label: series.label, ...(moneyFields.has(series.field) && series.aggregation !== "distinctCount" ? { format: "dop" } : {}) })), ...(plan.view === "pie" || plan.groupBy === "cashier" ? [{ key: "share", label: "% del total", format: "percent" }] : [])], ...(monetary && plan.measures.length === 1 && (!measure.aggregation || measure.aggregation === "sum") ? { currency: "DOP", total: selectedTotal } : monetary ? { currency: "DOP" } : {}), span: "wide" });
   } else {
     const rows = [...result.rows].sort((a, b) => plan.orderBy ? compareBusinessRows(a, b, plan.orderBy) : String(b.soldAt ?? b.date ?? b.period).localeCompare(String(a.soldAt ?? a.date ?? a.period))).slice(0, plan.limit);
-    for (const [index, measure] of plan.measures.entries()) {
+    for (const [index, measure] of (plan.relations?.length && plan.view === "table" ? [] : plan.measures).entries()) {
       const value = plan.view === "table" && (!measure.aggregation || measure.aggregation === "sum") ? result.aggregate(rows, measure) : Number(result.totals[businessMeasureKey(measure)]);
       add(`metric${index}`, "MetricCard", { label: measure.label, value: display(value), tone: "neutral", helper: plan.view === "table" ? `${rows.length} registros visibles` : `${result.rows.length} registros del período` });
     }
@@ -522,6 +530,11 @@ function buildBusinessView(plan: BusinessPlan, provider: ErpReadProvider, today:
     if (plan.source === "salesLines" && plan.measures.some((measure) => salesFinancialFields.includes(measure.field))) preferred.splice(0, preferred.length, "id", "productId", "product", "date", "customer", "quantity", "subtotal", "unitCostAtSale", "costOfSales", "grossProfit");
     const labels: Record<string, string> = { id: plan.source === "posTickets" ? "Ticket" : plan.source === "attendance" ? "Marcación" : plan.source === "stock" ? "SKU" : plan.source === "creditNotes" ? "Nota" : "Referencia", date: "Fecha", soldAtLocal: "Hora RD", cashier: "Cajera", period: "Mes", basis: "Base contable", category: "Categoría", customer: "Cliente", supplier: "Proveedor", employee: "Empleado", department: "Departamento", product: "Producto", invoiceId: "Factura", register: "Caja", paymentMethod: "Medio de pago", checkIn: "Entrada", checkOut: "Salida", items: "Ítems", amount: plan.source === "posTickets" ? "Cobrado" : plan.source === "creditNotes" ? "Emitido" : "Importe", gross: "Bruto", net: "Neto", deductions: "Descuentos", available: "Disponible", minimum: "Mínimo", appliedAmount: "Consumido", remainingAmount: "Disponible", status: "Estado" };
     Object.assign(labels, { productId: "SKU", quantity: "Unidades", subtotal: "Ventas", unitCostAtSale: "Costo unitario histórico", costOfSales: "Costo de ventas", grossProfit: "Utilidad bruta" });
+    if (plan.relations?.length) {
+      const identities = businessFields(plan).dimensions.filter((key) => ["id", "productId", "product", "orderId", "invoiceId", "customer", "date"].includes(key));
+      preferred.splice(0, preferred.length, ...new Set([...identities, ...plan.measures.map((measure) => measure.field), ...relatedFields(plan).filter(([, field]) => field.kind === "dimension").map(([key]) => key)]));
+      Object.assign(labels, Object.fromEntries(relatedFields(plan).map(([key, field]) => [key, field.label])));
+    }
     add("records", "DataTable", { title: plan.source === "creditNotes" ? "Notas emitidas y consumo individual" : plan.measures[0].aggregation === "average" ? "Registros usados para el promedio" : plan.measures[0].aggregation === "distinctCount" ? "Registros usados para contar entidades únicas" : "Registros que respaldan el total", description: plan.source === "creditNotes" ? `${rows.length} notas · aplicado + disponible = importe emitido` : `${rows.length} registros · ${sourceLabels[plan.source] ?? "ERP"}`, data: rows, columns: preferred.map((key) => ({ key, label: labels[key] ?? key, ...(moneyFields.has(key) ? { format: "dop" } : {}) })), currency: "DOP", span: "wide" });
   }
   if (elements.records) {
@@ -531,6 +544,7 @@ function buildBusinessView(plan: BusinessPlan, provider: ErpReadProvider, today:
     if (primaryKey) elements.records.props.primaryValueKey = primaryKey;
   }
   elements.root = { type: plan.groupBy ? "TableFocus" : "AnalysisGrid", props: { title: plan.title, subtitle: scope, periodLabel: plan.timeRange ? "Última hora" : plan.dateRange ? `${plan.dateRange.from} – ${plan.dateRange.to}` : plan.month ?? periodLabel(plan.period, today) }, children };
+  if (plan.relations?.length) elements.root.props.subtitle = `${scope} · ${plan.relations.map((id) => relationships[id].meaning).join(" ")}`;
   if (plan.orderBy && plan.view === "bar" && elements.chart) elements.chart.props.description = `Orden ${plan.orderBy.direction === "asc" ? "ascendente: menor valor primero" : "descendente: mayor valor primero"} antes de seleccionar ${plan.limit} grupos · detalle exacto en la tabla`;
   return { root: "root", state: { business: { plan, today, source: "demo" } }, elements };
 }
