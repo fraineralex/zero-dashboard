@@ -14,6 +14,7 @@ import { measureRatioRequestIssue } from "@/lib/erp/measure-ratio";
 import { extractAnalyticalViews, splitAnalyticalRequest } from "@/lib/dashboard/compound";
 import { measureDifferenceRequestIssue } from "@/lib/erp/measure-difference";
 import { rowProductRequestIssue } from "@/lib/erp/row-product";
+import { requestedScatterView, scatterRequestIssue } from "@/lib/erp/scatter";
 
 const normalize = normalizeErpQuestion;
 const rows = (element: DashboardElement | undefined) => Array.isArray(element?.props.data) ? element.props.data as Record<string, unknown>[] : [];
@@ -29,6 +30,12 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
     return null;
   }
   const matrixView = requestedMatrixView(intent);
+  if (requestedScatterView(intent)) {
+    const plan = (spec.state?.business as { plan?: BusinessPlan } | undefined)?.plan;
+    const issue = scatterRequestIssue(plan, intent);
+    if (issue) return issue;
+    if (!Object.values(spec.elements).some((element) => element.type === "ScatterChartCard")) return "Falta el gráfico de dispersión solicitado.";
+  }
   if (matrixView && !Object.values(spec.elements).some((element) => element.type === "MatrixCard" && element.props.mode === matrixView)) return "Falta la matriz o el mapa de calor solicitado.";
   const multiIssue = multiBusinessFidelityIssue(intent, spec);
   if (multiIssue !== undefined) return multiIssue;

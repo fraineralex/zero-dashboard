@@ -6,6 +6,7 @@ import type { DashboardElement, DashboardSpec } from "@/types/analytics";
 import { dashboardCatalog } from "@/lib/dashboard/catalog";
 import { balancedCanvasSpans } from "@/lib/dashboard/layout";
 import { MatrixCard } from "@/components/dashboard/matrix-card";
+import { ScatterChartCard } from "@/components/dashboard/scatter-card";
 import {
   AreaChartCard,
   BarChartCard,
@@ -35,6 +36,7 @@ import { useDashboardStore } from "@/store/dashboard-store";
 
 const { registry } = defineRegistry(dashboardCatalog, {
   components: {
+    ScatterChartCard: ({ props }) => <ScatterChartCard props={props} />,
     OverviewGrid: ({ props, children }) => <Layout props={props} variant="overview">{children}</Layout>,
     AnalysisGrid: ({ props, children }) => <Layout props={props} variant="analysis">{children}</Layout>,
     ComparisonLayout: ({ props, children }) => <Layout props={props} variant="comparison">{children}</Layout>,

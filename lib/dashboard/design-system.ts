@@ -1,5 +1,5 @@
 import type { DashboardSpec } from "@/types/analytics";
-import { dataTablePropsSchema, matrixPropsSchema } from "@/lib/dashboard/catalog";
+import { dataTablePropsSchema, matrixPropsSchema, scatterPropsSchema } from "@/lib/dashboard/catalog";
 
 export const CANVAS_DESIGN_GUIDELINES = [
   "Compose one responsive analytical canvas, never a new page or sidebar.",
@@ -9,6 +9,7 @@ export const CANVAS_DESIGN_GUIDELINES = [
   "For named customer histories use EntityTrendTable. For multiple measures in one plot use a prepared multi-series chart with correctly labeled units.",
   "For latest or recent named billing records use BillingLedger, sorted by event date descending, with the exact requested row count, names, dates, and amounts. Never replace it with revenue KPIs or a time-series chart.",
   "Honor explicit chart-form requests: a pie/tarta/pastel uses PieChartCard with categorical parts of one whole; do not substitute a customer view or a time-series line.",
+  "Dispersión/scatter uses ScatterChartCard with two distinct numeric measures on independently labeled axes in original units. Preserve entity names, exact tooltips and matching evidence; never replace requested quantities with revenue or infer causality.",
   "For ERP requests preserve source, filters, aggregation, units, dates, and requested visualization as one contract. Zero stock means available = 0, never merely below minimum. Employer payroll taxes are not employee deductions; paid amounts are not accrued amounts.",
   "Keep the layout compact: no orphan cards, artificial empty columns, filler metrics, or redundant explanations. Put the primary answer first, then only useful supporting evidence.",
   "For DataTable set primaryValueKey to the requested result column and identityKey to a visible entity column when needed. Aggregate rows use rowLabel, not a fake identity or arbitrary row number. Mobile must preserve every requested field and the same units as desktop.",
@@ -16,6 +17,7 @@ export const CANVAS_DESIGN_GUIDELINES = [
 ].join("\n");
 
 const approvedTypes = new Set([
+  "ScatterChartCard",
   "OverviewGrid", "AnalysisGrid", "ComparisonLayout", "EntityDetail", "TableFocus", "InvestigationLayout", "StoryLayout",
   "MetricCard", "LineChartCard", "AreaChartCard", "BarChartCard", "PieChartCard", "ComparisonChart", "DataTable", "EntityTrendTable",
   "CustomerRanking", "BillingLedger", "SegmentTable", "InsightCard", "FindingCard", "CustomerHeader", "MovementCard", "ContributionCard",
@@ -31,6 +33,7 @@ export function validateCanvasDesign(spec: DashboardSpec): string | null {
 
   for (const [id, element] of Object.entries(spec.elements)) {
     if (!approvedTypes.has(element.type)) return `unapproved-component:${id}`;
+    if (element.type === "ScatterChartCard" && !scatterPropsSchema.safeParse(element.props).success) return `invalid-scatter:${id}`;
     if (element.type === "DataTable" && !dataTablePropsSchema.safeParse(element.props).success) return `invalid-table:${id}`;
     if (element.type === "MatrixCard") {
       const validation = matrixPropsSchema.safeParse(element.props);

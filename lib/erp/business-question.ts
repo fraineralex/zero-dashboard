@@ -10,6 +10,7 @@ import { isMeasureDifferenceQuestion, measureDifferenceRequestIssue } from "@/li
 import { buildRowProductSpec, isInventoryValueQuestion, rowProductRequestIssue, validateRowProduct } from "@/lib/erp/row-product";
 import { calculateSalesFinancials, grossMarginDisclosure, grossMarginRequestIssue, isGrossMarginQuestion, salesFinancialFields } from "./sales-financials";
 import { accountingPieRequestIssue, accountingRatioPartition, assertAccountingPartitionRecords } from "./ratio-partition";
+import { requestedScatterView } from "./scatter";
 
 export type BusinessPlan = {
   source: ErpCollection;
@@ -25,7 +26,7 @@ export type BusinessPlan = {
   timeGrain?: BusinessTimeGrain;
   comparePreviousMonth?: boolean;
   orderBy?: BusinessOrder;
-  view: "summary" | "bar" | "pie" | "line" | "table" | "matrix" | "heatmap";
+  view: "summary" | "bar" | "pie" | "line" | "table" | "matrix" | "heatmap" | "scatter";
   limit: number;
   title: string;
 };
@@ -148,6 +149,7 @@ export function requestedTimeRange(intent: string, now = new Date()): BusinessPl
 
 /** Fast plans for common wording; the executor and renderer below are shared with generated plans. */
 export function planBusinessQuestion(intent: string): BusinessPlan | null {
+  if (requestedScatterView(intent)) return null;
   if (isMeasureRatioQuestion(intent) || isMeasureDifferenceQuestion(intent) || isInventoryValueQuestion(intent) || isGrossMarginQuestion(intent)) return null;
   const mode = requestedOrderMode(intent);
   // Existing prepared plans cover descending rankings and recency, not inverse selections.
@@ -323,7 +325,9 @@ export function validateBusinessPlan(plan: BusinessPlan): string | null {
   if (plan.source === "salesLines" && plan.measures.some((measure) => measure.field === "unitCostAtSale" && !["average", "min", "max"].includes(measure.aggregation ?? "sum"))) return "El costo unitario histórico no es aditivo; usa promedio, mínimo o máximo, no la suma de precios unitarios.";
   const rowProductIssue = validateRowProduct(plan);
   if (rowProductIssue) return rowProductIssue;
-  if (!["summary", "bar", "pie", "line", "table", "matrix", "heatmap"].includes(plan.view)) return "La visualización no está soportada.";
+  if (!["summary", "bar", "pie", "line", "table", "matrix", "heatmap", "scatter"].includes(plan.view)) return "La visualización no está soportada.";
+  if (plan.view === "scatter" && (plan.measures.length !== 2 || plan.measures[0].field === plan.measures[1].field || plan.derived || plan.comparePreviousMonth || plan.seriesBy || !plan.groupBy || plan.measures.some((measure) => !erpFields[plan.source]?.measures.includes(measure.field)))) return "La dispersión requiere dos medidas numéricas distintas y una identidad de agrupación del mismo modelo, sin cálculo derivado.";
+  if (plan.view === "scatter" && plan.source === "stock" && plan.measures.some((measure) => measure.field === "unitCost" && !["average", "min", "max"].includes(measure.aggregation ?? "sum"))) return "El costo unitario no es aditivo: usa promedio, mínimo o máximo.";
   if (["matrix", "heatmap"].includes(plan.view) && (!plan.groupBy || !plan.seriesBy || plan.measures.length !== 1)) return "La matriz requiere dos dimensiones y una sola medida.";
   const fields = erpFields[plan.source];
   const numerator = plan.measures.find((measure) => businessMeasureKey(measure) === plan.derived?.numerator);
@@ -438,7 +442,14 @@ function buildBusinessView(plan: BusinessPlan, provider: ErpReadProvider, today:
     add("previous", "MetricCard", { label: `Mes anterior · ${priorMonth}`, value: money(previous), tone: "neutral", helper: "Misma definición de nómina" });
     add("evidence", "DataTable", { title: "Base de la comparación", description: "Dos nóminas mensuales cerradas · misma medida y moneda", data: evidence, columns: [{ key: "period", label: "Mes" }, { key: "amount", label: plan.measures[0].label, format: "dop" }], currency: "DOP", span: "wide" });
   } else if (!result.rows.length) return emptySpec(plan, `No hay registros de ${plan.source} para ${periodLabel(plan.period, today).toLowerCase()}. No se sustituyó por datos de otro período.`, scope);
-  else if (plan.groupBy && plan.seriesBy) {
+  else if (plan.view === "scatter") {
+    const selected: ErpRecord[] = result.grouped.slice(0, plan.limit).map((row, index) => ({ ...row, id: String(row[plan.groupBy!]), rank: index + 1 }));
+    const [x, y] = plan.measures;
+    const axisFormat = (measure: BusinessPlan["measures"][number]) => moneyFields.has(measure.field) ? "dop" : "number";
+    const data = selected.map((row) => ({ id: String(row.id), name: String(row.id), rank: Number(row.rank), x: Number(row[businessMeasureKey(x)]), y: Number(row[businessMeasureKey(y)]) }));
+    add("chart", "ScatterChartCard", { title: plan.title, description: `${data.length} entidades · cada punto conserva su identidad · datos simulados`, data, xLabel: x.label, yLabel: y.label, xFormat: axisFormat(x), yFormat: axisFormat(y), span: "wide" });
+    add("records", "DataTable", { title: "Identidad y valores de cada punto", description: "Los números de los puntos corresponden a esta tabla; no se normalizan los valores", data: selected, columns: [{ key: "rank", label: "Punto" }, { key: plan.groupBy!, label: groupLabels[plan.groupBy!] ?? plan.groupBy! }, ...plan.measures.map((measure) => ({ key: businessMeasureKey(measure), label: measure.label, format: axisFormat(measure) }))], identityKey: plan.groupBy!, span: "wide" });
+  } else if (plan.groupBy && plan.seriesBy) {
     const measure = plan.measures[0];
     const measureKey = businessMeasureKey(measure);
     const primary = plan.groupBy;

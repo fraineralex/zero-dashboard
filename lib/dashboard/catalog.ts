@@ -4,6 +4,7 @@ import { z } from "zod";
 
 const span = z.enum(["hero", "half", "wide"]).optional();
 const base = { title: z.string(), description: z.string().optional(), span };
+export const scatterPropsSchema = z.object({ ...base, xLabel: z.string().min(1).max(45), yLabel: z.string().min(1).max(45), xFormat: z.enum(["dop", "number"]), yFormat: z.enum(["dop", "number"]), data: z.array(z.object({ id: z.string().min(1), name: z.string().min(1), rank: z.number().int().positive(), x: z.number().finite(), y: z.number().finite() })).min(1).max(30) }).refine((props) => new Set(props.data.map((point) => point.id)).size === props.data.length);
 const datum = z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]));
 const series = z.array(z.object({
   key: z.string(),
@@ -18,6 +19,7 @@ export const dataTablePropsSchema = z.object({ ...base, data: z.array(datum), co
 
 export const dashboardCatalog = defineCatalog(schema, {
   components: {
+    ScatterChartCard: { props: scatterPropsSchema, description: "Two independent numeric axes with original units, identified entity points, exact tooltips and a matching evidence table. Never substitute bars or normalize units." },
     OverviewGrid: { props: z.object({ title: z.string(), subtitle: z.string() }), slots: ["default"], description: "Balanced overview layout with four KPI positions and a dominant chart." },
     AnalysisGrid: { props: z.object({ title: z.string(), subtitle: z.string(), periodLabel: z.string().optional() }), slots: ["default"], description: "Analytical layout for a metric, evidence charts, and supporting tables." },
     ComparisonLayout: { props: z.object({ title: z.string(), subtitle: z.string() }), slots: ["default"], description: "Side-by-side comparison layout with a shared trend and detailed table." },
