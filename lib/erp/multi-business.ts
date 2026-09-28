@@ -355,6 +355,11 @@ function computedRows(plan: MultiBusinessPlan, provider: ErpReadProvider, today:
 
 function buildSharedDimensionSpec(plan: MultiBusinessPlan, provider: ErpReadProvider, today: string): DashboardSpec {
   const dimension = plan.metrics[0].groupBy!;
+  const sharedLabel = (metric: MultiBusinessMetric) => metric.source === "purchaseOrders"
+    ? "Monto de órdenes de compra"
+    : metric.source === "vendorBills" && metric.filters.some((filter) => filter.field === "status" && filter.value === "Pendiente")
+      ? "Saldo de facturas pendientes"
+      : metric.label;
   const results = plan.metrics.map((metric) => executeBusinessPlan({
     source: metric.source,
     period: "all",
@@ -384,10 +389,10 @@ function buildSharedDimensionSpec(plan: MultiBusinessPlan, provider: ErpReadProv
     ...Object.fromEntries(results.map((result, index) => [metricKeys[index], Number(result.totals[plan.metrics[index].field])])),
   };
   const dimensionLabel: Record<string, string> = { supplier: "Proveedor", customer: "Cliente", product: "Producto", department: "Departamento" };
-  const basisDisclosure = plan.metrics.map((metric, index) => `${plan.metrics[index].label}: ${metric.period === "snapshot" ? `saldo abierto vigente al ${today}` : `movimientos de ${plan.month}`}`).join(" · ");
+  const basisDisclosure = plan.metrics.map((metric) => `${sharedLabel(metric)}: ${metric.period === "snapshot" ? `saldo abierto vigente al ${today}` : `movimientos de ${plan.month}`}`).join(" · ");
   const columns = [
     { key: dimension, label: dimensionLabel[dimension] ?? dimension },
-    ...plan.metrics.map((metric, index) => ({ key: metricKeys[index], label: metric.label, format: "dop" })),
+    ...plan.metrics.map((metric, index) => ({ key: metricKeys[index], label: sharedLabel(metric), format: "dop" })),
   ];
   const element = (type: string, props: Record<string, unknown>): DashboardElement => ({ type, props, children: [] });
   const chartData = rows;
@@ -401,7 +406,7 @@ function buildSharedDimensionSpec(plan: MultiBusinessPlan, provider: ErpReadProv
         description: `${basisDisclosure}. Cada serie mantiene su base; una orden de compra no se presenta como pago ni se concilia automáticamente con una factura.`,
         data: chartData,
         xKey: dimension,
-        series: plan.metrics.map((metric, index) => ({ key: metricKeys[index], label: metric.label, format: "dop" })),
+        series: plan.metrics.map((metric, index) => ({ key: metricKeys[index], label: sharedLabel(metric), format: "dop" })),
         format: "dop",
         span: "wide",
       }) }),

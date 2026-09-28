@@ -152,7 +152,8 @@ const scenarios = [
       const rows = table?.props.data;
       const columns = table?.props.columns;
       assert(Array.isArray(rows) && rows.length > 1, "expected supplier-level comparison rows and a total");
-      assert(Array.isArray(columns) && columns.some((column) => column.key === "supplier") && columns.some((column) => /ordenes de compra/i.test(String(column.label))) && columns.some((column) => /facturas pendientes/i.test(String(column.label))), "the table must visibly expose supplier identity and both requested amounts");
+      const normalizedLabels = (columns ?? []).map((column) => String(column.label).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase());
+      assert(Array.isArray(columns) && columns.some((column) => column.key === "supplier") && normalizedLabels.some((label) => /ordenes de compra/.test(label)) && normalizedLabels.some((label) => /facturas pendientes/.test(label)), "the table must visibly expose supplier identity and both requested amounts");
       const suppliers = rows.filter((row) => row.supplier !== "Total visible");
       const total = rows.find((row) => row.supplier === "Total visible");
       assert(suppliers.every((row) => row.supplier && (Number.isFinite(Number(row.metric0)) || Number.isFinite(Number(row.metric1)))), "each result must retain supplier identity and source-backed data");

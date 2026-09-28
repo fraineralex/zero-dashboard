@@ -184,7 +184,7 @@ describe("shared-entity comparisons", () => {
     expect(spec.elements.root.children).toEqual(["records"]);
     expect(spec.elements.chart).toBeUndefined();
     expect(columns.map((column) => column.key)).toEqual(["supplier", "metric0", "metric1"]);
-    expect(columns.map((column) => column.label)).toEqual(["Proveedor", "Órdenes de compra", "Saldo de facturas pendientes"]);
+    expect(columns.map((column) => column.label)).toEqual(["Proveedor", "Monto de órdenes de compra", "Saldo de facturas pendientes"]);
     expect(suppliers.length).toBeGreaterThan(1);
     expect(suppliers.every((row) => typeof row.supplier === "string" && row.supplier.length > 0)).toBe(true);
 
