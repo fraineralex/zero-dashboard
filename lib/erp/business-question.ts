@@ -11,7 +11,7 @@ import { buildRowProductSpec, isInventoryValueQuestion, rowProductRequestIssue, 
 import { calculateSalesFinancials, grossMarginDisclosure, grossMarginRequestIssue, isGrossMarginQuestion, salesFinancialFields } from "./sales-financials";
 import { accountingPieRequestIssue, accountingRatioPartition, assertAccountingPartitionRecords } from "./ratio-partition";
 import { requestedScatterView } from "./scatter";
-import { businessFields, enrichBusinessRows, relatedFields, relationships, requestedRelationships, validateRelationships, type RelationshipId } from "./relationships";
+import { assertRelatedGroupIdentity, businessFields, enrichBusinessRows, relatedFields, relationships, requestedRelationships, validateRelationships, type RelationshipId } from "./relationships";
 
 export type BusinessPlan = {
   source: ErpCollection;
@@ -404,6 +404,7 @@ export function executeBusinessPlan(plan: BusinessPlan, provider: ErpReadProvide
     const key = JSON.stringify([groupValue(row), ...(plan.seriesBy ? [groupValue(row, plan.seriesBy)] : [])]);
     groups.set(key, [...(groups.get(key) ?? []), row]);
   }
+  for (const records of groups.values()) assertRelatedGroupIdentity(plan, records);
   const grouped = [...groups.values()].map((records) => ({ [plan.groupBy!]: groupValue(records[0]), ...(plan.seriesBy ? { [plan.seriesBy]: groupValue(records[0], plan.seriesBy) } : {}), ...Object.fromEntries(plan.measures.map((measure) => [businessMeasureKey(measure), aggregate(records, measure)])) })).sort((a, b) => compareBusinessRows(a, b, plan.orderBy ?? { field: plan.view === "line" ? plan.groupBy! : businessMeasureKey(plan.measures[0]), direction: plan.view === "line" ? "asc" : "desc" }));
   return { rows, totals, previous, previousTotal, grouped, aggregate, groupValue };
 }
@@ -536,6 +537,10 @@ function buildBusinessView(plan: BusinessPlan, provider: ErpReadProvider, today:
       Object.assign(labels, Object.fromEntries(relatedFields(plan).map(([key, field]) => [key, field.label])));
     }
     add("records", "DataTable", { title: plan.source === "creditNotes" ? "Notas emitidas y consumo individual" : plan.measures[0].aggregation === "average" ? "Registros usados para el promedio" : plan.measures[0].aggregation === "distinctCount" ? "Registros usados para contar entidades únicas" : "Registros que respaldan el total", description: plan.source === "creditNotes" ? `${rows.length} notas · aplicado + disponible = importe emitido` : `${rows.length} registros · ${sourceLabels[plan.source] ?? "ERP"}`, data: rows, columns: preferred.map((key) => ({ key, label: labels[key] ?? key, ...(moneyFields.has(key) ? { format: "dop" } : {}) })), currency: "DOP", span: "wide" });
+    if (plan.relations?.length) {
+      elements.records.props.title = plan.relations.includes("credit-invoice") ? "Notas y facturas originales" : "Registros relacionados";
+      elements.records.props.description = `${rows.length} registros · relaciones por ID · sin sumar importes repetidos`;
+    }
   }
   if (elements.records) {
     const columns = elements.records.props.columns as { key: string }[];

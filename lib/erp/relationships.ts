@@ -34,6 +34,12 @@ export function businessFields(plan: Pick<BusinessPlan, "source" | "relations">)
   return { dimensions: [...(base?.dimensions ?? []), ...fields.filter(([, field]) => field.kind === "dimension").map(([key]) => key)], measures: [...(base?.measures ?? []), ...fields.filter(([, field]) => field.kind === "snapshot").map(([key]) => key)] };
 }
 export const relatedFields = (plan: BusinessPlan) => (plan.relations ?? []).flatMap((id) => Object.entries(relationships[id].fields));
+export function assertRelatedGroupIdentity(plan: BusinessPlan, rows: readonly ErpRecord[]): void {
+  for (const id of plan.relations ?? []) {
+    const relation = relationships[id];
+    if (plan.measures.some((measure) => relation.fields[measure.field]?.kind === "snapshot") && new Set(rows.map((row) => row[relation.leftKey])).size > 1) throw new Error("El nombre de agrupación reúne identidades distintas; usa SKU o ID para conservar el valor relacionado.");
+  }
+}
 export function validateRelationships(plan: BusinessPlan): string | null {
   if (!plan.relations?.length) return null;
   if (plan.relations.length > 2 || new Set(plan.relations).size !== plan.relations.length || plan.relations.some((id) => !Object.hasOwn(relationships, id) || relationships[id].source !== plan.source)) return "La relación no está autorizada para este modelo.";

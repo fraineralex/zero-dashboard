@@ -66,4 +66,12 @@ describe("declared read-only relationships", () => {
     expect(enrichBusinessRows(plan, missing)).toHaveLength(demoErpProvider.list("salesLines").length);
     expect(() => executeBusinessPlan(plan, missing)).toThrow("no se sustituyó por cero");
   });
+  it("does not merge different SKUs merely because they have the same name", () => {
+    const provider: ErpReadProvider = { list: (source) => source === "salesLines" ? [
+      { id: "L1", productId: "S1", product: "Producto repetido", date: "2026-09-20", quantity: 2 },
+      { id: "L2", productId: "S2", product: "Producto repetido", date: "2026-09-20", quantity: 3 },
+    ] : source === "stock" ? [{ id: "S1", available: 5 }, { id: "S2", available: 9 }] : [] };
+    expect(() => executeBusinessPlan(plan, provider)).toThrow("identidades distintas");
+    expect(executeBusinessPlan({ ...plan, groupBy: "productId" }, provider).grouped.map((row) => row.stockAvailable)).toEqual([9, 5]);
+  });
 });
