@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBusinessSpec, businessFidelityIssue, executeBusinessPlan, planBusinessQuestion, requestedDateRange, requestedFullMonth, requestedTimeRange, validateBusinessPlan } from "@/lib/erp/business-question";
+import { buildBusinessSpec, businessFidelityIssue, executeBusinessPlan, planBusinessQuestion, requestedDateRange, requestedFullMonth, requestedTimeRange, validateBusinessPlan, type BusinessPlan } from "@/lib/erp/business-question";
 import { demoErpProvider, demoToday } from "@/lib/erp/demo";
 import { buildErpSpec } from "@/lib/erp/intent";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
@@ -7,6 +7,66 @@ import { dashboardCatalog } from "@/lib/dashboard/catalog";
 import { validateCanvasDesign } from "@/lib/dashboard/design-system";
 
 describe("business questions preserve measures, scope and supporting records", () => {
+  const departmentCategoryPlan: BusinessPlan = { source: "payrollCostAllocations", period: "thisMonth", measures: [{ field: "amount", label: "Costo de nómina" }], groupBy: "department", seriesBy: "category", view: "bar", limit: 30, title: "Nómina por departamento y categoría" };
+
+  it("pivots two requested dimensions into identified category series with reconciled evidence", () => {
+    const intent = "Gráfico de barras del costo de nómina por departamento y categoría este mes";
+    expect(planBusinessQuestion(intent)).toBeNull();
+    const result = executeBusinessPlan(departmentCategoryPlan);
+    expect(result.grouped).toHaveLength(20);
+    expect(result.grouped.reduce((sum, row) => sum + Number(row.amount), 0)).toBe(result.totals.amount);
+    const spec = buildBusinessSpec(departmentCategoryPlan);
+    expect(spec.elements.chart.type).toBe("BarChartCard");
+    const series = spec.elements.chart.props.series as { key: string; label: string }[];
+    expect(series).toHaveLength(5);
+    const chart = spec.elements.chart.props.data as Record<string, string | number>[];
+    expect(chart).toHaveLength(4);
+    for (const row of chart) for (const item of series) {
+      expect(row[item.key]).toBe(result.grouped.find((group) => group.department === row.name && group.category === item.label)!.amount);
+    }
+    expect(dashboardCatalog.validate(spec).success).toBe(true);
+    expect(validateCanvasDesign(spec)).toBeNull();
+    expect(requestFidelityIssue(intent, spec)).toBeNull();
+    expect(requestFidelityIssue(intent, buildBusinessSpec({ ...departmentCategoryPlan, seriesBy: undefined }))).toContain("dimensión");
+  });
+
+  it("builds independent pies with percentages within each department, not a flattened generic total", () => {
+    const spec = buildBusinessSpec({ ...departmentCategoryPlan, view: "pie" });
+    const pies = Object.values(spec.elements).filter((element) => element.type === "PieChartCard");
+    expect(pies).toHaveLength(4);
+    expect(pies.every((pie) => (pie.props.data as unknown[]).length === 5 && pie.props.span === "half")).toBe(true);
+    const rows = spec.elements.records.props.data as { department: string; share: number; amount: number }[];
+    for (const department of new Set(rows.map((row) => row.department))) {
+      expect(rows.filter((row) => row.department === department).reduce((sum, row) => sum + row.share, 0)).toBeCloseTo(100);
+    }
+    expect(spec.elements.records.props.total).toBe(775420);
+    expect(dashboardCatalog.validate(spec).success).toBe(true);
+    expect(validateCanvasDesign(spec)).toBeNull();
+  });
+
+  it("creates chronological departmental lines from the same two-dimensional executor", () => {
+    const plan: BusinessPlan = { ...departmentCategoryPlan, period: "all", groupBy: "period", seriesBy: "department", view: "line" };
+    const spec = buildBusinessSpec(plan);
+    expect(spec.elements.chart.type).toBe("LineChartCard");
+    expect(spec.elements.chart.props.series).toHaveLength(4);
+    const rows = spec.elements.chart.props.data as { name: string }[];
+    expect(rows).toHaveLength(12);
+    expect(rows.map((row) => row.name)).toEqual(rows.map((row) => row.name).sort());
+    expect(requestFidelityIssue("Evolución mensual del costo de nómina por departamento", spec)).toBeNull();
+  });
+
+  it("reuses two-dimensional composition across POS without combining cashier identities", () => {
+    const plan: BusinessPlan = { source: "posTickets", period: "thisMonth", measures: [{ field: "amount", label: "Cobrado" }], groupBy: "cashier", seriesBy: "paymentMethod", view: "table", limit: 30, title: "Cobros por cajera y método de pago" };
+    const spec = buildBusinessSpec(plan);
+    const rows = spec.elements.records.props.data as { id: string; amount: number }[];
+    expect(new Set(rows.map((row) => row.id)).size).toBe(rows.length);
+    expect(rows.reduce((sum, row) => sum + row.amount, 0)).toBe(executeBusinessPlan(plan).totals.amount);
+    expect(requestFidelityIssue("Tabla de cobros por cajera y método de pago este mes", spec)).toBeNull();
+    expect(validateBusinessPlan({ ...plan, seriesBy: "cashier" })).toContain("distinta");
+    expect(validateBusinessPlan({ ...plan, seriesBy: "unknown" })).toContain("modelo");
+    expect(validateBusinessPlan({ ...plan, groupBy: undefined })).toContain("segunda dimensión");
+  });
+
   it.each([
     "grafico de tarta que distribuya las categorias de gastos e nominas. sario, comisiones, horas extra, impuestos, etc",
     "Gráfico de torta del costo de nómina: salarios, comisiones, horas extra e impuestos",

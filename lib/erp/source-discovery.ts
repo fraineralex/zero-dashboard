@@ -26,7 +26,24 @@ export const sourceDescriptions: Record<ErpCollection, string> = {
 export function isMonthlyPayrollDepartmentQuestion(intent: string): boolean {
   const text = normalizeErpQuestion(intent);
   return /nomina|planilla|salarios?|sueldos?|remuneracion|costo de personal/.test(text) && /departamentos?/.test(text)
-    && /este mes|mes actual|mes anterior|mes pasado|20\d{2}-(?:0[1-9]|1[0-2])|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre/.test(text);
+    && /este mes|mes actual|mes anterior|mes pasado|por mes|mes a mes|mensual|evolucion|tendencia|categorias?|componentes?|20\d{2}-(?:0[1-9]|1[0-2])|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre/.test(text);
+}
+
+/** Only explicit breakdown dimensions, not entities merely mentioned in a request. */
+export function requestedBusinessDimensions(intent: string): string[] {
+  const text = normalizeErpQuestion(intent);
+  const marker = text.match(/\bpor\b|cada|segun|desglos|distribu|repart|composicion/);
+  if (!marker) return [];
+  const breakdown = text.slice(marker.index);
+  const aliases: [string, RegExp][] = [
+    ["department", /departamentos?/], ["category", /categorias?|rubros?|componentes?/],
+    ["cashier", /cajer[oa]s?/], ["paymentMethod", /metodos? de pago|formas? de pago/],
+    ["warehouse", /almacenes|almacen/], ["product", /productos?|articulos?/],
+    ["customer", /clientes?/], ["supplier", /proveedores?|suplidores?/],
+    ["status", /estados?/], ["date", /por (?:dia|fecha)|cada dia|diari[oa]/],
+    ["period", /por mes|cada mes|mes a mes|mensual/],
+  ];
+  return aliases.filter(([field, pattern]) => pattern.test(field === "date" || field === "period" ? text : breakdown)).map(([field]) => field);
 }
 
 export function isPayrollCostBreakdownQuestion(intent: string): boolean {
