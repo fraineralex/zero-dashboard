@@ -399,6 +399,13 @@ export function buildBusinessSpec(plan: BusinessPlan, provider: ErpReadProvider 
   if (plan.source === "salesLines" && plan.measures.some((measure) => salesFinancialFields.includes(measure.field))) {
     const profit = plan.measures.some((measure) => measure.field === "grossProfit") || plan.derived?.kind === "difference" && plan.measures.some((measure) => measure.field === "subtotal") && plan.measures.some((measure) => measure.field === "costOfSales");
     spec.elements.root.props.subtitle = `${spec.elements.root.props.subtitle} · ${profit ? grossMarginDisclosure : "Costo histórico de las líneas vendidas · no costo actual del inventario · datos simulados"}`;
+    if (plan.derived?.kind === "ratioPercent" && spec.elements.records && plan.measures.find((measure) => businessMeasureKey(measure) === plan.derived!.numerator)?.field === "grossProfit" && plan.measures.find((measure) => businessMeasureKey(measure) === plan.derived!.denominator)?.field === "subtotal") {
+      const ratio = plan.derived;
+      const table = spec.elements.records.props;
+      table.data = (table.data as Record<string, unknown>[]).map((row) => ({ ...row, costOfSales: Number(row[ratio.denominator]) - Number(row[ratio.numerator]) }));
+      const columns = table.columns as { key: string; label: string; format?: string }[];
+      table.columns = [...columns.slice(0, -1), { key: "costOfSales", label: "Costo de ventas", format: "dop" }, columns.at(-1)!];
+    }
   }
   return spec;
 }

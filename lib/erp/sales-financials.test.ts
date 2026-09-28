@@ -32,6 +32,8 @@ describe("dynamic sales profitability uses historical row costs and truthful fin
     const data = spec.elements.records.props.data as Record<string, number>[];
     expect(data[0].ratioPercent).toBeCloseTo(560 / 1100 * 100);
     expect(data[0].ratioPercent).not.toBe(55);
+    expect(data[0].costOfSales).toBe(540);
+    expect((spec.elements.records.props.columns as { key: string }[]).map((column) => column.key)).toContain("costOfSales");
     expect(spec.elements.records.props.primaryValueKey).toBe("ratioPercent");
     expect(spec.elements.root.props.subtitle).toContain("excluye gastos operativos e impuestos");
     expect(validateCanvasDesign(spec)).toBeNull();
