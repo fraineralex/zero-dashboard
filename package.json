@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
+    "eval:production": "node scripts/erp-production-evals.mjs",
     "test:watch": "vitest"
   },
   "dependencies": {
