@@ -23,6 +23,7 @@ describe("multiple independent analytical views in one canvas", () => {
     const spec = combineAnalyticalViews(intent, parts());
     expect(dashboardCatalog.validate(spec).success).toBe(true);
     expect(validateCanvasDesign(spec)).toBeNull();
+    expect(spec.elements.root.props.periodLabel).toBe("Períodos independientes");
     expect(requestFidelityIssue(intent, spec)).toBeNull();
     expect(extractAnalyticalViews(intent, spec)).toEqual(parts());
     expect(Object.values(spec.elements).some((element) => element.type === "PieChartCard")).toBe(true);

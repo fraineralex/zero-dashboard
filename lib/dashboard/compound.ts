@@ -22,7 +22,7 @@ export function combineAnalyticalViews(intent: string, parts: { intent: string; 
     children.push(...(spec.elements[spec.root].children ?? []).map((id) => prefix + id));
     return { intent: request, rootId: spec.root, root: spec.elements[spec.root], state: spec.state, ids };
   });
-  elements.root = { type: "AnalysisGrid", props: { title: `${parts.length} análisis en un solo lienzo`, subtitle: "Cada vista conserva su fuente, período y cálculo · datos simulados" }, children };
+  elements.root = { type: "AnalysisGrid", props: { title: `${parts.length} análisis en un solo lienzo`, subtitle: "Cada vista conserva su fuente, período y cálculo · datos simulados", periodLabel: "Períodos independientes" }, children };
   return { root: "root", state: { compound: { intent, sections } }, elements };
 }
 
