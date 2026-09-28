@@ -492,6 +492,12 @@ th,td { height:37px; padding:0 12px 0 0; border-bottom:1px solid #eeeeec; white-
 .billing-ledger-table .ranking-amount { width:25%; }
 .billing-ledger-card .card-heading { padding-bottom:7px; }
 .ledger-mobile-date,.ledger-short-label { display:none; }
+.matrix-body { padding:0 16px 16px; }
+.single-canvas .matrix-card th,.single-canvas .matrix-card td { height:44px; padding:10px 12px; border-color:var(--border); color:var(--foreground); font-size:12px; }
+.single-canvas .matrix-card th { font-family:var(--font-geist-sans),sans-serif; font-weight:500; }
+.single-canvas .matrix-card th[scope="col"] { color:var(--muted-foreground); font-size:11px; }
+.single-canvas .matrix-card td { text-align:right; font-variant-numeric:tabular-nums; }
+.matrix-card .card-heading h2 { white-space:normal; }
 @media (max-width:640px) {
   .customer-ranking-meta { font-size:9px; }
   .customer-ranking-table .ranking-index { width:39px; padding-left:10px; }

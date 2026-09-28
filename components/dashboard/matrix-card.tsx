@@ -22,7 +22,8 @@ export function MatrixCard({ props }: { props: MatrixProps }) {
     : `color-mix(in oklab, ${value < 0 ? "var(--negative)" : "hsl(var(--chart-2))"} ${8 + Math.abs(value) / peak * 24}%, var(--panel))`;
   const hasTotals = props.rowTotals !== undefined && props.columnTotals !== undefined && props.total !== undefined;
 
-  return <CardFrame title={props.title} description={props.description} span={props.span}>
+  return <CardFrame title={props.title} description={props.description} span={props.span} className="matrix-card">
+    <div className="matrix-body">
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
       <span>{props.rowLabel} × {props.columnLabel} · {props.measureLabel}</span>
       {props.mode === "heatmap" ? <span>Intensidad según magnitud · {format(0)} a {format(peak)}{values.some((value) => value < 0) ? " · negativos en rojo" : ""}</span> : null}
@@ -47,5 +48,6 @@ export function MatrixCard({ props }: { props: MatrixProps }) {
       </TableRow></TableFooter> : null}
     </Table>
     <p className="mt-3 text-xs text-muted-foreground">— Sin registros para esa combinación, no equivale a cero.{!hasTotals ? " No se suman promedios ni medidas no aditivas." : " Totales de los grupos visibles."}</p>
+    </div>
   </CardFrame>;
 }
