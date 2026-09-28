@@ -14,6 +14,8 @@ export type MultiBusinessMetric = {
   label: string;
   filters: { field: string; value: string }[];
   groupBy?: string;
+  /** Snapshot balance as of today, rather than transactions in the selected month. */
+  period?: "snapshot";
 };
 
 export type MultiBusinessPlan = {
@@ -138,7 +140,7 @@ const patterns = [
   /ventas?|ordenes? de venta/,
   /punto de venta|\bpos\b|tickets?/,
   /cuentas? por cobrar|\bcxc\b/,
-  /cuentas? por pagar|\bcxp\b/,
+  /cuentas? por pagar|\bcxp\b|saldo de facturas?|facturas? (?:pendientes?|por pagar)/,
 ];
 
 const independentExpenses = (intent: string) => /gastos? generales|gastos? operativos|gastos? de operacion|gastos?\s+(?:y|e)\s+(?:la\s+)?nominas?|nominas?\s+(?:y|e)\s+(?:los\s+)?gastos?/.test(normalizeErpQuestion(intent));
@@ -154,7 +156,7 @@ export function isMultiBusinessQuestion(intent: string): boolean {
   if ((isMonthlyEvolution(intent) || requestedComparisonRange(intent) || requestedComparisonCalendar(intent)) && patterns.filter((pattern) => pattern.test(text.replace(/punto de venta|ventas? pos/g, "pos"))).length >= 2) return true;
   if (requestedComparisonSources(intent).length || isCrossModuleComparison(intent)) return false;
   if (/compras?/.test(text) && /ventas?/.test(text) && !/nomina|planilla|gastos?|facturaci[oó]n|punto de venta|\bpos\b/.test(text)) return false;
-  if (!/\b(?:vs|versus|contra|compara|comparacion)\b|frente a|\by\b|junto|combin|incluy/.test(text)) return false;
+  if (!/\b(?:vs|versus|contra|compara|compare|comparar|comparacion)\b|frente a|\by\b|junto|combin|incluy/.test(text)) return false;
   return patterns.filter((pattern) => pattern.test(text)).length >= 2;
 }
 
@@ -165,6 +167,22 @@ export function requestedMultiView(intent: string): MultiBusinessPlan["view"] {
   if (/barras?/.test(text)) return "bar";
   if (isMonthlyEvolution(intent)) return "line";
   return /grafic|barras?/.test(text) ? "bar" : undefined;
+}
+
+/** A requested shared entity key is only valid when every selected ERP source exposes it. */
+export function requestedSharedDimension(intent: string): string | undefined {
+  const text = normalizeErpQuestion(intent);
+  if (/(?:por|cada|para cada)\s+(?:los?\s+|las?\s+)?(?:proveedor(?:es)?|suplidor(?:es)?)/.test(text)) return "supplier";
+  if (/(?:por|cada|para cada)\s+(?:los?\s+|las?\s+)?clientes?/.test(text)) return "customer";
+  if (/(?:por|cada|para cada)\s+(?:los?\s+|las?\s+)?productos?/.test(text)) return "product";
+  if (/(?:por|cada|para cada)\s+(?:los?\s+|las?\s+)?departamentos?/.test(text)) return "department";
+  return undefined;
+}
+
+function isOpenPayablesSnapshot(metric: MultiBusinessMetric, intent: string): boolean {
+  return metric.source === "vendorBills"
+    && metric.filters.some((filter) => filter.field === "status" && filter.value === "Pendiente")
+    && /saldo|cuentas? por pagar|facturas? pendientes?/.test(normalizeErpQuestion(intent));
 }
 
 const monthNames: Record<string, string> = { enero: "01", febrero: "02", marzo: "03", abril: "04", mayo: "05", junio: "06", julio: "07", agosto: "08", septiembre: "09", octubre: "10", noviembre: "11", diciembre: "12" };
@@ -253,6 +271,7 @@ export function validateMultiBusinessPlan(plan: MultiBusinessPlan, intent: strin
   const calculation = requestedBusinessCalculation(intent);
   if (hasBusinessArithmetic(intent) && !calculation) return "La fórmula solicitada no pudo validarse; no se sustituyó el cálculo por una comparación de importes.";
   const ratio = calculation ? null : requestedBusinessRatio(intent);
+  const sharedDimension = requestedSharedDimension(intent);
   if (calculation) {
     if (plan.metrics.some((metric) => metric.groupBy) || view === "pie") return "La fórmula necesita importes totales, no categorías ni una tarta de resultados negativos.";
     if (plan.derived?.kind !== "formula" || !Array.isArray(plan.derived.terms) || plan.derived.terms.length !== calculation.terms.length) return "Falta la fórmula solicitada; una comparación de importes no es el resultado del cálculo.";
@@ -277,8 +296,12 @@ export function validateMultiBusinessPlan(plan: MultiBusinessPlan, intent: strin
   for (const metric of plan.metrics) {
     if (plan.calendar && !erpFields[metric.source]?.dimensions.includes("date")) return "Una fuente mensual no puede convertirse en importes diarios o semanales sin fechas de detalle.";
     if (!comparableMoneyFields[metric.source]?.includes(metric.field) || metric.label.length < 2 || metric.label.length > 45 || !Array.isArray(metric.filters) || metric.filters.length > 2) return "Una medida no es un importe monetario mensual permitido.";
-    if (metric.groupBy && (!wantsCategories(intent) || metric.groupBy !== "category")) return "El desglose entre fuentes debe conservar las categorías solicitadas.";
-    const subplan: BusinessPlan = { source: metric.source, period: "all", month: plan.month, measures: [{ field: metric.field, label: metric.label }], filters: metric.filters, groupBy: metric.groupBy, view: metric.groupBy ? "table" : "summary", limit: 30, title: metric.label };
+    if (metric.groupBy === "category" && !wantsCategories(intent)) return "El desglose entre fuentes debe conservar las categorías solicitadas.";
+    if (metric.groupBy && metric.groupBy !== "category" && (!sharedDimension || metric.groupBy !== sharedDimension || !erpFields[metric.source]?.dimensions.includes(metric.groupBy))) return "La dimensión compartida no fue solicitada o no existe en todas las fuentes.";
+    if (sharedDimension && metric.groupBy !== sharedDimension) return "Todas las medidas deben agruparse por la entidad solicitada para que la comparación sea fiel.";
+    if (metric.period === "snapshot" && (!isOpenPayablesSnapshot(metric, intent) || plan.range || plan.calendar)) return "Solo un saldo de facturas pendientes puede consultarse como snapshot vigente, fuera de una evolución temporal.";
+    if (isOpenPayablesSnapshot(metric, intent) && metric.period !== "snapshot") return "El saldo de facturas pendientes debe consultarse como snapshot vigente, no limitarse a facturas emitidas este mes.";
+    const subplan: BusinessPlan = { source: metric.source, period: "all", ...(metric.period === "snapshot" ? {} : { month: plan.month }), measures: [{ field: metric.field, label: metric.label }], filters: metric.filters, groupBy: metric.groupBy, view: metric.groupBy ? "table" : "summary", limit: 30, title: metric.label };
     if (validateBusinessPlan(subplan)) return "Una medida o filtro no pertenece a su modelo ERP.";
     for (const filter of metric.filters) {
       if (typeof filter.value !== "string" || filter.value.length > 80 || !provider.list(metric.source).some((row) => row[filter.field] === filter.value)) return "El filtro no existe en los registros de su módulo.";
@@ -310,6 +333,8 @@ export function validateMultiBusinessPlan(plan: MultiBusinessPlan, intent: strin
   if (/punto de venta|\bpos\b|tickets?/.test(text) && !plan.metrics.some((metric) => metric.source === "posTickets")) return "Faltan los cobros de punto de venta.";
   if (/cuentas? por cobrar|\bcxc\b/.test(text) && !plan.metrics.some((metric) => metric.source === "customerInvoices" && metric.filters.some((filter) => filter.field === "status" && filter.value === "Por cobrar"))) return "Falta el saldo de facturas por cobrar.";
   if (/cuentas? por pagar|\bcxp\b/.test(text) && !plan.metrics.some((metric) => metric.source === "vendorBills" && metric.filters.some((filter) => filter.field === "status" && filter.value === "Pendiente"))) return "Falta el saldo de facturas por pagar.";
+  if (/saldo de facturas?|facturas? (?:pendientes?|por pagar)/.test(text) && !plan.metrics.some((metric) => metric.source === "vendorBills" && metric.filters.some((filter) => filter.field === "status" && filter.value === "Pendiente"))) return "La solicitud de facturas pendientes requiere el saldo abierto de cuentas por pagar, no otra medida.";
+  if (/ordenes? de compra|compras?/.test(text) && /facturas? (?:pendientes?|por pagar)|saldo de facturas?/.test(text) && !plan.metrics.some((metric) => metric.source === "vendorBills" && metric.filters.some((filter) => filter.field === "status" && filter.value === "Pendiente"))) return "La comparación solicitada necesita tanto las órdenes de compra como el saldo de facturas de proveedor pendientes.";
   for (const [word, category] of [["logistica", "Logística"], ["marketing", "Marketing"], ["alquiler", "Alquiler"]] as const) {
     if (!wantsCategories(intent) && text.includes(word) && !plan.metrics.some((metric) => metric.source === "expenseEntries" && metric.filters.some((filter) => filter.field === "category" && filter.value === category))) return `Falta filtrar el gasto de ${category.toLowerCase()} solicitado.`;
   }
@@ -320,12 +345,76 @@ export function validateMultiBusinessPlan(plan: MultiBusinessPlan, intent: strin
 
 function computedRows(plan: MultiBusinessPlan, provider: ErpReadProvider, today: string, allowMissing = false, dateRange?: { from: string; to: string }) {
   return plan.metrics.flatMap((metric, index) => {
-    const subplan: BusinessPlan = { source: metric.source, period: "all", ...(dateRange ? { dateRange } : { month: plan.month }), measures: [{ field: metric.field, label: metric.label }], filters: metric.filters, groupBy: metric.groupBy, view: metric.groupBy ? "table" : "summary", limit: 30, title: metric.label };
+    const subplan: BusinessPlan = { source: metric.source, period: "all", ...(metric.period === "snapshot" ? {} : dateRange ? { dateRange } : { month: plan.month }), measures: [{ field: metric.field, label: metric.label }], filters: metric.filters, groupBy: metric.groupBy, view: metric.groupBy ? "table" : "summary", limit: 30, title: metric.label };
     const result = executeBusinessPlan(subplan, provider, today);
     if (!result.rows.length && !allowMissing) throw new Error("Una de las medidas no tiene registros en el mismo mes; no se sustituyó por otro período.");
     if (metric.groupBy) return result.grouped.map((row) => ({ id: `${index + 1}:${String(row[metric.groupBy!])}`, name: `${String(row[metric.groupBy!])} · ${moduleLabels[metric.source] ?? metric.source}`, value: Number(row[metric.field]), records: result.rows.filter((record) => record[metric.groupBy!] === row[metric.groupBy!]).length, basis: basis[metric.source] ?? metric.source, module: moduleLabels[metric.source] ?? metric.source, source: metric.source }));
     return { id: String(index + 1), name: canonicalLabel(metric), value: result.rows.length ? Number(result.totals[metric.field]) : null, records: result.rows.length, basis: basis[metric.source] ?? metric.source, module: moduleLabels[metric.source] ?? metric.source, source: metric.source };
   });
+}
+
+function buildSharedDimensionSpec(plan: MultiBusinessPlan, provider: ErpReadProvider, today: string): DashboardSpec {
+  const dimension = plan.metrics[0].groupBy!;
+  const results = plan.metrics.map((metric) => executeBusinessPlan({
+    source: metric.source,
+    period: "all",
+    ...(metric.period === "snapshot" ? {} : { month: plan.month }),
+    measures: [{ field: metric.field, label: metric.label }],
+    filters: metric.filters,
+    groupBy: dimension,
+    view: "table",
+    limit: 30,
+    title: metric.label,
+  }, provider, today));
+  if (results.some((result) => !result.rows.length)) throw new Error("Una de las medidas no tiene registros verificables; no se sustituyó por otro período.");
+
+  const identities = [...new Set(results.flatMap((result) => result.grouped.map((row) => String(row[dimension]))))];
+  const metricKeys = plan.metrics.map((_, index) => `metric${index}`);
+  const rows = identities.map((identity) => ({
+    id: identity,
+    [dimension]: identity,
+    ...Object.fromEntries(results.map((result, index) => {
+      const group = result.grouped.find((row) => String(row[dimension]) === identity);
+      return [metricKeys[index], group ? Number(group[plan.metrics[index].field]) : null];
+    })),
+  }));
+  const totalRow = {
+    id: "total",
+    [dimension]: "Total visible",
+    ...Object.fromEntries(results.map((result, index) => [metricKeys[index], Number(result.totals[plan.metrics[index].field])])),
+  };
+  const dimensionLabel: Record<string, string> = { supplier: "Proveedor", customer: "Cliente", product: "Producto", department: "Departamento" };
+  const basisDisclosure = plan.metrics.map((metric, index) => `${plan.metrics[index].label}: ${metric.period === "snapshot" ? `saldo abierto vigente al ${today}` : `movimientos de ${plan.month}`}`).join(" · ");
+  const columns = [
+    { key: dimension, label: dimensionLabel[dimension] ?? dimension },
+    ...plan.metrics.map((metric, index) => ({ key: metricKeys[index], label: metric.label, format: "dop" })),
+  ];
+  const element = (type: string, props: Record<string, unknown>): DashboardElement => ({ type, props, children: [] });
+  const chartData = rows;
+  return {
+    root: "root",
+    state: { multiBusiness: { plan, source: "demo", today } },
+    elements: {
+      root: { type: "AnalysisGrid", props: { title: plan.title, subtitle: `${basisDisclosure} · RD$ · datos simulados`, periodLabel: plan.month }, children: [...(plan.view === "table" ? [] : ["chart"]), "records"] },
+      ...(plan.view === "table" ? {} : { chart: element("BarChartCard", {
+        title: `${plan.title} por ${dimensionLabel[dimension]?.toLowerCase() ?? dimension}`,
+        description: `${basisDisclosure}. Cada serie mantiene su base; una orden de compra no se presenta como pago ni se concilia automáticamente con una factura.`,
+        data: chartData,
+        xKey: dimension,
+        series: plan.metrics.map((metric, index) => ({ key: metricKeys[index], label: metric.label, format: "dop" })),
+        format: "dop",
+        span: "wide",
+      }) }),
+      records: element("DataTable", {
+        title: `Comparación por ${dimensionLabel[dimension]?.toLowerCase() ?? dimension}`,
+        description: `${basisDisclosure}. Los espacios vacíos indican que no hay registros para esa entidad y medida. Las órdenes y los saldos pendientes no son una conciliación uno-a-uno.`,
+        data: [...rows, totalRow],
+        columns,
+        currency: "DOP",
+        span: "wide",
+      }),
+    },
+  };
 }
 
 function comparisonBuckets(plan: MultiBusinessPlan, provider: ErpReadProvider, today: string) {
@@ -399,6 +488,7 @@ export function buildMultiBusinessSpec(plan: MultiBusinessPlan, intent: string, 
   if (issue) throw new Error(issue);
   if (plan.derived && (plan.range || plan.calendar || plan.derived.kind === "formula")) return buildDerivedSpec(plan, intent, provider, today);
   if (plan.range || plan.calendar) return buildMonthlySpec(plan, provider, today);
+  if (plan.metrics[0].groupBy && plan.metrics[0].groupBy !== "category") return buildSharedDimensionSpec(plan, provider, today);
   const rows = computedRows(plan, provider, today).map((row) => ({ ...row, value: Number(row.value) }));
   if (plan.view === "pie" && (rows.length > 12 || rows.some((row) => row.value < 0) || rows.reduce((sum, row) => sum + row.value, 0) <= 0)) throw new Error("La tarta requiere hasta 12 categorías, importes no negativos y un total positivo.");
   if (rows.some((row) => !row.records)) throw new Error("Una de las medidas no tiene registros en el mismo mes; no se sustituyó por otro período.");

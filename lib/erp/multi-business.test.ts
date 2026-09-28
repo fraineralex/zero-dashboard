@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
 import { buildBusinessSpec } from "@/lib/erp/business-question";
 import { demoErpProvider, demoToday } from "@/lib/erp/demo";
-import { buildMultiBusinessSpec, isMultiBusinessQuestion, requestedBusinessRatio, requestedComparisonMonth, validateMultiBusinessPlan, type MultiBusinessPlan } from "@/lib/erp/multi-business";
+import { buildMultiBusinessSpec, isMultiBusinessQuestion, requestedBusinessRatio, requestedComparisonMonth, requestedSharedDimension, validateMultiBusinessPlan, type MultiBusinessPlan } from "@/lib/erp/multi-business";
 import { validateCanvasDesign } from "@/lib/dashboard/design-system";
 import { dashboardCatalog } from "@/lib/dashboard/catalog";
 
@@ -156,5 +156,52 @@ describe("cross-module business plan", () => {
     ], derived: { kind: "ratioPercent", numerator: 1, denominator: 0 } };
     expect(validateMultiBusinessPlan(ratioPlan, question)).toBeNull();
     expect(requestFidelityIssue(question, buildMultiBusinessSpec(ratioPlan, question))).toBeNull();
+  });
+});
+
+describe("shared-entity comparisons", () => {
+  const question = "Tabla por proveedor que compare el monto de órdenes de compra con el saldo de facturas pendientes";
+  const plan: MultiBusinessPlan = {
+    month: demoToday.slice(0, 7),
+    view: "table",
+    title: "Órdenes y saldos pendientes por proveedor",
+    metrics: [
+      { source: "purchaseOrders", field: "amount", label: "Órdenes de compra", filters: [], groupBy: "supplier" },
+      { source: "vendorBills", field: "amount", label: "Saldo de facturas pendientes", filters: [{ field: "status", value: "Pendiente" }], groupBy: "supplier", period: "snapshot" },
+    ],
+  };
+
+  it("keeps both requested modules and joins them on supplier identity", () => {
+    expect(requestedSharedDimension(question)).toBe("supplier");
+    expect(isMultiBusinessQuestion(question)).toBe(true);
+    expect(validateMultiBusinessPlan(plan, question)).toBeNull();
+
+    const spec = buildMultiBusinessSpec(plan, question);
+    const table = spec.elements.records;
+    const rows = table.props.data as Record<string, unknown>[];
+    const columns = table.props.columns as { key: string; label: string }[];
+    const suppliers = rows.filter((row) => row.supplier !== "Total visible");
+    expect(spec.elements.root.children).toEqual(["records"]);
+    expect(spec.elements.chart).toBeUndefined();
+    expect(columns.map((column) => column.key)).toEqual(["supplier", "metric0", "metric1"]);
+    expect(columns.map((column) => column.label)).toEqual(["Proveedor", "Órdenes de compra", "Saldo de facturas pendientes"]);
+    expect(suppliers.length).toBeGreaterThan(1);
+    expect(suppliers.every((row) => typeof row.supplier === "string" && row.supplier.length > 0)).toBe(true);
+
+    const purchaseTotal = demoErpProvider.list("purchaseOrders").filter((row) => String(row.date).startsWith(plan.month)).reduce((sum, row) => sum + Number(row.amount), 0);
+    const payableTotal = demoErpProvider.list("vendorBills").filter((row) => row.status === "Pendiente").reduce((sum, row) => sum + Number(row.amount), 0);
+    const totalRow = rows.find((row) => row.supplier === "Total visible");
+    expect(totalRow?.metric0).toBe(purchaseTotal);
+    expect(totalRow?.metric1).toBe(payableTotal);
+    expect(suppliers.some((row) => row.metric0 === null || row.metric1 === null)).toBe(true);
+    expect(String(table.props.description)).toContain("no son una conciliación uno-a-uno");
+    expect(String(spec.elements.root.props.subtitle)).toContain("saldo abierto vigente al");
+    expect(requestFidelityIssue(question, spec)).toBeNull();
+  });
+
+  it("rejects a plan that drops the common supplier join or the payable snapshot", () => {
+    expect(validateMultiBusinessPlan({ ...plan, metrics: plan.metrics.map((metric, index) => index ? metric : { ...metric, groupBy: undefined }) }, question)).toContain("Todas las medidas");
+    expect(validateMultiBusinessPlan({ ...plan, metrics: plan.metrics.map((metric) => ({ ...metric, period: undefined })) }, question)).toContain("snapshot vigente");
+    expect(validateMultiBusinessPlan({ ...plan, metrics: plan.metrics.map((metric) => ({ ...metric, groupBy: "customer" })) }, question)).toContain("dimensión compartida");
   });
 });

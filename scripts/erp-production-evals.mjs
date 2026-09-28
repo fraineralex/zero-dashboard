@@ -138,6 +138,30 @@ const scenarios = [
     },
   },
   {
+    name: "purchase orders compared with current open bills by supplier",
+    intent: "Tabla por proveedor que compare el monto de órdenes de compra con el saldo de facturas pendientes",
+    verify(spec) {
+      const plan = spec.state?.multiBusiness?.plan;
+      assert(plan?.metrics?.length === 2 && plan.view === "table", "the comparison must preserve the requested two-measure table");
+      const purchase = plan.metrics.find((metric) => metric.source === "purchaseOrders");
+      const payable = plan.metrics.find((metric) => metric.source === "vendorBills");
+      assert(purchase?.field === "amount" && purchase.groupBy === "supplier", "purchase-order amount must be grouped by supplier");
+      assert(payable?.field === "amount" && payable.groupBy === "supplier" && payable.period === "snapshot", "open supplier-bill balance must be a current snapshot grouped by supplier");
+      assert((payable.filters ?? []).some((filter) => filter.field === "status" && filter.value === "Pendiente"), "only open bills may enter the payable balance");
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      const columns = table?.props.columns;
+      assert(Array.isArray(rows) && rows.length > 1, "expected supplier-level comparison rows and a total");
+      assert(Array.isArray(columns) && columns.some((column) => column.key === "supplier") && columns.some((column) => /ordenes de compra/i.test(String(column.label))) && columns.some((column) => /facturas pendientes/i.test(String(column.label))), "the table must visibly expose supplier identity and both requested amounts");
+      const suppliers = rows.filter((row) => row.supplier !== "Total visible");
+      const total = rows.find((row) => row.supplier === "Total visible");
+      assert(suppliers.every((row) => row.supplier && (Number.isFinite(Number(row.metric0)) || Number.isFinite(Number(row.metric1)))), "each result must retain supplier identity and source-backed data");
+      assert(total && Number(total.metric0) > 0 && Number(total.metric1) > 0, "both measures need separately reconciled visible totals");
+      assert(/movimientos de/.test(String(spec.elements.root.props.subtitle)) && /saldo abierto vigente al/.test(String(spec.elements.root.props.subtitle)), "the UI must distinguish period purchases from current payable balance");
+      assert(/no son una conciliación uno-a-uno/i.test(String(table.props.description)), "the UI must not imply purchase orders reconcile one-to-one with bills");
+    },
+  },
+  {
     name: "top-selling products as a pie by units",
     intent: "Muéstrame un gráfico de tarta de los productos más vendidos",
     verify(spec) {
