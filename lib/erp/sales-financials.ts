@@ -1,6 +1,7 @@
 import type { BusinessPlan } from "./business-question";
 import type { ErpRecord } from "./demo";
 import { normalizeErpQuestion } from "./question-language";
+import { requestedBusinessOrder } from "./business-order";
 
 export const salesFinancialFields = ["unitCostAtSale", "costOfSales", "grossProfit"];
 export const grossMarginDisclosure = "Utilidad bruta de líneas vendidas · costo histórico por línea · excluye gastos operativos e impuestos · datos simulados";
@@ -13,6 +14,18 @@ export function isGrossMarginQuestion(intent: string): boolean {
 export function isGrossMarginPercentage(intent: string): boolean {
   const text = normalizeErpQuestion(intent);
   return isGrossMarginQuestion(intent) && (/porcent|%|tasa/.test(text) || /margen|rentab(?:ilidad|le)/.test(text) && !/pesos|rd\$|importe|monto|dinero/.test(text));
+}
+
+/** Business definitions are server-owned; the model still composes filters and visual dimensions. */
+export function resolveSalesProfitabilityPlan(plan: BusinessPlan, intent: string): BusinessPlan {
+  if (!isGrossMarginQuestion(intent) || plan.source !== "salesLines" || /\bnet[oa]\b|operativ[oa]|despues de impuestos/.test(normalizeErpQuestion(intent))) return plan;
+  const percentage = isGrossMarginPercentage(intent);
+  const resolved: BusinessPlan = { ...plan,
+    measures: [{ field: "grossProfit", label: "Utilidad bruta", aggregation: "sum" }, ...(percentage ? [{ field: "subtotal", label: "Ventas", aggregation: "sum" as const }] : [])],
+    derived: percentage ? { kind: "ratioPercent", numerator: "grossProfit", denominator: "subtotal", label: "Margen bruto (%)" } : undefined,
+  };
+  const order = requestedBusinessOrder(intent, resolved);
+  return order ? { ...resolved, orderBy: order } : resolved;
 }
 
 /** Historical per-line cost, never current inventory cost or a model-invented amount. */

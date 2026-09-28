@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-import { calculateSalesFinancials, grossMarginRequestIssue, isGrossMarginQuestion } from "./sales-financials";
+import { calculateSalesFinancials, grossMarginRequestIssue, isGrossMarginQuestion, resolveSalesProfitabilityPlan } from "./sales-financials";
 import { buildBusinessSpec, executeBusinessPlan, planBusinessQuestion, validateBusinessPlan, type BusinessPlan } from "./business-question";
 import { validateBusinessRequest } from "./luna-business-planner";
 import { discoverBusinessSources } from "./source-discovery";
@@ -84,6 +84,21 @@ describe("dynamic sales profitability uses historical row costs and truthful fin
     expect(grossMarginRequestIssue({ ...base, measures: [{ field: "grossProfit", label: "Utilidad", aggregation: "average" }] }, "Utilidad bruta por producto")).toContain("misma base");
     expect(grossMarginRequestIssue(base, "Utilidad neta de las ventas")).toContain("cierre");
     expect(validateBusinessPlan({ ...base, measures: [{ field: "unitCostAtSale", label: "Costo unitario" }] })).toContain("no es aditivo");
+  });
+  it("compiles the requested financial definition and ranking without replacing the generated visual plan", () => {
+    const intent = "Los 5 productos más rentables este mes en barras";
+    const wrong = { ...base, limit: 5, filters: [{ field: "customer", value: "Cliente A" }], orderBy: { field: "grossProfit", direction: "desc" as const } };
+    const resolved = resolveSalesProfitabilityPlan(wrong, intent);
+    expect(resolved.derived).toEqual(percent.derived);
+    expect(resolved.measures.map((measure) => measure.field)).toEqual(["grossProfit", "subtotal"]);
+    expect(resolved.orderBy).toEqual({ field: "ratioPercent", direction: "desc" });
+    expect(resolved.filters).toEqual(wrong.filters);
+    expect(resolved.groupBy).toBe("product");
+    expect(resolved.view).toBe("bar");
+    expect(resolved.limit).toBe(5);
+    expect(resolveSalesProfitabilityPlan(wrong, "Utilidad neta de ventas")).toBe(wrong);
+    expect(resolveSalesProfitabilityPlan({ ...wrong, source: "stock" }, intent).source).toBe("stock");
+    expect(resolveSalesProfitabilityPlan(percent, "Utilidad bruta de ventas en pesos").derived).toBeUndefined();
   });
   it("retains calendar grain and a second dimension for generated profit heatmaps and lines", () => {
     const plan: BusinessPlan = { ...base, period: "all", groupBy: "date", timeGrain: "month", seriesBy: "product", view: "heatmap" };
