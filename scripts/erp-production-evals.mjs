@@ -46,9 +46,8 @@ const scenarios = [
       assert(Array.isArray(rows) && rows.length === 5 && rows.every((row) => row.category && Number(row.amount) > 0 && Number.isFinite(Number(row.share))), "the pie needs an auditable category, amount, and percentage row for every slice");
       assertClose(rows.reduce((sum, row) => sum + Number(row.share), 0), 100, "payroll component shares must sum to 100%");
       const currentRun = rows.reduce((sum, row) => sum + Number(row.amount), 0);
-      const metric = Object.values(spec.elements).find((block) => block.type === "MetricCard" && /total|costo/i.test(String(block.props.label)));
-      assert(metric && /\d/.test(String(metric.props.value)), "expected a visible total payroll-cost metric");
       assertClose(chartRows.reduce((sum, row) => sum + Number(row.value), 0), currentRun, "pie slices must reconcile to the auditable table");
+      assertClose(Number(table.props.total), currentRun, "the visible table total must reconcile to the five payroll components");
     },
   },
   {
