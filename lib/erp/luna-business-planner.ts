@@ -1,5 +1,5 @@
 import "server-only";
-import { requestedScatterView, scatterRequestIssue } from "./scatter";
+import { requestedScatterView, resolveScatterPlan, scatterRequestIssue } from "./scatter";
 
 import { generateText, Output } from "ai";
 import { z } from "zod";
@@ -215,7 +215,7 @@ export async function planBusinessWithLuna(intent: string, signal: AbortSignal):
     const monthlySource = ["payrollRuns", "payrollCostLines", "payrollCostAllocations"].includes(raw.source);
     const plan: BusinessPlan = { ...raw, derived: raw.derived ?? undefined, orderBy: raw.orderBy ?? undefined, measures: raw.measures.map((measure) => ({ ...measure, as: measure.as ?? undefined, filters: measure.filters.length ? measure.filters : undefined, aggregation: measure.aggregation ?? undefined })), groupBy: raw.groupBy ?? undefined, seriesBy: raw.seriesBy ?? undefined, timeGrain: raw.timeGrain ?? undefined, dateRange: fullMonth && monthlySource ? undefined : requestedDateRange(intent) ?? raw.dateRange ?? undefined, timeRange: requestedTimeRange(intent) ?? raw.timeRange ?? undefined, ...(fullMonth && monthlySource ? { month: fullMonth, period: "all" as const } : {}) };
     if (plan.dateRange) plan.period = "all";
-    const scopedPlan = resolveSalesProfitabilityPlan(resolveBusinessCalendarFilters(plan, intent), intent);
+    const scopedPlan = resolveScatterPlan(resolveSalesProfitabilityPlan(resolveBusinessCalendarFilters(plan, intent), intent), intent);
     const issue = validateBusinessRequest(scopedPlan, intent);
     if (!issue) return scopedPlan;
     feedback = issue;

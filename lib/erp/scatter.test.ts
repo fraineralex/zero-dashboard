@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildBusinessSpec, executeBusinessPlan, planBusinessQuestion, validateBusinessPlan, type BusinessPlan } from "./business-question";
-import { requestedScatterView, scatterRequestIssue } from "./scatter";
+import { requestedScatterView, resolveScatterPlan, scatterRequestIssue } from "./scatter";
 import { dashboardCatalog } from "@/lib/dashboard/catalog";
 import { validateCanvasDesign } from "@/lib/dashboard/design-system";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
@@ -8,6 +8,14 @@ import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
 const plan: BusinessPlan = { source: "salesLines", period: "thisMonth", groupBy: "product", measures: [{ field: "quantity", label: "Unidades vendidas" }, { field: "subtotal", label: "Ingresos" }], view: "scatter", limit: 30, title: "Unidades frente a ingresos por producto" };
 const intent = "Gráfico de dispersión de unidades vendidas frente a ingresos por producto este mes";
 describe("identified scatter views", () => {
+  it("compiles selection limits and validates explicit axis order independently", () => {
+    const swapped = "Dispersión por producto este mes: eje X ingresos, eje Y unidades vendidas";
+    expect(scatterRequestIssue(plan, swapped)).toContain("eje X");
+    expect(scatterRequestIssue({ ...plan, measures: [...plan.measures].reverse() }, swapped)).toBeNull();
+    expect(resolveScatterPlan({ ...plan, limit: 10 }, intent).limit).toBe(30);
+    expect(scatterRequestIssue({ ...plan, limit: 10 }, intent)).toContain("límite");
+    expect(resolveScatterPlan(plan, "Dispersión de los 5 productos con más unidades frente a ingresos").limit).toBe(5);
+  });
   it("routes explicit scatter away from prepared bars and preserves actual units", () => {
     expect(requestedScatterView(intent)).toBe(true);
     expect(planBusinessQuestion(intent)).toBeNull();

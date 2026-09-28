@@ -443,12 +443,13 @@ function buildBusinessView(plan: BusinessPlan, provider: ErpReadProvider, today:
     add("evidence", "DataTable", { title: "Base de la comparación", description: "Dos nóminas mensuales cerradas · misma medida y moneda", data: evidence, columns: [{ key: "period", label: "Mes" }, { key: "amount", label: plan.measures[0].label, format: "dop" }], currency: "DOP", span: "wide" });
   } else if (!result.rows.length) return emptySpec(plan, `No hay registros de ${plan.source} para ${periodLabel(plan.period, today).toLowerCase()}. No se sustituyó por datos de otro período.`, scope);
   else if (plan.view === "scatter") {
+    const identityLabel = ({ employee: "Empleado", product: "Producto", warehouse: "Almacén", customer: "Cliente", supplier: "Proveedor" } as Record<string, string>)[plan.groupBy!] ?? groupLabels[plan.groupBy!] ?? plan.groupBy!;
     const selected: ErpRecord[] = result.grouped.slice(0, plan.limit).map((row, index) => ({ ...row, id: String(row[plan.groupBy!]), rank: index + 1 }));
     const [x, y] = plan.measures;
     const axisFormat = (measure: BusinessPlan["measures"][number]) => moneyFields.has(measure.field) ? "dop" : "number";
     const data = selected.map((row) => ({ id: String(row.id), name: String(row.id), rank: Number(row.rank), x: Number(row[businessMeasureKey(x)]), y: Number(row[businessMeasureKey(y)]) }));
-    add("chart", "ScatterChartCard", { title: plan.title, description: `${data.length} entidades · cada punto conserva su identidad · datos simulados`, data, xLabel: x.label, yLabel: y.label, xFormat: axisFormat(x), yFormat: axisFormat(y), span: "wide" });
-    add("records", "DataTable", { title: "Identidad y valores de cada punto", description: "Los números de los puntos corresponden a esta tabla; no se normalizan los valores", data: selected, columns: [{ key: "rank", label: "Punto" }, { key: plan.groupBy!, label: groupLabels[plan.groupBy!] ?? plan.groupBy! }, ...plan.measures.map((measure) => ({ key: businessMeasureKey(measure), label: measure.label, format: axisFormat(measure) }))], identityKey: plan.groupBy!, span: "wide" });
+    add("chart", "ScatterChartCard", { title: plan.title, description: `${data.length} de ${result.grouped.length} entidades · ejes independientes · datos simulados`, data, xLabel: x.label, yLabel: y.label, xFormat: axisFormat(x), yFormat: axisFormat(y), span: "wide" });
+    add("records", "DataTable", { title: "Identidad y valores de cada punto", description: "Los números de los puntos corresponden a esta tabla; no se normalizan los valores", data: selected, columns: [{ key: "rank", label: "Punto" }, { key: plan.groupBy!, label: identityLabel }, ...plan.measures.map((measure) => ({ key: businessMeasureKey(measure), label: measure.label, format: axisFormat(measure) }))], identityKey: plan.groupBy!, span: "wide" });
   } else if (plan.groupBy && plan.seriesBy) {
     const measure = plan.measures[0];
     const measureKey = businessMeasureKey(measure);

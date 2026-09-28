@@ -23,7 +23,7 @@ function PointTooltip({ active, payload, props }: { active?: boolean; payload?: 
 
 export function ScatterChartCard({ props }: { props: Props }) {
   return <CardFrame {...props}>
-    <div className="mb-3 flex flex-wrap justify-between gap-2 text-xs text-muted-foreground"><span>X · {props.xLabel}{props.xFormat === "dop" ? " (RD$)" : ""}</span><span>Y · {props.yLabel}{props.yFormat === "dop" ? " (RD$)" : ""}</span></div>
+    <div className="mb-3 flex flex-wrap justify-between gap-2 px-4 pt-2 text-xs text-muted-foreground"><span>X · {props.xLabel}{props.xFormat === "dop" ? " (RD$)" : ""}</span><span>Y · {props.yLabel}{props.yFormat === "dop" ? " (RD$)" : ""}</span></div>
     <ChartContainer config={{ points: { label: props.title, color: analyticalSeriesColor(1) } }} className="chart-standard" aria-label={`${props.title}; eje X ${props.xLabel}; eje Y ${props.yLabel}; identidades y valores en la tabla siguiente`}>
       <ScatterChart accessibilityLayer margin={{ top: 20, right: 24, bottom: 12, left: 0 }}>
         <CartesianGrid stroke="var(--grid-line)" />
