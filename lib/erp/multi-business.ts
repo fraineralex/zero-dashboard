@@ -16,13 +16,57 @@ export type MultiBusinessMetric = {
 export type MultiBusinessPlan = {
   month: string;
   metrics: MultiBusinessMetric[];
-  derived?: { kind: "ratioPercent"; numerator: number; denominator: number };
+  derived?: { kind: "ratioPercent"; numerator: number; denominator: number } | { kind: "formula"; terms: { metric: number; coefficient: 1 | -1 }[]; denominator?: number };
   view?: "bar" | "pie" | "table" | "line";
   range?: { from: string; to: string };
   title: string;
 };
 
 type BusinessFamily = "payroll" | "expenses" | "sales" | "purchases" | "billing" | "pos";
+
+type CalculationContract = { terms: { family: BusinessFamily; coefficient: 1 | -1 }[]; percentageOf?: BusinessFamily };
+
+function familiesInPhrase(phrase: string): BusinessFamily[] {
+  const text = phrase.replace(/punto de venta/g, "pos");
+  const families: [BusinessFamily, RegExp][] = [["payroll", /nomina|planilla|salarios?|sueldos?/], ["expenses", /gastos?|egresos?/], ["billing", /facturacion|facturas? de clientes?/], ["purchases", /compras?|adquisiciones?/], ["sales", /\bventas?\b/], ["pos", /\bpos\b|tickets?/]];
+  return families.filter(([, pattern]) => pattern.test(text)).map(([family]) => family);
+}
+
+const hasBusinessArithmetic = (intent: string) => {
+  const text = normalizeErpQuestion(intent);
+  return familiesInPhrase(text).length >= 2 && /\bmenos\b|restando|descontando|\bsuma(?:me)?\b|\bdivide\b|dividido|\bmas\b/.test(text) && !/mas (?:alt[oa]s?|baj[oa]s?|grandes?|pequenas?)/.test(text);
+};
+
+export function requestedBusinessCalculation(intent: string): CalculationContract | null {
+  const text = normalizeErpQuestion(intent);
+  if (/[()]/.test(text) || /mas (?:alt[oa]s?|baj[oa]s?|grandes?|pequenas?)/.test(text)) return null;
+  if (!/\bmenos\b|\bmas\b|restando|descontando|\bsuma(?:me)?\b/.test(text)) return null;
+  const percent = text.match(/\bcomo porcentaje (?:de|del) (.+)$/);
+  const expression = percent ? text.slice(0, percent.index) : text;
+  const fragments = expression.split(/\b(menos|mas|restando|descontando)\b/);
+  let coefficient: 1 | -1 = 1;
+  const terms: CalculationContract["terms"] = [];
+  for (const fragment of fragments) {
+    if (/^(menos|restando|descontando)$/.test(fragment)) { coefficient = -1; continue; }
+    if (fragment === "mas") { coefficient = 1; continue; }
+    for (const family of familiesInPhrase(fragment)) terms.push({ family, coefficient });
+  }
+  const percentageOf = percent ? familiesInPhrase(percent[1]) : [];
+  if (terms.length < 2 || terms.length > 5 || new Set(terms.map((term) => term.family)).size !== terms.length || percent && percentageOf.length !== 1) return null;
+  return { terms, ...(percent ? { percentageOf: percentageOf[0] } : {}) };
+}
+
+/** Read-only arithmetic; null operands and division by zero cannot become fabricated figures. */
+export function calculateBusinessResult(derived: NonNullable<MultiBusinessPlan["derived"]>, values: (number | null)[]): { value: number | null; format: "dop" | "percent"; issue?: string } {
+  const format = derived.kind === "ratioPercent" || derived.denominator !== undefined ? "percent" : "dop";
+  const indices = derived.kind === "ratioPercent" ? [derived.numerator, derived.denominator] : [...derived.terms.map((term) => term.metric), ...(derived.denominator === undefined ? [] : [derived.denominator])];
+  if (indices.some((index) => !Number.isInteger(index) || index < 0 || index >= values.length || values[index] === null || !Number.isFinite(values[index]))) return { value: null, format, issue: "Faltan operandos verificables" };
+  const numerator = derived.kind === "ratioPercent" ? values[derived.numerator]! : derived.terms.reduce((sum, term) => sum + values[term.metric]! * term.coefficient, 0);
+  const denominator = derived.denominator === undefined ? undefined : values[derived.denominator];
+  if (denominator === 0) return { value: null, format, issue: "Denominador cero" };
+  const value = denominator === undefined ? numerator : numerator / denominator! * 100;
+  return Number.isFinite(value) ? { value, format } : { value: null, format, issue: "Resultado no finito" };
+}
 
 function familyInPhrase(phrase: string): BusinessFamily | null {
   if (/punto de venta|\bpos\b|tickets?/.test(phrase)) return "pos";
@@ -106,6 +150,7 @@ const patterns = [
 const independentExpenses = (intent: string) => /gastos? generales|gastos? operativos|gastos? de operacion|gastos?\s+(?:y|e)\s+(?:la\s+)?nominas?|nominas?\s+(?:y|e)\s+(?:los\s+)?gastos?/.test(normalizeErpQuestion(intent));
 
 export function isMultiBusinessQuestion(intent: string): boolean {
+  if (hasBusinessArithmetic(intent)) return true;
   if (requestedBusinessRatio(intent)) return true;
   const text = normalizeErpQuestion(intent);
   // Independent operating expenses and payroll costs are different sources even without "vs".
@@ -204,9 +249,25 @@ export function validateMultiBusinessPlan(plan: MultiBusinessPlan, intent: strin
   if (!["bar", "pie", "table", "line"].includes(view) || requestedView && view !== requestedView) return "La visualización no coincide con la tabla, barras, líneas o tarta solicitada.";
   if (view === "line" && !plan.range) return "Las líneas requieren un intervalo temporal alineado.";
   if (plan.range && view === "pie") return "Una evolución temporal requiere líneas, barras o tabla, no una tarta que oculte los meses.";
-  const ratio = requestedBusinessRatio(intent);
-  if (ratio) {
-    if (plan.range) return "La proporción temporal requiere un cálculo por mes, no una proporción de un único período.";
+  const calculation = requestedBusinessCalculation(intent);
+  if (hasBusinessArithmetic(intent) && !calculation) return "La fórmula solicitada no pudo validarse; no se sustituyó el cálculo por una comparación de importes.";
+  const ratio = calculation ? null : requestedBusinessRatio(intent);
+  if (calculation) {
+    if (plan.metrics.some((metric) => metric.groupBy) || view === "pie") return "La fórmula necesita importes totales, no categorías ni una tarta de resultados negativos.";
+    if (plan.derived?.kind !== "formula" || !Array.isArray(plan.derived.terms) || plan.derived.terms.length !== calculation.terms.length) return "Falta la fórmula solicitada; una comparación de importes no es el resultado del cálculo.";
+    const expected = new Map(calculation.terms.map((term) => [term.family, term.coefficient]));
+    const seen = new Set<BusinessFamily>();
+    for (const term of plan.derived.terms) {
+      if (!Number.isInteger(term.metric) || term.metric < 0 || term.metric >= plan.metrics.length || ![1, -1].includes(term.coefficient)) return "La fórmula contiene operandos o signos inválidos.";
+      const family = metricFamily(plan.metrics[term.metric]);
+      if (!family || seen.has(family) || expected.get(family) !== term.coefficient) return "Los operandos o signos no corresponden a la fórmula solicitada.";
+      seen.add(family);
+    }
+    if (plan.metrics.length !== seen.size + (calculation.percentageOf && !seen.has(calculation.percentageOf) ? 1 : 0)) return "La fórmula añadió una medida no solicitada.";
+    if (calculation.percentageOf) {
+      if (!Number.isInteger(plan.derived.denominator) || plan.derived.denominator! < 0 || plan.derived.denominator! >= plan.metrics.length || metricFamily(plan.metrics[plan.derived.denominator!]) !== calculation.percentageOf) return "El denominador no corresponde a la base porcentual solicitada.";
+    } else if (plan.derived.denominator !== undefined) return "La fórmula solicitada es monetaria, no porcentual.";
+  } else if (ratio) {
     if (plan.metrics.some((metric) => metric.groupBy) || view === "pie") return "La proporción requiere dos importes totales, no categorías ni una tarta.";
     if (plan.metrics.length !== 2 || plan.derived?.kind !== "ratioPercent" || !Number.isInteger(plan.derived.numerator) || !Number.isInteger(plan.derived.denominator) || plan.derived.numerator === plan.derived.denominator || ![0, 1].includes(plan.derived.numerator) || ![0, 1].includes(plan.derived.denominator)) return "La proporción requiere exactamente dos medidas y una fórmula porcentual válida.";
     if (metricFamily(plan.metrics[plan.derived.numerator]) !== ratio.numerator || metricFamily(plan.metrics[plan.derived.denominator]) !== ratio.denominator) return "El numerador y el denominador no corresponden a la proporción solicitada.";
@@ -265,6 +326,40 @@ function computedRows(plan: MultiBusinessPlan, provider: ErpReadProvider, today:
   });
 }
 
+function buildDerivedSpec(plan: MultiBusinessPlan, intent: string, provider: ErpReadProvider, today: string): DashboardSpec {
+  const derived = plan.derived!;
+  const months = plan.range ? Array.from({ length: monthNumber(plan.range.to) - monthNumber(plan.range.from) + 1 }, (_, index) => shiftMonth(plan.range!.from, index)) : [plan.month];
+  const buckets = months.map((month) => ({ month, rows: computedRows({ ...plan, month }, provider, today, true) }));
+  if (!buckets.some((bucket) => bucket.rows.some((row) => row.records))) throw new Error("No hay operandos verificables para el cálculo solicitado.");
+  const results = buckets.map(({ month, rows }) => {
+    const result = calculateBusinessResult(derived, plan.metrics.map((_, index) => rows.find((row) => row.id === String(index + 1))?.value ?? null));
+    return { id: month, month, value: result.value, format: result.format, coverage: result.issue ?? "Cálculo verificado" };
+  });
+  const names = buckets[0].rows.map((row) => row.name);
+  const expression = derived.kind === "ratioPercent" ? `${names[derived.numerator]} ÷ ${names[derived.denominator]} × 100` : derived.terms.map((term, index) => `${index === 0 ? term.coefficient === -1 ? "− " : "" : term.coefficient === -1 ? " − " : " + "}${names[term.metric]}`).join("") + (derived.denominator === undefined ? "" : `; dividido entre ${names[derived.denominator]} × 100`);
+  const role = (index: number) => {
+    if (derived.kind === "ratioPercent") return index === derived.numerator ? "Numerador" : "Denominador";
+    const term = derived.terms.find((item) => item.metric === index);
+    if (!term) return "Base porcentual";
+    return `${term.coefficient === -1 ? "Restar" : "Sumar"}${derived.denominator === index ? " · Base porcentual" : ""}`;
+  };
+  const evidence = buckets.flatMap(({ month, rows }) => rows.map((row, index) => ({ ...row, id: `${month}:${row.id}`, month, role: role(index), coverage: row.records ? "Con registros" : "Sin registros" })));
+  const element = (type: string, props: Record<string, unknown>): DashboardElement => ({ type, props, children: [] });
+  const format = results[0].format;
+  const display = (value: number | null) => value === null ? "—" : format === "percent" ? `${value.toFixed(2)}%` : new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 2 }).format(value);
+  const period = plan.range ? `${plan.range.from} – ${plan.range.to}` : plan.month;
+  const temporal = Boolean(plan.range);
+  const showChart = plan.view !== "table" && (temporal || /grafic|barras?/.test(normalizeErpQuestion(intent)));
+  const tableResult = temporal || plan.view === "table";
+  const primary = tableResult ? "results" : "result";
+  return { root: "root", state: { multiBusiness: { plan, source: "demo", today } }, elements: {
+    root: { type: "AnalysisGrid", props: { title: plan.title, subtitle: `${period} · fórmula calculada en servidor · datos simulados`, periodLabel: period }, children: [...(showChart ? ["chart"] : []), primary, "records"] },
+    ...(showChart ? { chart: element(plan.view === "line" ? "LineChartCard" : "BarChartCard", { title: "Resultado de la fórmula solicitada", description: expression, data: results.map(({ month, value }) => ({ month, value })), xKey: "month", series: [{ key: "value", label: "Resultado calculado", format }], format, span: "wide" }) } : {}),
+    ...(tableResult ? { results: element("DataTable", { title: temporal ? "Resultado por mes" : "Resultado del cálculo", description: `${expression}. Si falta un operando o el denominador es cero, no se inventa un resultado.`, data: results, columns: [{ key: "month", label: "Mes" }, { key: "value", label: "Resultado", format }, { key: "coverage", label: "Validación" }], currency: "DOP", span: "wide" }) } : { result: element("MetricCard", { label: "Resultado de la fórmula solicitada", value: display(results[0].value), helper: `${expression} · ${results[0].coverage}`, tone: "neutral", span: "wide" }) }),
+    records: element("DataTable", { title: "Operandos y fuentes del cálculo", description: "Cálculo analítico sobre las bases indicadas; no equivale automáticamente a utilidad contable ni flujo de caja.", data: evidence, columns: [...(temporal ? [{ key: "month", label: "Mes" }] : []), { key: "name", label: "Medida" }, { key: "role", label: "Operación" }, { key: "value", label: "Importe", format: "dop" }, { key: "coverage", label: "Cobertura" }, { key: "basis", label: "Base contable" }], currency: "DOP", span: "wide" }),
+  } };
+}
+
 /** Align independently queried sources on calendar buckets, never filling missing records with zero. */
 function buildMonthlySpec(plan: MultiBusinessPlan, provider: ErpReadProvider, today: string): DashboardSpec {
   const range = plan.range!;
@@ -293,14 +388,16 @@ function buildMonthlySpec(plan: MultiBusinessPlan, provider: ErpReadProvider, to
 export function buildMultiBusinessSpec(plan: MultiBusinessPlan, intent: string, provider: ErpReadProvider = demoErpProvider, today = demoToday): DashboardSpec {
   const issue = validateMultiBusinessPlan(plan, intent, provider);
   if (issue) throw new Error(issue);
+  if (plan.derived && (plan.range || plan.derived.kind === "formula")) return buildDerivedSpec(plan, intent, provider, today);
   if (plan.range) return buildMonthlySpec(plan, provider, today);
   const rows = computedRows(plan, provider, today).map((row) => ({ ...row, value: Number(row.value) }));
   if (plan.view === "pie" && (rows.length > 12 || rows.some((row) => row.value < 0) || rows.reduce((sum, row) => sum + row.value, 0) <= 0)) throw new Error("La tarta requiere hasta 12 categorías, importes no negativos y un total positivo.");
   if (rows.some((row) => !row.records)) throw new Error("Una de las medidas no tiene registros en el mismo mes; no se sustituyó por otro período.");
-  const numerator = plan.derived ? rows[plan.derived.numerator] : null;
-  const denominator = plan.derived ? rows[plan.derived.denominator] : null;
+  const ratioPlan = plan.derived?.kind === "ratioPercent" ? plan.derived : undefined;
+  const numerator = ratioPlan ? rows[ratioPlan.numerator] : null;
+  const denominator = ratioPlan ? rows[ratioPlan.denominator] : null;
   if (denominator && denominator.value === 0) throw new Error("El denominador es cero; no existe un porcentaje verificable.");
-  const evidence = plan.derived ? rows.map((row, index) => ({ ...row, role: index === plan.derived!.numerator ? "Numerador" : "Denominador" })) : rows;
+  const evidence = ratioPlan ? rows.map((row, index) => ({ ...row, role: index === ratioPlan.numerator ? "Numerador" : "Denominador" })) : rows;
   const showChart = plan.view !== "table" && (!plan.derived || /grafic|barras?|visualiza/.test(normalizeErpQuestion(intent)));
   const composition = plan.view === "pie";
   const total = rows.reduce((sum, row) => sum + row.value, 0);
