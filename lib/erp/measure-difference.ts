@@ -13,6 +13,7 @@ export function measureDifferenceRequestIssue(plan: BusinessPlan | undefined, in
   const right = plan.measures.find((measure) => (measure.as ?? measure.field) === plan.derived!.denominator)?.field;
   const text = normalizeErpQuestion(intent);
   if (/stock|disponib/.test(text) && /minim/.test(text)) {
+    if (/\bsku\b/.test(text) && (plan.view !== "table" || plan.groupBy || plan.seriesBy)) return "La tabla debe conservar cada SKU y su nombre, sin agrupar registros y perder su identidad.";
     const reversed = /minimo.*menos.*(?:stock|disponib)/.test(text);
     if (plan.source !== "stock" || left !== (reversed ? "minimum" : "available") || right !== (reversed ? "available" : "minimum")) return "La diferencia de inventario debe restar disponible menos mínimo, conservando el signo y el orden solicitado.";
   }

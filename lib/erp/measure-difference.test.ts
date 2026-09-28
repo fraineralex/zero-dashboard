@@ -18,6 +18,7 @@ describe("safe calculated differences generated from a business request", () => 
     expect(planBusinessQuestion(question)).toBeNull();
     expect(requestFidelityIssue(question, { root: "root", state: {}, elements: {} })).toContain("diferencia");
     expect(validateBusinessRequest(plan, question)).toBeNull();
+    expect(validateBusinessRequest({ ...plan, groupBy: "product" }, question)).toContain("SKU");
     expect(requestFidelityIssue(question, buildBusinessSpec(plan))).toBeNull();
   });
   it("keeps named products, operands, signed differences and zero in a real table", () => {
