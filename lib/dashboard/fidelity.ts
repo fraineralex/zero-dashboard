@@ -9,6 +9,7 @@ import { businessPlanDimensions, requestedDateRange, requestedFullMonth, request
 import { isMonthlyPayrollDepartmentQuestion, requestedBusinessDimensions, requestedBusinessTimeGrain } from "@/lib/erp/source-discovery";
 import type { DashboardElement, DashboardSpec } from "@/types/analytics";
 import { requestedMatrixView } from "@/lib/erp/source-discovery";
+import { requestedOrderMode, requestedBusinessOrder, requestedRankingDimension } from "@/lib/erp/business-order";
 
 const normalize = normalizeErpQuestion;
 const rows = (element: DashboardElement | undefined) => Array.isArray(element?.props.data) ? element.props.data as Record<string, unknown>[] : [];
@@ -23,6 +24,15 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
   const expectedRange = requestedDateRange(intent);
   const fullMonth = requestedFullMonth(intent);
   const businessPlan = (spec.state?.business as { plan?: BusinessPlan } | undefined)?.plan;
+  const orderMode = requestedOrderMode(intent);
+  const hasValidatedLegacyRanking = Object.values(spec.elements).some((element) => element.type === "CustomerRanking" || element.type === "BillingLedger");
+  if (orderMode && (businessPlan || ["lowest", "earliest"].includes(orderMode) && !hasValidatedLegacyRanking)) {
+    if (!businessPlan) return "La selección solicitada requiere una consulta con orden explícito, no una vista preparada con otro ranking.";
+    const order = requestedBusinessOrder(intent, businessPlan);
+    if (!order || businessPlan.orderBy?.field !== order.field || businessPlan.orderBy?.direction !== order.direction) return "El orden de los resultados no coincide con el ranking solicitado.";
+    const dimension = requestedRankingDimension(intent, businessPlan);
+    if (dimension && !businessPlanDimensions(businessPlan).includes(dimension)) return "El ranking no identifica y agrupa a las entidades solicitadas.";
+  }
   const requestedGrain = requestedBusinessTimeGrain(intent);
   const nativeErp = spec.state?.erp as { purpose?: string; collection?: string } | undefined;
   const nativeGrain = nativeErp?.purpose === "payrollMonthly" && nativeErp.collection === "payrollRuns" ? "month" : undefined;
