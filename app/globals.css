@@ -239,6 +239,8 @@ th,td { height:37px; padding:0 12px 0 0; border-bottom:1px solid #eeeeec; white-
 .canvas-block.metric-block.balanced-span-12 .metric-value { margin:0; }
 .canvas-block.metric-block.balanced-span-12 .metric-foot { justify-self:end; }
 .chart-standard .chart-value-label { fill:var(--foreground); font:10px var(--font-geist-mono); }
+.horizontal-bar-viewport { max-height:440px; overflow-y:auto; overflow-x:hidden; scrollbar-width:thin; }
+.horizontal-bar-viewport:focus-visible { outline:2px solid var(--foreground); outline-offset:3px; border-radius:4px; }
 .layout-comparison>.canvas-block.comparison-summary-block { grid-column:span 6; }
 .block-controls { position:absolute; z-index:8; top:8px; right:8px; display:flex; gap:2px; opacity:0; transform:translateY(-2px); transition:opacity 120ms ease,transform 120ms ease; }
 .canvas-block:hover>.block-controls,.canvas-block:focus-within>.block-controls { opacity:1; transform:translateY(0); }
