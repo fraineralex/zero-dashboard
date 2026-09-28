@@ -1,6 +1,7 @@
 import type { ErpCollection } from "@/lib/erp/demo";
 import { normalizeErpQuestion } from "@/lib/erp/question-language";
 import { isMeasureRatioQuestion } from "@/lib/erp/measure-ratio";
+import { isGrossMarginQuestion } from "./sales-financials";
 
 export const businessSources = ["purchaseOrders", "salesOrders", "salesLines", "vendorBills", "customerInvoices", "creditNotes", "posTickets", "expenseEntries", "journalEntries", "stock", "payroll", "payrollRuns", "payrollCostLines", "payrollCostAllocations", "payrollTaxPayments", "attendance"] as const satisfies readonly ErpCollection[];
 
@@ -8,7 +9,7 @@ export const businessSources = ["purchaseOrders", "salesOrders", "salesLines", "
 export const sourceDescriptions: Record<ErpCollection, string> = {
   purchaseOrders: "Órdenes de compra a proveedores; compromiso de compra, no pago ni factura.",
   salesOrders: "Órdenes de venta a clientes; venta solicitada, no necesariamente cobrada ni facturada.",
-  salesLines: "Líneas vendidas por producto y cliente; unidades y subtotal de venta.",
+  salesLines: "Líneas vendidas por producto, SKU, cliente y fecha; quantity y subtotal. unitCostAtSale es el costo histórico simulado de esa venta, NO costo actual de stock. costOfSales=quantity*unitCostAtSale y grossProfit=subtotal-costOfSales se calculan por línea antes de sumar. Utilidad BRUTA, no neta ni cierre contable.",
   vendorBills: "Facturas recibidas de proveedores; importe, estado y fecha de vencimiento.",
   customerInvoices: "Facturas emitidas a clientes; facturación, estado de cobro y vencimiento.",
   creditNotes: "Notas de crédito emitidas a clientes; importe, aplicado y remanente.",
@@ -89,6 +90,8 @@ export function payrollCostDetailCategory(intent: string): "Comisiones" | "Horas
 /** Restrict obvious requests, but give the planner the whole catalog for novel wording. */
 export function discoverBusinessSources(intent: string): ErpCollection[] {
   const text = normalizeErpQuestion(intent);
+  if (isGrossMarginQuestion(intent)) return ["salesLines"];
+  if (/costos? (?:de (?:las )?)?ventas?|costos?.*productos? vendidos?/.test(text)) return ["salesLines"];
   if (isMeasureRatioQuestion(intent) && /nomina|salarios?|sueldos?|personal/.test(text) && /aportes?|patronal|impuestos?|tss|infotep/.test(text)) return ["payrollRuns"];
   if (isMonthlyPayrollDepartmentQuestion(intent)) return ["payrollCostAllocations"];
   if (isPayrollCostBreakdownQuestion(intent)) return ["payrollCostLines"];

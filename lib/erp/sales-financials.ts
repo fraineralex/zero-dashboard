@@ -1,0 +1,42 @@
+import type { BusinessPlan } from "./business-question";
+import type { ErpRecord } from "./demo";
+import { normalizeErpQuestion } from "./question-language";
+
+export const salesFinancialFields = ["unitCostAtSale", "costOfSales", "grossProfit"];
+export const grossMarginDisclosure = "Utilidad bruta de líneas vendidas · costo histórico por línea · excluye gastos operativos e impuestos · datos simulados";
+
+export function isGrossMarginQuestion(intent: string): boolean {
+  const text = normalizeErpQuestion(intent);
+  return /margen|rentab(?:ilidad|le)|utilidad|ganancia/.test(text) && /productos?|articulos?|ventas?|vendid|brut[oa]/.test(text);
+}
+
+export function isGrossMarginPercentage(intent: string): boolean {
+  const text = normalizeErpQuestion(intent);
+  return isGrossMarginQuestion(intent) && (/porcent|%|tasa/.test(text) || /margen|rentab(?:ilidad|le)/.test(text) && !/pesos|rd\$|importe|monto|dinero/.test(text));
+}
+
+/** Historical per-line cost, never current inventory cost or a model-invented amount. */
+export function calculateSalesFinancials(record: ErpRecord): ErpRecord {
+  const { quantity, unitCostAtSale, subtotal } = record;
+  if ([quantity, unitCostAtSale, subtotal].some((value) => typeof value !== "number" || !Number.isFinite(value))) throw new Error("Falta cantidad, venta o costo histórico verificable en una línea de venta.");
+  if (Number(unitCostAtSale) < 0) throw new Error("El costo unitario histórico no puede ser negativo.");
+  const costOfSales = Number(quantity) * Number(unitCostAtSale);
+  const grossProfit = Number(subtotal) - costOfSales;
+  if (!Number.isFinite(costOfSales) || !Number.isFinite(grossProfit)) throw new Error("El cálculo de utilidad bruta excede el rango verificable.");
+  for (const [key, value] of Object.entries({ costOfSales, grossProfit })) {
+    if (record[key] !== undefined && (typeof record[key] !== "number" || !Number.isFinite(record[key]) || Math.abs(Number(record[key]) - value) > 0.005)) throw new Error("Los importes de costo y utilidad no reconcilian con la línea de venta.");
+  }
+  return { ...record, costOfSales, grossProfit };
+}
+
+export function grossMarginRequestIssue(plan: BusinessPlan | undefined, intent: string): string | null {
+  if (!isGrossMarginQuestion(intent)) return null;
+  if (/\bnet[oa]\b|operativ[oa]|despues de impuestos/.test(normalizeErpQuestion(intent))) return "La utilidad neta requiere un cierre de ingresos, costos, gastos e impuestos; el margen bruto no puede sustituirla.";
+  if (plan?.source !== "salesLines") return "La utilidad bruta requiere líneas de venta con su costo histórico, no ventas sin costo ni existencias actuales.";
+  if (plan.measures.some((measure) => measure.filters?.length || measure.aggregation && measure.aggregation !== "sum")) return "El margen debe conservar una misma base de ventas y costos, agregados antes de calcular el porcentaje.";
+  const field = (key: string) => plan.measures.find((measure) => (measure.as ?? measure.field) === key)?.field;
+  if (isGrossMarginPercentage(intent)) {
+    if (plan.derived?.kind !== "ratioPercent" || field(plan.derived.numerator) !== "grossProfit" || field(plan.derived.denominator) !== "subtotal") return "El porcentaje de margen bruto requiere utilidad bruta ÷ ventas × 100, no costo ÷ ventas ni promedio de porcentajes.";
+  } else if (plan.derived ? plan.derived.kind !== "difference" || field(plan.derived.numerator) !== "subtotal" || field(plan.derived.denominator) !== "costOfSales" : plan.measures[0]?.field !== "grossProfit") return "Falta la utilidad bruta solicitada: ventas menos costo de las mismas líneas.";
+  return null;
+}

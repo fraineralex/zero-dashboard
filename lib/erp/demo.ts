@@ -60,7 +60,12 @@ const salesLines = salesOrders.flatMap((order, orderIndex) => {
   const base = Math.floor(order.amount / order.items);
   return Array.from({ length: order.items }, (_, lineIndex) => {
     const productIndex = (orderIndex * 3 + lineIndex * 5) % products.length;
-    return { id: `${order.id}-L${lineIndex + 1}`, orderId: order.id, date: order.date, customer: order.customer, productId: `SKU-${3201 + productIndex}`, product: products[productIndex], quantity: 2 + ((orderIndex + lineIndex * 3) % 11), subtotal: lineIndex === order.items - 1 ? order.amount - base * (order.items - 1) : base };
+    const quantity = 2 + ((orderIndex + lineIndex * 3) % 11);
+    const subtotal = lineIndex === order.items - 1 ? order.amount - base * (order.items - 1) : base;
+    // Fictional historical cost snapshot, stored on the sale, not joined to current stock.
+    const unitCostAtSale = 90 + productIndex * 40 + orderIndex % 3 * 5;
+    const costOfSales = quantity * unitCostAtSale;
+    return { id: `${order.id}-L${lineIndex + 1}`, orderId: order.id, date: order.date, customer: order.customer, productId: `SKU-${3201 + productIndex}`, product: products[productIndex], quantity, subtotal, unitCostAtSale, costOfSales, grossProfit: subtotal - costOfSales };
   });
 });
 

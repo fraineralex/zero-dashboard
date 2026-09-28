@@ -1,0 +1,109 @@
+import { describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+import { calculateSalesFinancials, grossMarginRequestIssue, isGrossMarginQuestion } from "./sales-financials";
+import { buildBusinessSpec, executeBusinessPlan, planBusinessQuestion, validateBusinessPlan, type BusinessPlan } from "./business-question";
+import { validateBusinessRequest } from "./luna-business-planner";
+import { discoverBusinessSources } from "./source-discovery";
+import { demoErpProvider, type ErpRecord } from "./demo";
+import { dashboardCatalog } from "@/lib/dashboard/catalog";
+import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
+import { validateCanvasDesign } from "@/lib/dashboard/design-system";
+
+const rows: ErpRecord[] = [
+  { id: "L1", productId: "SKU-A", product: "Producto A", customer: "Cliente A", date: "2026-09-12", quantity: 2, unitCostAtSale: 20, subtotal: 100 },
+  { id: "L2", productId: "SKU-A", product: "Producto A", customer: "Cliente B", date: "2026-09-13", quantity: 5, unitCostAtSale: 100, subtotal: 1000 },
+  { id: "L3", productId: "SKU-B", product: "Producto B", customer: "Cliente A", date: "2026-08-13", quantity: 1, unitCostAtSale: 50, subtotal: 25 },
+];
+const provider = { list: () => rows };
+const base: BusinessPlan = { source: "salesLines", period: "thisMonth", groupBy: "product", measures: [{ field: "grossProfit", label: "Utilidad bruta" }], view: "bar", limit: 30, title: "Utilidad bruta por producto" };
+const percent: BusinessPlan = { ...base, measures: [{ field: "grossProfit", label: "Utilidad bruta" }, { field: "subtotal", label: "Ventas" }], derived: { kind: "ratioPercent", numerator: "grossProfit", denominator: "subtotal", label: "Margen bruto (%)" } };
+
+describe("dynamic sales profitability uses historical row costs and truthful financial scope", () => {
+  it("multiplies each sale's own quantity and historical cost before aggregation", () => {
+    const result = executeBusinessPlan(base, provider, "2026-09-28");
+    expect(result.rows.map((row) => row.costOfSales)).toEqual([40, 500]);
+    expect(result.totals.grossProfit).toBe(560);
+    expect(result.grouped).toEqual([{ product: "Producto A", grossProfit: 560 }]);
+    expect(result.rows[0].grossProfit).toBe(60);
+    expect(executeBusinessPlan({ ...base, filters: [{ field: "product", value: "Producto A" }] }, { list: () => [...rows, { product: "No solicitado", date: "2026-09-13", subtotal: 999 }] }, "2026-09-28").totals.grossProfit).toBe(560);
+  });
+  it("calculates percentage from grouped sums, never averages individual percentages", () => {
+    const spec = buildBusinessSpec(percent, provider, "2026-09-28");
+    const data = spec.elements.records.props.data as Record<string, number>[];
+    expect(data[0].ratioPercent).toBeCloseTo(560 / 1100 * 100);
+    expect(data[0].ratioPercent).not.toBe(55);
+    expect(spec.elements.records.props.primaryValueKey).toBe("ratioPercent");
+    expect(spec.elements.root.props.subtitle).toContain("excluye gastos operativos e impuestos");
+    expect(validateCanvasDesign(spec)).toBeNull();
+    expect(dashboardCatalog.validate(spec).success).toBe(true);
+  });
+  it("ranks raw computed percentages before applying the requested limit and keeps unknowns last", () => {
+    const plan: BusinessPlan = { ...percent, groupBy: undefined, view: "table", orderBy: { field: "ratioPercent", direction: "desc" }, limit: 1 };
+    const spec = buildBusinessSpec(plan, { list: () => [...rows, { ...rows[0], id: "L4", date: "2026-09-14", subtotal: 0 }] }, "2026-09-28");
+    expect((spec.elements.records.props.data as Record<string, unknown>[]).map((row) => row.id)).toEqual(["L1"]);
+    expect((spec.elements.records.props.data as Record<string, unknown>[])[0].ratioPercent).toBe(60);
+  });
+  it.each(["table", "bar", "pie", "summary"] as const)("constructs %s with requested result and names", (view) => {
+    const spec = buildBusinessSpec({ ...base, view, ...(view === "summary" ? { groupBy: undefined } : {}) }, provider, "2026-09-28");
+    expect(dashboardCatalog.validate(spec).success).toBe(true);
+    expect(validateCanvasDesign(spec)).toBeNull();
+    expect(JSON.stringify(spec.elements)).toContain("560");
+    if (view === "pie") expect(spec.elements.chart.type).toBe("PieChartCard");
+  });
+  it("preserves negative profit, zero revenue and absent costs rather than inventing a positive answer", () => {
+    expect(calculateSalesFinancials(rows[2]).grossProfit).toBe(-25);
+    expect(() => calculateSalesFinancials({ quantity: 1, subtotal: 200 })).toThrow("costo histórico");
+    expect(() => calculateSalesFinancials({ ...rows[0], costOfSales: 999 })).toThrow("reconcilian");
+    expect(() => calculateSalesFinancials({ ...rows[0], unitCostAtSale: Infinity })).toThrow("verificable");
+    expect(() => calculateSalesFinancials({ ...rows[0], unitCostAtSale: -1 })).toThrow("negativo");
+    expect(() => buildBusinessSpec({ ...base, period: "all", view: "pie" }, provider)).toThrow("negativa");
+    const spec = buildBusinessSpec({ ...percent, groupBy: undefined, view: "summary", period: "all" }, { list: () => [{ ...rows[0], subtotal: 0 }] });
+    expect((spec.elements.records.props.data as Record<string, unknown>[])[0].ratioPercent).toBeNull();
+  });
+  it("keeps product SKU, name, date, quantities, sale, cost and profit in raw detail tables", () => {
+    const spec = buildBusinessSpec({ ...base, view: "table", groupBy: undefined }, provider, "2026-09-28");
+    expect((spec.elements.records.props.columns as { key: string }[]).map((column) => column.key)).toEqual(["id", "productId", "product", "date", "customer", "quantity", "subtotal", "unitCostAtSale", "costOfSales", "grossProfit"]);
+    expect(spec.elements.records.props.primaryValueKey).toBe("grossProfit");
+    expect(dashboardCatalog.validate(spec).success).toBe(true);
+  });
+  it("discovers profitability facts and asks the model to compose instead of returning a generic sales view", () => {
+    for (const intent of ["Gráfico de barras de utilidad bruta por producto este mes", "Tabla de porcentaje de margen bruto por producto", "Ganancia bruta de ventas por cliente"]) {
+      expect(isGrossMarginQuestion(intent)).toBe(true);
+      expect(discoverBusinessSources(intent)).toEqual(["salesLines"]);
+      expect(planBusinessQuestion(intent)).toBeNull();
+    }
+    expect(validateBusinessRequest(base, "Gráfico de barras de utilidad bruta por producto este mes")).toBeNull();
+    expect(validateBusinessRequest(percent, "Gráfico de barras de porcentaje de margen bruto por producto este mes")).toBeNull();
+    expect(validateBusinessRequest({ ...percent, limit: 5, orderBy: { field: "ratioPercent", direction: "desc" } }, "Los 5 productos más rentables este mes en barras")).toBeNull();
+    expect(requestFidelityIssue("Gráfico de barras de porcentaje de margen bruto por producto este mes", buildBusinessSpec(percent))).toBeNull();
+    expect(requestFidelityIssue("Gráfico de barras de utilidad bruta por producto este mes", buildBusinessSpec({ ...base, measures: [{ field: "subtotal", label: "Ventas" }] }))).toContain("utilidad bruta");
+  });
+  it("rejects wrong denominators, filtered operands, summed unit costs and pretending gross is net", () => {
+    expect(grossMarginRequestIssue({ ...percent, derived: { ...percent.derived!, numerator: "subtotal", denominator: "grossProfit" } }, "Porcentaje de margen bruto por producto")).toContain("÷ ventas");
+    expect(grossMarginRequestIssue({ ...base, source: "stock" }, "Utilidad bruta por producto")).toContain("costo histórico");
+    expect(grossMarginRequestIssue({ ...base, measures: [{ field: "grossProfit", label: "Utilidad", aggregation: "average" }] }, "Utilidad bruta por producto")).toContain("misma base");
+    expect(grossMarginRequestIssue(base, "Utilidad neta de las ventas")).toContain("cierre");
+    expect(validateBusinessPlan({ ...base, measures: [{ field: "unitCostAtSale", label: "Costo unitario" }] })).toContain("no es aditivo");
+  });
+  it("retains calendar grain and a second dimension for generated profit heatmaps and lines", () => {
+    const plan: BusinessPlan = { ...base, period: "all", groupBy: "date", timeGrain: "month", seriesBy: "product", view: "heatmap" };
+    const spec = buildBusinessSpec(plan, provider);
+    expect(Object.values(spec.elements).find((element) => element.type === "MatrixCard")).toBeDefined();
+    expect(dashboardCatalog.validate(spec).success).toBe(true);
+    expect(validateBusinessRequest(plan, "Mapa de calor de utilidad bruta por mes y producto")).toBeNull();
+    expect(validateBusinessRequest({ ...plan, view: "line" }, "Gráfico de líneas de utilidad bruta por mes y producto")).toBeNull();
+  });
+  it("reconciles every fictional sales order while keeping cost snapshots separate from stock prices", () => {
+    const sales = demoErpProvider.list("salesLines");
+    for (const line of sales) expect(calculateSalesFinancials(line)).toEqual(line);
+    for (const order of demoErpProvider.list("salesOrders")) expect(sales.filter((line) => line.orderId === order.id).reduce((sum, line) => sum + Number(line.subtotal), 0)).toBe(order.amount);
+    expect(sales.some((line) => line.unitCostAtSale !== demoErpProvider.list("stock").find((stock) => stock.id === line.productId)?.unitCost)).toBe(true);
+  });
+  it("supports cost-only questions without relabeling them as profit or current inventory cost", () => {
+    expect(discoverBusinessSources("Costo de ventas por producto")).toEqual(["salesLines"]);
+    const spec = buildBusinessSpec({ ...base, measures: [{ field: "unitCostAtSale", label: "Costo unitario promedio", aggregation: "average" }] }, provider, "2026-09-28");
+    expect((spec.elements.records.props.data as Record<string, unknown>[])[0].unitCostAtSale).toBe(60);
+    expect(spec.elements.root.props.subtitle).not.toContain("Utilidad bruta");
+    expect(spec.elements.root.props.subtitle).toContain("no costo actual del inventario");
+  });
+});

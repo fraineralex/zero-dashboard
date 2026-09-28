@@ -1,5 +1,6 @@
 import type { BusinessPlan } from "@/lib/erp/business-question";
 import { normalizeErpQuestion } from "@/lib/erp/question-language";
+import { isGrossMarginPercentage } from "./sales-financials";
 
 export function isConditionalShareQuestion(intent: string): boolean {
   const text = normalizeErpQuestion(intent);
@@ -16,6 +17,7 @@ export function isPosSubsetQuestion(intent: string): boolean {
 
 /** A ratio of two measures is not a pie's share of an additive total. */
 export function isMeasureRatioQuestion(intent: string): boolean {
+  if (isGrossMarginPercentage(intent)) return true;
   const text = normalizeErpQuestion(intent);
   if (/crecimiento|variacion|mes anterior.*mes actual/.test(text)) return false;
   if (isConditionalShareQuestion(intent)) return true;
