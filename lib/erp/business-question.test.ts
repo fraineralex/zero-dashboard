@@ -7,6 +7,14 @@ import { dashboardCatalog } from "@/lib/dashboard/catalog";
 import { validateCanvasDesign } from "@/lib/dashboard/design-system";
 
 describe("business questions preserve measures, scope and supporting records", () => {
+  it("keeps responsive primary keys valid for raw rows, aliases and distinct counts", () => {
+    for (const aggregation of ["sum", "distinctCount"] as const) {
+      const spec = buildBusinessSpec({ source: "customerInvoices", period: "all", measures: [{ field: "amount", label: "Facturación", as: "requestedValue", aggregation }], view: "table", limit: 10, title: "Registros solicitados" });
+      expect(spec.elements.records.props.primaryValueKey).toBe("amount");
+      expect(dashboardCatalog.validate(spec).success).toBe(true);
+      expect(validateCanvasDesign(spec)).toBeNull();
+    }
+  });
   it("derives monthly customer invoice series from dates without inventing missing months", () => {
     const plan: BusinessPlan = { source: "customerInvoices", period: "all", groupBy: "date", timeGrain: "month", seriesBy: "customer", measures: [{ field: "amount", label: "Facturado" }], view: "line", limit: 30, title: "Facturación mensual por cliente" };
     const spec = buildBusinessSpec(plan);

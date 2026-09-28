@@ -10,6 +10,7 @@ import { analyticalSeriesColor } from "@/lib/dashboard/chart-palette";
 import { formatValue } from "@/lib/dashboard/value-format";
 import { signedBarDomain } from "@/lib/dashboard/chart-domain";
 import { horizontalBarLayout } from "@/lib/dashboard/bar-layout";
+import { mobileTableRecord, type TableColumn, type TablePresentation } from "@/lib/dashboard/table-presentation";
 import { useDashboardStore } from "@/store/dashboard-store";
 
 type BaseCardProps = { title: string; description?: string; span?: string };
@@ -212,12 +213,12 @@ export function CustomerHeader({ props }: { props: { name: string; segment: stri
   return <section className="entity-header span-wide"><div className="entity-monogram">AC</div><div className="entity-copy"><p>{props.segment}</p><h2>{props.name}</h2><span>{props.detail}</span></div><span className="risk-badge">{props.status}</span></section>;
 }
 
-export function DataTable({ props }: { props: BaseCardProps & { data: Record<string, unknown>[]; columns: { key: string; label: string; format?: string }[]; rowAction?: string; currency?: string; total?: number } }) {
+export function DataTable({ props }: { props: BaseCardProps & TablePresentation & { data: Record<string, unknown>[]; columns: TableColumn[]; rowAction?: string; currency?: string; total?: number } }) {
   const openCustomer = useDashboardStore((state) => state.openCustomer);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<{ key: string; descending: boolean } | null>(null);
   const [page, setPage] = useState(0);
-  const filteredRows = props.currency === "DOP" && query ? props.data.filter((row) => Object.values(row).some((value) => String(value).toLocaleLowerCase("es-DO").includes(query.toLocaleLowerCase("es-DO")))) : props.data;
+  const filteredRows = query ? props.data.filter((row) => props.columns.some((column) => String(row[column.key] ?? "").toLocaleLowerCase("es-DO").includes(query.toLocaleLowerCase("es-DO")))) : props.data;
   const visibleRows = sort ? [...filteredRows].sort((left, right) => {
     const a = left[sort.key];
     const b = right[sort.key];
@@ -227,16 +228,32 @@ export function DataTable({ props }: { props: BaseCardProps & { data: Record<str
   const pageSize = 10;
   const pageCount = Math.max(1, Math.ceil(visibleRows.length / pageSize));
   const activePage = Math.min(page, pageCount - 1);
-  const displayedRows = props.currency === "DOP" ? visibleRows.slice(activePage * pageSize, (activePage + 1) * pageSize) : visibleRows;
+  const displayedRows = visibleRows.slice(activePage * pageSize, (activePage + 1) * pageSize);
   const toggleSort = (key: string) => { setSort((current) => current?.key === key ? { key, descending: !current.descending } : { key, descending: false }); setPage(0); };
-  const dop = new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 });
+  const totalColumn = mobileTableRecord({}, props.columns, props).primary;
+  const cellValue = (row: Record<string, unknown>, column: TableColumn) => formatValue(row[column.key], column.format === "dop" ? "dopExact" : column.format);
   return (
     <CardFrame {...props} className="table-card">
-      {props.currency === "DOP" ? <div className="erp-table-toolbar"><span><span className="erp-source-dot" />{visibleRows.length} de {props.data.length} registros · ERP demo</span><label><Search size={14} /><span className="sr-only">Filtrar registros</span><input value={query} onChange={(event) => { setQuery(event.target.value); setPage(0); }} placeholder="Filtrar esta vista…" /></label><select className="erp-mobile-sort" aria-label="Ordenar registros" value={sort ? `${sort.key}:${sort.descending ? "desc" : "asc"}` : "default"} onChange={(event) => { const [key, direction] = event.target.value.split(":"); setSort(key === "default" ? null : { key, descending: direction === "desc" }); setPage(0); }}><option value="default">Orden original</option>{props.columns.flatMap((column) => [<option key={`${column.key}:asc`} value={`${column.key}:asc`}>{column.label} ↑</option>, <option key={`${column.key}:desc`} value={`${column.key}:desc`}>{column.label} ↓</option>])}</select></div> : null}
-      <div className="table-scroll"><Table className={props.currency === "DOP" ? "erp-table" : undefined}><TableHeader><TableRow>{props.columns.map((column) => <TableHead key={column.key} aria-sort={props.currency === "DOP" && sort?.key === column.key ? sort.descending ? "descending" : "ascending" : "none"}>{props.currency === "DOP" ? <button type="button" className="erp-sort-button" onClick={() => toggleSort(column.key)} aria-label={`Ordenar por ${column.label}`}>{column.label}<ArrowUpDown size={11} /></button> : column.label}</TableHead>)}</TableRow></TableHeader><TableBody>{displayedRows.map((row, index) => <TableRow key={String(row.id ?? row.customer ?? index)} className={props.rowAction ? "clickable-row" : undefined} onClick={props.rowAction && String(row.id ?? "").includes("acme") ? () => openCustomer("acme") : undefined}>{props.columns.map((column) => <TableCell key={column.key} className={cn(column.format === "dop" && "erp-amount", column.key === "status" && "erp-status-cell")}>{column.key === "status" && props.currency === "DOP" ? <span className="erp-status">{String(row[column.key])}</span> : column.format === "dop" ? formatValue(row[column.key], "dopExact") : formatValue(row[column.key] as string | number, column.format)}{column.key === "customer" && String(row.id ?? "").includes("acme") ? <ChevronRight size={13} /> : null}</TableCell>)}</TableRow>)}{visibleRows.length === 0 ? <TableRow><TableCell colSpan={props.columns.length}>No hay coincidencias en esta vista.</TableCell></TableRow> : null}</TableBody></Table></div>
-      {props.currency === "DOP" ? <div className="erp-mobile-records">{displayedRows.map((row, index) => <article key={String(row.id ?? index)} className="erp-mobile-record"><div className="erp-mobile-record-head"><strong>{String(row.name ?? row.id ?? row.employee ?? row.product ?? index + 1)}</strong>{typeof row.amount === "number" || typeof row.net === "number" ? <b>{dop.format(Number(row.amount ?? row.net))}</b> : null}</div><div className="erp-mobile-fields">{props.columns.filter((column) => column.key !== "id" && column.key !== "amount" && column.key !== "net").map((column) => <div key={column.key}><span>{column.label}</span><strong>{column.format === "dop" ? formatValue(row[column.key], "dopExact") : formatValue(row[column.key], column.format)}</strong></div>)}</div></article>)}{visibleRows.length === 0 ? <p className="erp-mobile-empty">No hay coincidencias en esta vista.</p> : null}</div> : null}
-      {props.currency === "DOP" && pageCount > 1 ? <div className="erp-table-pagination"><span>Página {activePage + 1} de {pageCount}</span><div><button type="button" onClick={() => setPage(Math.max(0, activePage - 1))} disabled={activePage === 0}>Anterior</button><button type="button" onClick={() => setPage(Math.min(pageCount - 1, activePage + 1))} disabled={activePage >= pageCount - 1}>Siguiente</button></div></div> : null}
-      {typeof props.total === "number" && !query ? <div className="erp-table-total"><span>Total de los {props.data.length} registros mostrados</span><strong>{dop.format(props.total)}</strong></div> : null}
+      <div className="erp-table-toolbar">
+        <span><span className="erp-source-dot" />{visibleRows.length} de {props.data.length} registros</span>
+        <label><Search size={14} /><span className="sr-only">Filtrar registros</span><input value={query} onChange={(event) => { setQuery(event.target.value); setPage(0); }} placeholder="Filtrar esta vista…" /></label>
+        <select className="erp-mobile-sort" aria-label="Ordenar registros" value={sort ? `${sort.key}:${sort.descending ? "desc" : "asc"}` : "default"} onChange={(event) => { const [key, direction] = event.target.value.split(":"); setSort(key === "default" ? null : { key, descending: direction === "desc" }); setPage(0); }}>
+          <option value="default">Orden original</option>{props.columns.flatMap((column) => [<option key={`${column.key}:asc`} value={`${column.key}:asc`}>{column.label} ↑</option>, <option key={`${column.key}:desc`} value={`${column.key}:desc`}>{column.label} ↓</option>])}
+        </select>
+      </div>
+      <div className="table-scroll"><Table className="erp-table"><TableHeader><TableRow>{props.columns.map((column) => <TableHead key={column.key} aria-sort={sort?.key === column.key ? sort.descending ? "descending" : "ascending" : "none"}><button type="button" className="erp-sort-button" onClick={() => toggleSort(column.key)} aria-label={`Ordenar por ${column.label}`}>{column.label}<ArrowUpDown size={11} /></button></TableHead>)}</TableRow></TableHeader><TableBody>{displayedRows.map((row, index) => <TableRow key={String(row.id ?? row.customer ?? index)} className={props.rowAction ? "clickable-row" : undefined} onClick={props.rowAction && String(row.id ?? "").includes("acme") ? () => openCustomer("acme") : undefined}>{props.columns.map((column) => <TableCell key={column.key} className={cn(column.format === "dop" && "erp-amount", column.key === "status" && "erp-status-cell")}>{column.key === "status" ? <span className="erp-status">{cellValue(row, column)}</span> : cellValue(row, column)}{column.key === "customer" && String(row.id ?? "").includes("acme") ? <ChevronRight size={13} /> : null}</TableCell>)}</TableRow>)}{visibleRows.length === 0 ? <TableRow><TableCell colSpan={props.columns.length}>No hay coincidencias en esta vista.</TableCell></TableRow> : null}</TableBody></Table></div>
+      <div className="erp-mobile-records">{displayedRows.map((row, index) => {
+        const record = mobileTableRecord(row, props.columns, props);
+        return <article key={String(row.id ?? index)} className="erp-mobile-record">
+          <div className="erp-mobile-record-head">
+            <strong>{record.identity}</strong>
+            {record.primary ? <div className="erp-mobile-primary"><span>{record.primary.label}</span><b>{cellValue(row, record.primary)}</b></div> : null}
+          </div>
+          <div className="erp-mobile-fields">{record.details.map((column) => <div key={column.key}><span>{column.label}</span><strong>{cellValue(row, column)}</strong></div>)}</div>
+        </article>;
+      })}{visibleRows.length === 0 ? <p className="erp-mobile-empty">No hay coincidencias en esta vista.</p> : null}</div>
+      {pageCount > 1 ? <div className="erp-table-pagination"><span>Página {activePage + 1} de {pageCount}</span><div><button type="button" onClick={() => setPage(Math.max(0, activePage - 1))} disabled={activePage === 0}>Anterior</button><button type="button" onClick={() => setPage(Math.min(pageCount - 1, activePage + 1))} disabled={activePage >= pageCount - 1}>Siguiente</button></div></div> : null}
+      {typeof props.total === "number" && !query ? <div className="erp-table-total"><span>Total de los {props.data.length} registros</span><strong>{formatValue(props.total, totalColumn?.format === "dop" ? "dopExact" : totalColumn?.format)}</strong></div> : null}
     </CardFrame>
   );
 }

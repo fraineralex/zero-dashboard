@@ -74,6 +74,10 @@ export function buildRowProductSpec(plan: BusinessPlan, result: ReturnType<typeo
     const columns = [...(plan.groupBy ? [plan.groupBy, ...(plan.seriesBy ? [plan.seriesBy] : [])] : plan.view === "table" ? ["id", "product", "warehouse"] : []), "available", ...(!plan.groupBy && plan.view === "table" ? ["unitCost"] : []), "rowProduct"].map((key) => ({ key, label: labels[key] ?? key, ...(["available", "unitCost", "rowProduct"].includes(key) ? { format: key === "available" ? "number" : "dop" } : {}) }));
     add("records", "DataTable", { title: plan.title, description: `${formula} · ${data.length} resultados · datos simulados`, data, columns, currency: "DOP", span: "wide" });
   }
+  if (elements.records) {
+    elements.records.props.primaryValueKey = "rowProduct";
+    if (plan.view === "summary") elements.records.props.rowLabel = "Inventario seleccionado";
+  }
   elements.root = { type: "TableFocus", props: { title: plan.title, subtitle: "Inventario actual · valoración al costo · datos simulados", periodLabel: "Inventario actual" }, children };
   return { root: "root", state: { business: { plan, today, source: "demo" } }, elements };
 }
