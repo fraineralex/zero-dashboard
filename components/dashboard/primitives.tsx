@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { cn } from "@/lib/utils";
 import { analyticalSeriesColor } from "@/lib/dashboard/chart-palette";
 import { formatValue } from "@/lib/dashboard/value-format";
+import { signedBarDomain } from "@/lib/dashboard/chart-domain";
 import { useDashboardStore } from "@/store/dashboard-store";
 
 type BaseCardProps = { title: string; description?: string; span?: string };
@@ -128,6 +129,7 @@ export function AreaChartCard({ props }: { props: BaseCardProps & { data: ChartR
 
 export function BarChartCard({ props }: { props: BaseCardProps & { data: ChartRow[]; xKey: string; series: Series[]; format?: string; horizontal?: boolean } }) {
   const firstSeries = props.series[0];
+  const hasNegative = props.data.some((row) => props.series.some((series) => typeof row[series.key] === "number" && Number(row[series.key]) < 0));
   const categoryWidth = props.horizontal ? Math.min(190, Math.max(128, ...props.data.map((row) => String(row[props.xKey] ?? "").length * 6.6 + 12))) : 0;
   const categoryLength = Math.max(16, Math.floor((categoryWidth - 12) / 6.6));
   return (
@@ -136,10 +138,10 @@ export function BarChartCard({ props }: { props: BaseCardProps & { data: ChartRo
         <BarChart data={props.data} layout={props.horizontal ? "vertical" : "horizontal"} margin={{ top: props.data.length <= 6 ? 23 : 12, right: 10, bottom: 0, left: props.horizontal ? 8 : 0 }}>
           <CartesianGrid vertical={!props.horizontal} horizontal={props.horizontal} stroke="var(--grid-line)" />
           {props.horizontal ? <YAxis dataKey={props.xKey} type="category" tickLine={false} axisLine={false} width={categoryWidth} tickFormatter={(value: string) => value.length > categoryLength ? `${value.slice(0, categoryLength - 1)}…` : value} /> : <XAxis dataKey={props.xKey} tickLine={false} axisLine={false} tickMargin={10} />}
-          {props.horizontal ? <XAxis type="number" hide /> : <YAxis tickLine={false} axisLine={false} width={axisWidth(firstSeries?.format ?? props.format)} tickFormatter={(value) => formatValue(value, firstSeries?.format ?? props.format)} />}
+          {props.horizontal ? <XAxis type="number" domain={signedBarDomain} hide /> : <YAxis domain={signedBarDomain} tickLine={false} axisLine={false} width={axisWidth(firstSeries?.format ?? props.format)} tickFormatter={(value) => formatValue(value, firstSeries?.format ?? props.format)} />}
           <ChartTooltip cursor={{ fill: "var(--muted)" }} content={<ChartTooltipContent formatter={(value, name) => formatValue(value, props.series.find((item) => item.label === name)?.format ?? props.format)} />} />
           {props.series.map((series) => <Bar key={series.key} name={series.label} dataKey={series.key} fill={`var(--color-${series.key})`} radius={props.horizontal ? [0, 3, 3, 0] : [3, 3, 0, 0]} maxBarSize={34} isAnimationActive={false}>
-            {!props.horizontal && props.series.length === 1 && props.data.length <= 6 ? <LabelList dataKey={series.key} position="top" formatter={(value) => formatValue(Number(value ?? 0), series.format ?? props.format)} className="chart-value-label" /> : null}
+            {!hasNegative && !props.horizontal && props.series.length === 1 && props.data.length <= 6 ? <LabelList dataKey={series.key} position="top" formatter={(value) => formatValue(Number(value ?? 0), series.format ?? props.format)} className="chart-value-label" /> : null}
           </Bar>)}
           {props.series.length > 1 ? <ChartLegend verticalAlign="top" height={24} /> : null}
         </BarChart>
