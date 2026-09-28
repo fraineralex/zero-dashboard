@@ -1,6 +1,7 @@
 import type { BusinessPlan } from "@/lib/erp/business-question";
 import { normalizeErpQuestion } from "@/lib/erp/question-language";
 import { isGrossMarginPercentage } from "./sales-financials";
+import { accountingPieRequestIssue, requestedAccountingPie } from "./ratio-partition";
 
 export function isConditionalShareQuestion(intent: string): boolean {
   const text = normalizeErpQuestion(intent);
@@ -17,6 +18,7 @@ export function isPosSubsetQuestion(intent: string): boolean {
 
 /** A ratio of two measures is not a pie's share of an additive total. */
 export function isMeasureRatioQuestion(intent: string): boolean {
+  if (requestedAccountingPie(intent)) return true;
   if (isGrossMarginPercentage(intent)) return true;
   const text = normalizeErpQuestion(intent);
   if (/crecimiento|variacion|mes anterior.*mes actual/.test(text)) return false;
@@ -30,6 +32,7 @@ export function isMeasureRatioQuestion(intent: string): boolean {
 export function measureRatioRequestIssue(plan: BusinessPlan | undefined, intent: string): string | null {
   if (!isMeasureRatioQuestion(intent)) return null;
   if (plan?.derived?.kind !== "ratioPercent") return "La solicitud requiere un porcentaje calculado entre dos medidas, no sus importes separados.";
+  if (requestedAccountingPie(intent)) return accountingPieRequestIssue(plan, intent);
   const text = normalizeErpQuestion(intent);
   const ratio = plan.derived;
   const numerator = plan.measures.find((measure) => (measure.as ?? measure.field) === ratio.numerator);

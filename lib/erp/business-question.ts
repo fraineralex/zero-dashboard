@@ -9,6 +9,7 @@ import { isMeasureRatioQuestion, measureRatioRequestIssue } from "@/lib/erp/meas
 import { isMeasureDifferenceQuestion, measureDifferenceRequestIssue } from "@/lib/erp/measure-difference";
 import { buildRowProductSpec, isInventoryValueQuestion, rowProductRequestIssue, validateRowProduct } from "@/lib/erp/row-product";
 import { calculateSalesFinancials, grossMarginDisclosure, grossMarginRequestIssue, isGrossMarginQuestion, salesFinancialFields } from "./sales-financials";
+import { accountingPieRequestIssue, accountingRatioPartition, assertAccountingPartitionRecords } from "./ratio-partition";
 
 export type BusinessPlan = {
   source: ErpCollection;
@@ -327,7 +328,7 @@ export function validateBusinessPlan(plan: BusinessPlan): string | null {
   const fields = erpFields[plan.source];
   const numerator = plan.measures.find((measure) => businessMeasureKey(measure) === plan.derived?.numerator);
   const denominator = plan.measures.find((measure) => businessMeasureKey(measure) === plan.derived?.denominator);
-  const subsetPie = plan.view === "pie" && numerator?.field === denominator?.field && (numerator?.filters?.length ?? 0) > 0 && !denominator?.filters?.length;
+  const subsetPie = plan.view === "pie" && (numerator?.field === denominator?.field && (numerator?.filters?.length ?? 0) > 0 && !denominator?.filters?.length || Boolean(accountingRatioPartition(plan)));
   const distinctRatio = numerator?.aggregation === "distinctCount" && denominator?.aggregation === "distinctCount" && numerator.field === denominator.field && fields?.dimensions.includes(numerator.field);
   if (plan.derived?.kind === "difference" && (!["summary", "bar", "line", "table"].includes(plan.view) || plan.comparePreviousMonth || plan.derived.label.length < 2 || plan.derived.label.length > 45 || plan.measures.length !== 2 || !numerator || !denominator || numerator.field === denominator.field || [numerator, denominator].some((measure) => !fields?.measures.includes(measure.field) || measure.aggregation && measure.aggregation !== "sum") || moneyFields.has(numerator.field) !== moneyFields.has(denominator.field))) return "La resta requiere dos campos numéricos distintos de unidades compatibles; no puede representarse como tarta.";
   if (plan.derived && !["difference", "rowProduct"].includes(plan.derived.kind) && (plan.derived.kind !== "ratioPercent" || !["summary", "bar", "line", "table", ...(subsetPie ? ["pie"] : [])].includes(plan.view) || plan.comparePreviousMonth || plan.derived.label.length < 2 || plan.derived.label.length > 45 || plan.derived.numerator === plan.derived.denominator || plan.measures.length !== 2 || !numerator || !denominator || !distinctRatio && [numerator, denominator].some((measure) => ![...(fields?.measures ?? []), "count"].includes(measure.field) || measure.aggregation && measure.aggregation !== "sum") || moneyFields.has(numerator.field) !== moneyFields.has(denominator.field))) return "El porcentaje requiere sumas compatibles o conteos únicos de la misma entidad; una tarta exige un subconjunto y su total sin filtro.";
@@ -369,6 +370,7 @@ export function executeBusinessPlan(plan: BusinessPlan, provider: ErpReadProvide
   const financialSales = plan.source === "salesLines" && [...plan.measures.map((measure) => measure.field), ...(plan.filters?.map((filter) => filter.field) ?? []), ...plan.measures.flatMap((measure) => measure.filters?.map((filter) => filter.field) ?? [])].some((key) => salesFinancialFields.includes(key));
   const sourceRows = (period: (row: ErpRecord) => boolean) => provider.list(plan.source).filter(period).filter((row) => matchesBusinessFilters(row, plan.filters?.filter((filter) => !salesFinancialFields.includes(filter.field)))).map((row) => financialSales ? calculateSalesFinancials(row) : row).filter(matchesFilters);
   const rows = sourceRows(inPeriod);
+  assertAccountingPartitionRecords(plan, rows);
   const aggregate = (allRecords: readonly ErpRecord[], measure: BusinessPlan["measures"][number]) => {
     const records = measure.filters?.length ? allRecords.filter((row) => matchesBusinessFilters(row, measure.filters)) : allRecords;
     if (plan.derived?.kind === "difference" && records.some((row) => typeof row[measure.field] !== "number" || !Number.isFinite(row[measure.field]))) throw new Error("Falta un operando numérico verificable para calcular la diferencia.");
@@ -607,12 +609,13 @@ function buildRatioSpec(plan: BusinessPlan, result: ReturnType<typeof executeBus
     }
   }
   if (plan.view === "pie") {
+    const partition = accountingRatioPartition(plan);
     if (data.length > 12) throw new Error("Hay demasiadas tartas para un lienzo legible; filtra el desglose.");
     for (const [index, row] of data.entries()) {
       const numerator = Number(row[derived.numerator]), denominator = Number(row[derived.denominator]);
       if (numerator < 0 || denominator < 0 || numerator > denominator || !Number.isFinite(numerator) || !Number.isFinite(denominator)) throw new Error("Las porciones deben ser importes aditivos no negativos del mismo total.");
       if (!denominator) continue;
-      add(`pie${index}`, "PieChartCard", { title: plan.groupBy ? `${row.id} · ${derived.label}` : plan.title, description: `${numeratorMeasure.label} frente al resto de ${denominatorMeasure.label.toLowerCase()} · datos simulados`, data: [{ name: numeratorMeasure.label, value: numerator }, { name: "Resto", value: denominator - numerator }], nameKey: "name", valueKey: "value", format: moneyFields.has(numeratorMeasure.field) ? "dop" : "number", unitLabel: denominatorMeasure.label, span: data.length > 1 && (data.length % 2 === 0 || index !== data.length - 1) ? "half" : "wide" });
+      add(`pie${index}`, "PieChartCard", { title: plan.groupBy ? `${row.id} · ${derived.label}` : plan.title, description: `${numeratorMeasure.label} frente a ${partition?.label.toLowerCase() ?? `lo restante de ${denominatorMeasure.label.toLowerCase()}`} · partes del mismo total · datos simulados`, data: [{ name: numeratorMeasure.label, value: numerator }, { name: partition?.label ?? "Resto", value: denominator - numerator }], nameKey: "name", valueKey: "value", format: moneyFields.has(numeratorMeasure.field) ? "dop" : "number", unitLabel: denominatorMeasure.label, span: data.length > 1 && (data.length % 2 === 0 || index !== data.length - 1) ? "half" : "wide" });
     }
     if (!children.length) return emptySpec(plan, "El total solicitado es cero; no existe una distribución verificable para dibujar la tarta.", scope);
   }
@@ -636,6 +639,8 @@ function emptySpec(plan: BusinessPlan, reason: string, scope: string): Dashboard
 export function businessFidelityIssue(intent: string, spec: DashboardSpec): string | null | undefined {
   const plan = planBusinessQuestion(intent);
   const marker = spec.state?.business as { plan?: BusinessPlan; today?: string } | undefined;
+  const partitionIssue = accountingPieRequestIssue(marker?.plan, intent);
+  if (partitionIssue) return partitionIssue;
   const marginIssue = grossMarginRequestIssue(marker?.plan, intent);
   if (marginIssue) return marginIssue;
   const ratioIssue = measureRatioRequestIssue(marker?.plan, intent);

@@ -54,8 +54,9 @@ describe("safe generated same-source ratios", () => {
     const taxes: BusinessPlan = { ...base, source: "payrollRuns", measures: [{ field: "employerTaxes", label: "Aportes patronales" }, { field: "gross", label: "Bruto" }], derived: { kind: "ratioPercent", numerator: "employerTaxes", denominator: "gross", label: "% aportes" } };
     expect(validateBusinessRequest(taxes, "Porcentaje de aportes patronales respecto al sueldo bruto de nómina este mes")).toBeNull();
   });
-  it("rejects invented fields, averages, incompatible measures and pie sums of percentages", () => {
-    expect(validateBusinessPlan({ ...base, view: "pie", groupBy: "customer" })).toContain("porcentaje");
+  it("allows verified complementary pies but rejects invented fields, averages and unrelated ratios", () => {
+    expect(validateBusinessPlan({ ...base, view: "pie", groupBy: "customer" })).toBeNull();
+    expect(validateBusinessPlan({ ...base, source: "payrollRuns", measures: [{ field: "employerTaxes", label: "Aportes" }, { field: "gross", label: "Bruto" }], derived: { ...base.derived!, numerator: "employerTaxes", denominator: "gross" }, view: "pie" })).toContain("porcentaje");
     expect(validateBusinessPlan({ ...base, measures: [{ field: "appliedAmount", label: "Consumido", aggregation: "average" }, base.measures[1]] })).toContain("porcentaje");
     expect(validateBusinessPlan({ ...base, derived: { ...base.derived!, numerator: "arbitraryCode" } })).toContain("porcentaje");
     const zeros: ErpReadProvider = { list: () => [rows[3]] };
