@@ -76,6 +76,11 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
     const identifiedTickets = !cashierBreakdown && businessPlan?.source === "posTickets" && businessPlan.view === "table" && !businessPlan.groupBy && Object.values(spec.elements).some((element) => element.type === "DataTable" && rows(element).length > 0 && rows(element).every((row) => Boolean(row.cashier)));
     if (!identifiedTickets && (businessPlan?.source !== "posTickets" || ![businessPlan.groupBy, businessPlan.seriesBy].includes("cashier"))) return "La vista no identifica ni compara a las cajeras.";
   }
+  if (erpScoped && /ventas?|vend/.test(value) && /vendedor(?:es)?|vendedora(?:s)?|representantes? comerciales?|ejecutivos? de cuenta/.test(value)) {
+    if (businessPlan?.source !== "salesOrders" || businessPlan.groupBy !== "salesperson") return "La vista debe agrupar los importes de órdenes por vendedor identificado.";
+    const table = Object.values(spec.elements).find((element) => element.type === "DataTable");
+    if (!rows(table).length || !rows(table).every((row) => Boolean(row.salesperson)) || !table?.props.columns || !(table.props.columns as { label?: unknown }[]).some((column) => /vendedor/i.test(String(column.label)))) return "Falta mostrar el nombre del vendedor en los resultados.";
+  }
   if (erpScoped && expectedRange && (fullMonth && businessPlan?.month === fullMonth && businessPlan?.period === "all" ? false : businessPlan?.dateRange?.from !== expectedRange.from || businessPlan?.dateRange?.to !== expectedRange.to)) return "La vista no aplica el rango de fechas solicitado a los registros.";
   if (erpScoped && /\b(?:promedio|media|average)\b/.test(value) && businessPlan?.measures[0]?.aggregation !== "average") return "La vista no calcula el promedio de los registros solicitados.";
   if (erpScoped && /\b(?:unicos?|distintos?|diferentes?|unique)\b/.test(value) && businessPlan?.measures[0]?.aggregation !== "distinctCount") return "La vista no cuenta las entidades distintas solicitadas.";

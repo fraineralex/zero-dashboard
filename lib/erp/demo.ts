@@ -9,6 +9,7 @@ export interface ErpReadProvider {
 const suppliers = ["Distribuidora Cibao SRL", "Ferretería Nacional", "Empaques del Caribe", "TecnoSupply RD", "Alimentos del Norte", "Plásticos del Este", "Logística Quisqueya", "Soluciones Eléctricas", "Papelera Dominicana", "Insumos Industriales RD", "Grupo Antillas", "Comercial Duarte"];
 const customers = ["Supermercados Colonial", "Farmacia Popular", "Grupo Turístico Bávaro", "Mercado Central SD", "Clínica del Este", "Hoteles Coral", "Ferretería del Norte", "Almacenes Duarte", "Comercial Ozama", "Distribuidora Vega", "Restaurante La Ceiba", "Servicios Quisqueya"];
 const employees = ["Ana Martínez", "José Rodríguez", "María Pérez", "Carlos Fernández", "Laura Gómez", "Pedro Sánchez", "Isabel Jiménez", "Miguel Torres", "Sofía Castillo", "Daniel Ramírez", "Camila Reyes", "Andrés Núñez"];
+const salespeople = [employees[0], employees[4], employees[8]];
 const products = ["Café tostado 1 kg", "Arroz premium 25 lb", "Aceite vegetal 1 gal", "Leche UHT 1 L", "Papel higiénico 12 u", "Detergente 2 kg", "Harina de trigo 5 lb", "Agua mineral 500 ml", "Azúcar crema 5 lb", "Servilletas 200 u", "Habichuelas rojas 1 lb", "Jugo natural 1 L"];
 export const demoToday = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santo_Domingo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const demoYear = demoToday.slice(0, 4);
@@ -29,7 +30,7 @@ export function demoRollingMonths(month = currentMonth, count = 12) {
   });
 }
 const attendanceDate = (daysBefore: number) => new Date(Date.parse(`${demoToday}T12:00:00Z`) - daysBefore * 86_400_000).toISOString().slice(0, 10);
-const salesOrders = customers.map((customer, index) => ({ id: `SO-${demoYear}-${String(291 - index).padStart(4, "0")}`, date: date(index), customer, items: 2 + index % 8, amount: 32600 + (11 - index) * 10850, status: ["Por facturar", "Confirmada", "Entregada"][index % 3] }));
+const salesOrders = customers.map((customer, index) => ({ id: `SO-${demoYear}-${String(291 - index).padStart(4, "0")}`, date: date(index), customer, salesperson: salespeople[index % salespeople.length], items: 2 + index % 8, amount: 32600 + (11 - index) * 10850, status: ["Por facturar", "Confirmada", "Entregada"][index % 3] }));
 const payroll = employees.map((employee, index) => ({ id: `EMP-${String(101 + index)}`, employee, department: ["Ventas", "Compras", "Contabilidad", "Almacén"][index % 4], gross: 42000 + (11 - index) * 2850, deductions: 3800 + index * 270, net: 38200 + (11 - index) * 2850 - index * 270, status: "Calculada" }));
 const payrollGross = payroll.reduce((sum, row) => sum + row.gross, 0);
 const payrollNet = payroll.reduce((sum, row) => sum + row.net, 0);
@@ -77,7 +78,7 @@ const salesLines = salesOrders.flatMap((order, orderIndex) => {
     // Fictional historical cost snapshot, stored on the sale, not joined to current stock.
     const unitCostAtSale = 90 + productIndex * 40 + orderIndex % 3 * 5;
     const costOfSales = quantity * unitCostAtSale;
-    return { id: `${order.id}-L${lineIndex + 1}`, orderId: order.id, date: order.date, customer: order.customer, productId: `SKU-${3201 + productIndex}`, product: products[productIndex], quantity, subtotal, unitCostAtSale, costOfSales, grossProfit: subtotal - costOfSales };
+    return { id: `${order.id}-L${lineIndex + 1}`, orderId: order.id, date: order.date, customer: order.customer, salesperson: order.salesperson, productId: `SKU-${3201 + productIndex}`, product: products[productIndex], quantity, subtotal, unitCostAtSale, costOfSales, grossProfit: subtotal - costOfSales };
   });
 });
 

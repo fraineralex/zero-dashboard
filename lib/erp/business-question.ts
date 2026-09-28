@@ -55,7 +55,7 @@ const normal = normalizeErpQuestion;
 const money = (value: number) => new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(value);
 const number = (value: number) => new Intl.NumberFormat("es-DO", { maximumFractionDigits: 2 }).format(value);
 const moneyFields = new Set(["amount", "appliedAmount", "remainingAmount", "subtotal", "gross", "deductions", "net", "employerCost", "employerTaxes", "tssEmployer", "infotepEmployer", "debit", "credit", "unitCost", ...salesFinancialFields, ...Object.values(relationships).flatMap((relation) => Object.entries(relation.fields).filter(([, field]) => field.monetary).map(([key]) => key))]);
-const groupLabels: Record<string, string> = { customer: "cliente", supplier: "proveedor", product: "producto", productId: "SKU", id: "Referencia", category: "categoría", date: "día", period: "mes", paymentMethod: "método de pago", status: "estado", department: "departamento", cashier: "cajera" };
+const groupLabels: Record<string, string> = { customer: "cliente", supplier: "proveedor", product: "producto", productId: "SKU", id: "Referencia", category: "categoría", date: "día", period: "mes", paymentMethod: "método de pago", status: "estado", department: "departamento", cashier: "cajera", salesperson: "vendedor" };
 const timeLabels: Record<BusinessTimeGrain, string> = { day: "día", week: "semana (inicio lunes)", month: "mes", quarter: "trimestre", year: "año" };
 const timeDimensions: Record<BusinessTimeGrain, string> = { day: "date", week: "week", month: "period", quarter: "quarter", year: "year" };
 export const businessPlanDimensions = (plan: BusinessPlan) => [plan.groupBy, plan.seriesBy].filter(Boolean).map((field) => plan.timeGrain && ["date", "period"].includes(field!) ? timeDimensions[plan.timeGrain] : field === "stockWarehouse" ? "warehouse" : ["orderStatus", "invoiceStatus", "stockStatus"].includes(field!) ? "status" : field);
@@ -176,6 +176,12 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
     groupBy: "employee", seriesBy: "department", view: "table", limit: 30, title: "Llegadas tarde por empleado y departamento",
   };
   if (requestedDimensions.length > 1) return null;
+  if (/ventas?|vend/.test(text) && /vendedor(?:es)?|vendedora(?:s)?|representantes? comerciales?|ejecutivos? de cuenta/.test(text)) return {
+    source: "salesOrders", period: /\bhoy\b/.test(text) ? "today" : /\bayer\b/.test(text) ? "yesterday" : /este mes|mes actual/.test(text) ? "thisMonth" : /mes anterior|mes pasado/.test(text) ? "previousMonth" : "all",
+    measures: [{ field: "amount", label: "Importe de órdenes de venta" }], groupBy: "salesperson",
+    view: /tarta|torta|pastel|circular|\bpie\b|\bdonut\b|\bdona\b/.test(text) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar",
+    limit: Math.min(30, Math.max(1, Number(text.match(/\b(?:top|primer[oa]s?)\s+(\d{1,2})\s+(?:vendedor(?:es)?|vendedora(?:s)?)\b/)?.[1] ?? 30))), title: "Órdenes de venta por vendedor",
+  };
   if (isMonthlyPayrollDepartmentQuestion(intent)) return null;
   if (isPayrollCostBreakdownQuestion(intent)) return {
     source: "payrollCostLines", period: /mes anterior|mes pasado/.test(text) ? "previousMonth" : "thisMonth",

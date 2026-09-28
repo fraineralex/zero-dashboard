@@ -8,8 +8,8 @@ export const businessSources = ["purchaseOrders", "salesOrders", "salesLines", "
 /** Descriptions are semantic context, not authorization to fabricate missing fields or data. */
 export const sourceDescriptions: Record<ErpCollection, string> = {
   purchaseOrders: "Órdenes de compra a proveedores; compromiso de compra, no pago ni factura.",
-  salesOrders: "Órdenes de venta a clientes; venta solicitada, no necesariamente cobrada ni facturada.",
-  salesLines: "Líneas vendidas por producto, SKU, cliente y fecha; quantity y subtotal. unitCostAtSale es el costo histórico simulado de esa venta, NO costo actual de stock. costOfSales=quantity*unitCostAtSale y grossProfit=subtotal-costOfSales se calculan por línea antes de sumar. Utilidad BRUTA, no neta ni cierre contable.",
+  salesOrders: "Órdenes de venta a clientes con vendedor responsable; amount es valor comprometido de la orden, no necesariamente cobrado ni facturado.",
+  salesLines: "Líneas vendidas por producto, SKU, cliente, vendedor responsable y fecha; quantity y subtotal. unitCostAtSale es el costo histórico simulado de esa venta, NO costo actual de stock. costOfSales=quantity*unitCostAtSale y grossProfit=subtotal-costOfSales se calculan por línea antes de sumar. Utilidad BRUTA, no neta ni cierre contable.",
   vendorBills: "Facturas recibidas de proveedores; importe, estado y fecha de vencimiento.",
   customerInvoices: "Facturas emitidas a clientes; facturación, estado de cobro y vencimiento.",
   creditNotes: "Notas de crédito emitidas a clientes; importe, aplicado y remanente.",
@@ -64,6 +64,7 @@ export function requestedBusinessDimensions(intent: string): string[] {
   const columns = text.match(/\b(?:con|incluye|incluyendo|que muestre|mostrando)\b(.+)$/)?.[1] ?? "";
   const aliases: [string, RegExp][] = [
     ["employee", /nombres?|empleados?|trabajadores?|personas?/], ["department", /departamentos?/], ["category", /categorias?|rubros?|componentes?/],
+    ["salesperson", /vendedor(?:es)?|vendedora(?:s)?|representantes? comerciales?|ejecutivos? de cuenta/],
     ["cashier", /cajer[oa]s?/], ["paymentMethod", /metodos? de pago|formas? de pago/],
     ["warehouse", /almacenes|almacen/], ["product", /productos?|articulos?/],
     ["customer", /clientes?/], ["supplier", /proveedor(?:es)?|suplidor(?:es)?/],
@@ -74,6 +75,7 @@ export function requestedBusinessDimensions(intent: string): string[] {
   ];
   const grain = requestedBusinessTimeGrain(intent);
   const dimensions = new Set(aliases.filter(([field, pattern]) => (!["period", "week", "quarter", "year"].includes(field) || Boolean(grain)) && pattern.test(["date", "period", "week", "quarter", "year"].includes(field) ? text : breakdown)).map(([field]) => field));
+  if (dimensions.has("salesperson")) dimensions.delete("employee");
   if (/\bnombres?\b/.test(columns) && (/\b(?:empleados?|trabajadores?|personas?|personal)\b/.test(text) || /\bdepartamentos?\b/.test(columns))) dimensions.add("employee");
   if (/\b(?:departamentos?|areas?)\b/.test(columns)) dimensions.add("department");
   return aliases.map(([field]) => field).filter((field) => dimensions.has(field));
@@ -99,6 +101,7 @@ export function payrollCostDetailCategory(intent: string): "Comisiones" | "Horas
 /** Restrict obvious requests, but give the planner the whole catalog for novel wording. */
 export function discoverBusinessSources(intent: string): ErpCollection[] {
   const text = normalizeErpQuestion(intent);
+  if (/ventas?|vend/.test(text) && /vendedor(?:es)?|vendedora(?:s)?|representantes? comerciales?|ejecutivos? de cuenta/.test(text)) return /productos?|articulos?|skus?/.test(text) ? ["salesLines"] : ["salesOrders"];
   if (isGrossMarginQuestion(intent)) return ["salesLines"];
   if (/costos? (?:de (?:las )?)?ventas?|costos?.*productos? vendidos?/.test(text)) return ["salesLines"];
   if (isMeasureRatioQuestion(intent) && /nomina|salarios?|sueldos?|personal/.test(text) && /aportes?|patronal|impuestos?|tss|infotep/.test(text)) return ["payrollRuns"];

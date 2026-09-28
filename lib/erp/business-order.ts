@@ -25,6 +25,7 @@ export function requestedRankingDimension(intent: string, plan: BusinessPlan): s
   if (!["lowest", "highest"].includes(requestedOrderMode(intent) ?? "")) return undefined;
   const text = normalizeErpQuestion(intent);
   if (["customerInvoices", "creditNotes"].includes(plan.source) && /clientes?|usuarios?/.test(text)) return "customer";
+  if (["salesOrders", "salesLines"].includes(plan.source) && /vendedor(?:es)?|vendedora(?:s)?|representantes? comerciales?/.test(text)) return "salesperson";
   if (plan.source === "salesLines" && /productos?|articulos?/.test(text)) return "product";
   if (["purchaseOrders", "vendorBills"].includes(plan.source) && /proveedores?|suplidores?/.test(text) && !/ordenes?|facturas?/.test(text)) return "supplier";
   return undefined;

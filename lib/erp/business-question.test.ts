@@ -5,6 +5,7 @@ import { buildErpSpec } from "@/lib/erp/intent";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
 import { dashboardCatalog } from "@/lib/dashboard/catalog";
 import { validateCanvasDesign } from "@/lib/dashboard/design-system";
+import { requestedBusinessDimensions } from "@/lib/erp/source-discovery";
 
 describe("business questions preserve measures, scope and supporting records", () => {
   it("keeps responsive primary keys valid for raw rows, aliases and distinct counts", () => {
@@ -220,6 +221,32 @@ describe("business questions preserve measures, scope and supporting records", (
     expect(records).toHaveLength(expected.size);
     expect(records.map((row) => [row.cashier, row.amount])).toEqual([...expected.entries()].sort((left, right) => right[1] - left[1]));
     expect(requestFidelityIssue(intent, spec)).toBeNull();
+  });
+
+  it("identifies salespeople and reconciles their orders for the requested month", () => {
+    const intent = "Cuánto vendió cada vendedor este mes? Muéstrame sus nombres y montos";
+    expect(requestedBusinessDimensions(intent)).toEqual(["salesperson"]);
+    const plan = planBusinessQuestion(intent)!;
+    expect(plan).toMatchObject({ source: "salesOrders", period: "thisMonth", groupBy: "salesperson", view: "bar" });
+    const spec = buildBusinessSpec(plan);
+    const records = spec.elements.records.props.data as Record<string, unknown>[];
+    const expected = new Map<string, number>();
+    for (const order of demoErpProvider.list("salesOrders")) {
+      if (!String(order.date).startsWith(demoToday.slice(0, 7))) continue;
+      const salesperson = String(order.salesperson);
+      expected.set(salesperson, (expected.get(salesperson) ?? 0) + Number(order.amount));
+    }
+    expect(records.map((row) => [row.salesperson, row.amount])).toEqual([...expected.entries()].sort((left, right) => right[1] - left[1]));
+    expect(spec.elements.records.props.columns).toContainEqual({ key: "salesperson", label: "Vendedor" });
+    expect(requestFidelityIssue(intent, spec)).toBeNull();
+
+    const rankedIntent = "Top 2 vendedores que más vendieron este mes";
+    const rankedPlan = planBusinessQuestion(rankedIntent)!;
+    expect(rankedPlan).toMatchObject({ source: "salesOrders", period: "thisMonth", groupBy: "salesperson", limit: 2, orderBy: { field: "amount", direction: "desc" } });
+    const rankedRows = buildBusinessSpec(rankedPlan).elements.records.props.data as Record<string, unknown>[];
+    expect(rankedRows).toHaveLength(2);
+    expect(Number(rankedRows[0].amount)).toBeGreaterThanOrEqual(Number(rankedRows[1].amount));
+    expect(requestFidelityIssue(rankedIntent, buildBusinessSpec(rankedPlan))).toBeNull();
   });
 
   it("filters last-hour sales by receipt timestamp and shows identifiable evidence", () => {

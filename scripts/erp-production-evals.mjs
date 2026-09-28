@@ -133,6 +133,36 @@ const scenarios = [
     },
   },
   {
+    name: "sales by identified salesperson this month",
+    intent: "Cuánto vendió cada vendedor este mes? Muéstrame sus nombres y montos",
+    verify(spec) {
+      const chart = findBlock(spec, "BarChartCard");
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      const columns = table?.props.columns;
+      assert(chart, "expected a salesperson comparison chart");
+      assert(spec.state?.business?.plan?.groupBy === "salesperson", "sales must be grouped by the requested salesperson identity");
+      assert(spec.state?.business?.plan?.source === "salesOrders" && spec.state?.business?.plan?.period === "thisMonth", "the chart must use current-month sales orders, not another sales source or period");
+      assert(Array.isArray(rows) && rows.length > 1 && rows.every((row) => row.salesperson && Number(row.amount) > 0), "each result must identify a salesperson and sales amount");
+      assert(Array.isArray(columns) && columns.some((column) => /vendedor/i.test(String(column.label))), "salesperson identity must be a visible table column");
+      const chartRows = chart.props.data;
+      assert(Array.isArray(chartRows) && chartRows.length === rows.length, "every seller in the table must appear in the chart");
+      assertClose(chartRows.reduce((sum, row) => sum + Number(row.value), 0), rows.reduce((sum, row) => sum + Number(row.amount), 0), "chart and seller table totals must reconcile");
+    },
+  },
+  {
+    name: "top two salespeople by current-month sales",
+    intent: "Top 2 vendedores que más vendieron este mes",
+    verify(spec) {
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      assert(spec.state?.business?.plan?.source === "salesOrders" && spec.state?.business?.plan?.groupBy === "salesperson", "ranking must use identified sales orders grouped by seller");
+      assert(spec.state?.business?.plan?.period === "thisMonth" && spec.state?.business?.plan?.limit === 2, "ranking must preserve both current month and requested top-two limit");
+      assert(Array.isArray(rows) && rows.length === 2 && rows.every((row) => row.salesperson && Number(row.amount) > 0), "expected exactly two identified sellers with sales amounts");
+      assert(Number(rows[0].amount) >= Number(rows[1].amount), "sellers must be ranked by current-month sales descending");
+    },
+  },
+  {
     name: "cashiers ranked by POS sales today",
     intent: "Muéstrame las cajeras que más vendieron hoy con su nombre y monto total",
     verify(spec) {
@@ -167,6 +197,21 @@ const scenarios = [
       const amount = (row) => Number(row.amount ?? row.employerCost ?? row.gross ?? row.net);
       const expected = ((amount(current) - amount(previous)) / amount(previous)) * 100;
       assertClose(Number(String(metric.props.value).replace("%", "")), expected, "growth must use current minus previous divided by previous");
+    },
+  },
+  {
+    name: "monthly payroll spending trend with related measures",
+    intent: "Muestra cuánto estoy pagando en nómina al mes",
+    verify(spec) {
+      const chart = findBlock(spec, "LineChartCard");
+      const data = chart?.props.data;
+      const series = chart?.props.series;
+      assert(Array.isArray(data) && data.length === 12, "expected the available twelve-month payroll trend");
+      assert(Array.isArray(series) && series.length === 3 && /costo empresa.*bruto.*neto/i.test(String(chart.props.description)), "the trend must distinguish employer cost, gross, and net payroll");
+      const rows = findBlock(spec, "DataTable")?.props.data;
+      assert(Array.isArray(rows) && rows.length === 12, "the payroll trend needs one auditable row per month");
+      assert(rows.at(-1)?.period === today.slice(0, 7), "the last data point must be the current month");
+      assert(rows.every((row) => Number(row.employerCost) === Number(row.gross) + Number(row.employerTaxes)), "employer payroll cost must reconcile to gross plus employer contributions");
     },
   },
   {
