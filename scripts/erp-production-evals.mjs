@@ -51,6 +51,28 @@ const scenarios = [
     },
   },
   {
+    name: "payroll company cost as a share of current-month sales",
+    intent: "Este mes, ¿qué porcentaje de las ventas representa el costo total de nómina? Muéstrame el cálculo.",
+    verify(spec) {
+      const plan = spec.state?.multiBusiness?.plan;
+      assert(plan?.month === today.slice(0, 7), "both measures must use the requested current month");
+      assert(plan?.derived?.kind === "ratioPercent", "the request needs a calculated ratio, not separate amounts or payroll growth");
+      const numerator = plan.metrics?.[plan.derived.numerator];
+      const denominator = plan.metrics?.[plan.derived.denominator];
+      assert(numerator?.source === "payrollRuns" && numerator.field === "employerCost", "the numerator must be gross payroll plus employer contributions");
+      assert(denominator?.source === "salesLines" && denominator.field === "subtotal", "the denominator must be actual sales-line revenue, not recurring revenue or POS collections");
+      const table = Object.values(spec.elements).find((block) => block.type === "DataTable" && /base de cada medida/i.test(String(block.props.title)));
+      const rows = table?.props.data;
+      assert(Array.isArray(rows) && rows.length === 2, "expected explicit numerator and denominator evidence");
+      const payroll = rows.find((row) => row.role === "Numerador");
+      const sales = rows.find((row) => row.role === "Denominador");
+      assert(payroll?.module === "Nómina" && sales?.module === "Ventas" && Number(payroll.value) > 0 && Number(sales.value) > 0, "both operands must identify their modules and amounts");
+      const ratio = Object.values(spec.elements).find((block) => block.type === "MetricCard" && /proporci[oó]n de/i.test(String(block.props.label)));
+      assert(ratio, "expected the calculated percentage in a visible metric");
+      assertClose(Number(String(ratio.props.value).replace("%", "")), Number(payroll.value) / Number(sales.value) * 100, "payroll-to-sales ratio must use payroll divided by actual sales");
+    },
+  },
+  {
     name: "payroll cost share by department as a pie",
     intent: "Gráfico de tarta con el porcentaje de nómina que se lleva cada departamento del total",
     verify(spec) {
