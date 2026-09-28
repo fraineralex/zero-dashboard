@@ -5,6 +5,7 @@ import { isCrossModuleComparison } from "@/lib/erp/query";
 import { normalizeErpQuestion } from "@/lib/erp/question-language";
 import { compileSignedExpression, withoutCalendarAnnotations, type BusinessFamily } from "@/lib/erp/signed-expression";
 import type { DashboardElement, DashboardSpec } from "@/types/analytics";
+import { isPosSubsetQuestion } from "@/lib/erp/measure-ratio";
 
 export type MultiBusinessMetric = {
   source: ErpCollection;
@@ -141,6 +142,7 @@ const patterns = [
 const independentExpenses = (intent: string) => /gastos? generales|gastos? operativos|gastos? de operacion|gastos?\s+(?:y|e)\s+(?:la\s+)?nominas?|nominas?\s+(?:y|e)\s+(?:los\s+)?gastos?/.test(normalizeErpQuestion(intent));
 
 export function isMultiBusinessQuestion(intent: string): boolean {
+  if (isPosSubsetQuestion(intent)) return false;
   if (hasBusinessArithmetic(intent)) return true;
   if (requestedBusinessRatio(intent)) return true;
   const text = normalizeErpQuestion(intent);

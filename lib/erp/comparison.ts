@@ -1,11 +1,13 @@
 import { demoErpProvider, demoPosTickets, demoToday, type ErpReadProvider } from "@/lib/erp/demo";
 import type { DashboardSpec } from "@/types/analytics";
+import { isPosSubsetQuestion } from "@/lib/erp/measure-ratio";
 
 type Source = "payroll" | "purchases" | "sales" | "pos" | "receivables" | "payables";
 const normalize = (value: string) => value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const sourceLabels: Record<Source, string> = { payroll: "Nómina", purchases: "Compras", sales: "Ventas", pos: "Punto de venta", receivables: "Cuentas por cobrar", payables: "Cuentas por pagar" };
 
 export function requestedComparisonSources(intent: string): Source[] {
+  if (isPosSubsetQuestion(intent)) return [];
   const text = normalize(intent);
   const matches: { source: Source; index: number }[] = [];
   const pos = /\b(?:punto de venta|terminal(?:es)? de venta|pos)\b/.exec(text);
