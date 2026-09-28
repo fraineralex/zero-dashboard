@@ -9,6 +9,11 @@ describe("semantic ERP source discovery", () => {
     expect(isPayrollCostBreakdownQuestion("Gráfico de tarta de gastos por categoría")).toBe(false);
     expect(discoverBusinessSources("Gráfico de tarta de gastos por categoría")).toEqual(["expenseEntries"]);
   });
+  it("recognizes salary component mixes even without the word payroll", () => {
+    const intent = "¿Qué porcentaje del gasto total corresponde a salarios, comisiones, horas extra e impuestos patronales?";
+    expect(isPayrollCostBreakdownQuestion(intent)).toBe(true);
+    expect(discoverBusinessSources(intent)).toContain("payrollCostLines");
+  });
   it.each([
     ["grafico de torta con el porcentage que se lleva cada deparmento en nomina", "payroll"],
     ["¿Qué suplidores concentran más cuentas por pagar?", "vendorBills"],

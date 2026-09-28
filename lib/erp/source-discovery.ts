@@ -83,7 +83,7 @@ export function requestedBusinessDimensions(intent: string): string[] {
 
 export function isPayrollCostBreakdownQuestion(intent: string): boolean {
   const text = normalizeErpQuestion(intent);
-  if (!/nomina|planilla|payroll/.test(text) || /\b(?:vs|versus)\b|compras?.*ventas?|ventas?.*compras?/.test(text)) return false;
+  if (!/nomina|planilla|payroll|salarios?|sueldos?/.test(text) || /\b(?:vs|versus)\b|compras?.*ventas?|ventas?.*compras?/.test(text)) return false;
   const mentions = [/salarios?|sueldos?/, /comisiones?/, /horas? extras?/, /impuestos?|aportes?|tss|infotep/].filter((pattern) => pattern.test(text)).length;
   return mentions >= 2 || mentions > 0 && /categorias?|rubros?|componentes?|desglose|distribu|composicion|participacion|repart/.test(text) || /gastos?|costos?/.test(text) && /categorias?|componentes?|desglose|distribu|composicion/.test(text);
 }
