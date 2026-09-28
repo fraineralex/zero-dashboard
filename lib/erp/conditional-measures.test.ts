@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { buildBusinessSpec, executeBusinessPlan, validateBusinessPlan, type BusinessPlan } from "./business-question";
-import { validateBusinessRequest } from "./luna-business-planner";
+import { allowedBusinessSources, validateBusinessRequest } from "./luna-business-planner";
 import { isConditionalShareQuestion } from "./measure-ratio";
 import { isMultiBusinessQuestion } from "./multi-business";
 import { requestedComparisonSources } from "./comparison";
@@ -39,6 +39,27 @@ describe("conditional analytical measures keep the requested universe", () => {
     const spec = buildBusinessSpec(attendance, { list: () => attendanceRows });
     expect(spec.elements.chart.props.data).toEqual([{ name: "Ventas", ratioPercent: 50 }, { name: "Compras", ratioPercent: 0 }]);
     expect(validateBusinessRequest(attendance, "Gráfico de barras del porcentaje de llegadas tarde por departamento este mes")).toBeNull();
+  });
+  it("composes previously unnamed categorical subsets and accepts status gender without changing the total", () => {
+    const question = "Qué porcentaje del importe de las órdenes de compra de este mes está recibido respecto al total";
+    const purchases: BusinessPlan = { ...base, source: "purchaseOrders", measures: [
+      { field: "amount", as: "received", label: "Compras recibidas", filters: [{ field: "status", value: "Recibida" }] },
+      { field: "amount", as: "total", label: "Compras totales" },
+    ], derived: { kind: "ratioPercent", numerator: "received", denominator: "total", label: "% recibido" } };
+    expect(isConditionalShareQuestion(question)).toBe(true);
+    expect(validateBusinessRequest(purchases, question)).toBeNull();
+    expect(validateBusinessRequest({ ...purchases, filters: [{ field: "status", op: "eq", value: "Recibida" }] }, question)).toContain("denominador");
+    expect(validateBusinessRequest({ ...purchases, measures: [{ ...purchases.measures[0], filters: [{ field: "status", value: "Confirmada" }] }, purchases.measures[1]] }, question)).toContain("filtro");
+  });
+  it("counts employees in a named department without grouping or routing to sales", () => {
+    const question = "Qué porcentaje de empleados son del departamento de Ventas respecto al total de empleados";
+    const employees: BusinessPlan = { ...base, source: "payroll", period: "all", measures: [
+      { field: "count", as: "selected", label: "Empleados de Ventas", filters: [{ field: "department", value: "Ventas" }] },
+      { field: "count", as: "total", label: "Total de empleados" },
+    ], derived: { kind: "ratioPercent", numerator: "selected", denominator: "total", label: "% de empleados" } };
+    expect(allowedBusinessSources(question)).toEqual(["payroll"]);
+    expect(validateBusinessRequest(employees, question)).toBeNull();
+    expect(buildBusinessSpec(employees).elements.ratio.props.value).toBe("25%");
   });
   it("produces disjoint subset and remainder slices instead of double-counting the total", () => {
     const spec = buildBusinessSpec({ ...base, view: "pie" }, provider);

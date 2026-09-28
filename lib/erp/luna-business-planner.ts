@@ -99,7 +99,7 @@ export function validateBusinessRequest(plan: BusinessPlan, intent: string): str
   if (/\b(?:unicos?|distintos?|diferentes?|unique)\b/.test(text) && plan.measures[0].aggregation !== "distinctCount") return "La solicitud pide contar entidades distintas.";
   if (/por metodo de pago/.test(text) && !dimensions.includes("paymentMethod")) return "Falta agrupar por método de pago.";
   if (/por almac[eé]n/.test(text) && !dimensions.includes("warehouse")) return "Falta agrupar por almacén.";
-  if (/departamentos?/.test(text) && !dimensions.includes("department")) return "Falta agrupar por departamento.";
+  if (requestedDimensions.includes("department") && !dimensions.includes("department")) return "Falta agrupar por departamento.";
   if (/nomina|sueldos?|salarios?/.test(text) && /departamentos?/.test(text) && !monthlyDepartment && !/crec|variacion/.test(text) && !plan.derived && (plan.source !== "payroll" || !["gross", "net"].includes(plan.measures[0].field))) return "La participación sin período por departamento requiere la nómina bruta o neta de cada empleado.";
   if (/margen|rentabilidad|utilidad|ganancia/.test(text)) return "Esta muestra no relaciona costo y venta por línea; no permite calcular ese margen con fidelidad.";
   if (!isPayrollCostBreakdownQuestion(intent) && /gastos? por categor/.test(text) && (plan.source !== "expenseEntries" || plan.groupBy !== "category")) return "Falta agrupar los gastos reales por categoría.";
@@ -111,7 +111,12 @@ export function validateBusinessRequest(plan: BusinessPlan, intent: string): str
   if (!conditionalShare && /vencid|atrasad|moros/.test(text) && plan.source === "customerInvoices" && !plan.filters?.some((filter) => filter.field === "due" && filter.op === "lt" && filter.value === demoToday)) return "Falta excluir facturas no vencidas.";
   if (!conditionalShare && /cuentas? por cobrar|facturas? pendientes?/.test(text) && plan.source === "customerInvoices" && !plan.filters?.some((filter) => filter.field === "status" && filter.value === "Por cobrar")) return "Falta excluir facturas pagadas.";
   const allFilters = [...plan.filters ?? [], ...plan.measures.flatMap((measure) => measure.filters ?? [])];
-  if (allFilters.some((filter) => !text.includes(normal(String(filter.value))) && !(filter.field === "basis" && filter.value === "Remuneración bruta" && /\bbrut[oa]\b/.test(text)) && !(filter.field === "status" && /pendient|por cobrar|vencid|atrasad|moros|tardanz|llegad.*tarde/.test(text)) && !(filter.field === "due" && /vencid|atrasad|moros/.test(text)) && !(filter.field === "available" && filter.value === 0 && /sin stock|agotad|sin existencias?/.test(text)))) return "El plan añadió un filtro que el usuario no solicitó.";
+  const mentionsStatus = (value: string | number) => {
+    // Match grammatical gender/number only for a real categorical status, not arbitrary substrings.
+    const status = normal(String(value)).replace(/(?:[oa]s?|es)$/, "");
+    return status.length >= 4 && text.split(/\s+/).some((word) => word.replace(/[^a-z]/g, "").replace(/(?:[oa]s?|es)$/, "") === status);
+  };
+  if (allFilters.some((filter) => !text.includes(normal(String(filter.value))) && !(filter.field === "status" && demoErpProvider.list(plan.source).some((row) => row.status === filter.value) && mentionsStatus(filter.value)) && !(filter.field === "basis" && filter.value === "Remuneración bruta" && /\bbrut[oa]\b/.test(text)) && !(filter.field === "status" && /pendient|por cobrar|vencid|atrasad|moros|tardanz|llegad.*tarde/.test(text)) && !(filter.field === "due" && /vencid|atrasad|moros/.test(text)) && !(filter.field === "available" && filter.value === 0 && /sin stock|agotad|sin existencias?/.test(text)))) return "El plan añadió un filtro que el usuario no solicitó.";
   return null;
 }
 

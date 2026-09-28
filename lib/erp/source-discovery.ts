@@ -104,6 +104,7 @@ export function discoverBusinessSources(intent: string): ErpCollection[] {
   if (/punto de venta|\bpos\b|tickets?|cajas? registrador/.test(text)) return ["posTickets"];
   if (/sin stock|inventario|existencias?|almac[eé]n(?:es)?/.test(text)) return ["stock"];
   if (/asistencia|marcaciones?|ponches?|tardanzas?|llegad[oa]s? tarde|llegaron tarde|puntualidad/.test(text)) return ["attendance"];
+  if (/empleados?|trabajadores?/.test(text)) return ["payroll"];
   if (/productos?|articulos?|skus?/.test(text) && /vendid|ventas?/.test(text)) return ["salesLines"];
   if (/productos?|articulos?|skus?/.test(text)) return ["stock", "salesLines"];
   if (/proveedores?|suplidores?/.test(text) && /factur|cuentas? por pagar|deudas?/.test(text)) return ["vendorBills"];

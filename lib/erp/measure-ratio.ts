@@ -4,7 +4,8 @@ import { normalizeErpQuestion } from "@/lib/erp/question-language";
 export function isConditionalShareQuestion(intent: string): boolean {
   const text = normalizeErpQuestion(intent);
   const condition = /pendient|por cobrar|pagad|tarjeta|efectivo|transferencia|tarde|tardanza|sin stock|agotad|con stock|sin existencias?/.test(text);
-  return condition && (/porcent(?:aje|age)|%/.test(text) || /resto|restantes?/.test(text) && /tarta|torta|pastel|circular|\bpie\b|donut/.test(text));
+  const explicitSubset = /porcent(?:aje|age)|%/.test(text) && /\btotal\b/.test(text) && /\b(?:esta[n]?|son|del departamento|de la categoria)\b/.test(text);
+  return explicitSubset || condition && (/porcent(?:aje|age)|%/.test(text) || /resto|restantes?/.test(text) && /tarta|torta|pastel|circular|\bpie\b|donut/.test(text));
 }
 
 /** "Ventas POS con tarjeta frente al resto" has one source, not POS vs sales orders. */
@@ -33,7 +34,7 @@ export function measureRatioRequestIssue(plan: BusinessPlan | undefined, intent:
   const denominator = plan.measures.find((measure) => (measure.as ?? measure.field) === ratio.denominator);
   if (isConditionalShareQuestion(intent)) {
     if (!numerator || !denominator || numerator.field !== denominator.field || !numerator.filters?.length || denominator.filters?.length) return "El porcentaje del subconjunto requiere dos medidas del mismo campo, una con condición y otra del total sin esa condición.";
-    if (plan.filters?.some((filter) => numerator.filters!.some((condition) => JSON.stringify(condition) === JSON.stringify(filter)))) return "El filtro del subconjunto no puede aplicarse también al total: cambiaría el denominador.";
+    if (plan.filters?.some((filter) => numerator.filters!.some((condition) => condition.field === filter.field && (condition.op ?? "eq") === (filter.op ?? "eq") && condition.value === filter.value))) return "El filtro del subconjunto no puede aplicarse también al total: cambiaría el denominador.";
     const has = (field: string, value: string | number, op = "eq") => numerator.filters!.some((filter) => filter.field === field && (filter.op ?? "eq") === op && filter.value === value);
     if (/sin stock|agotad|sin existencias?/.test(text) && (plan.source !== "stock" || numerator.field !== "count" || !has("available", 0))) return "La tasa de productos agotados debe contar disponibilidad cero entre todos los productos.";
     if (/tarde|tardanza/.test(text) && (plan.source !== "attendance" || numerator.field !== "count" || !has("status", "Tardanza"))) return "La tasa de tardanza debe contar marcaciones tarde entre todas las marcaciones del mismo grupo y período.";
