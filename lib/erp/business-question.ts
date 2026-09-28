@@ -372,7 +372,7 @@ export function buildBusinessSpec(plan: BusinessPlan, provider: ErpReadProvider 
       for (const [index, key] of keys.entries()) add(`chart${index}`, "PieChartCard", {
         title: `${key} · ${measure.label}`, description: `${disclosure}Participación dentro de ${key}; no del total general · datos simulados`,
         data: buckets.get(key)!.map((row) => ({ name: String(row[secondary]), value: Number(row[measure.field]) })), nameKey: "name", valueKey: "value", format,
-        unitLabel: `Total de ${key}`, span: keys.length % 2 && index === keys.length - 1 ? "wide" : "half",
+        unitLabel: `Total de ${measure.label.toLowerCase()}`, span: keys.length % 2 && index === keys.length - 1 ? "wide" : "half",
       });
     } else if (plan.view !== "table") {
       const series = values.map((value, index) => ({ key: `series${index}`, label: value, format }));
