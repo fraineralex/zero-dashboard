@@ -47,9 +47,14 @@ describe("safe calculated differences generated from a business request", () => 
   it("uses currency for payroll gross minus net, without turning it into a percentage", () => {
     const payroll: BusinessPlan = { ...plan, source: "payroll", view: "summary", measures: [{ field: "gross", label: "Bruto" }, { field: "net", label: "Neto" }], derived: { kind: "difference", numerator: "gross", denominator: "net", label: "Bruto menos neto" } };
     expect(validateBusinessRequest(payroll, "Diferencia entre nómina bruta y neto")).toBeNull();
+    expect(planBusinessQuestion("Tabla de nómina bruta menos neta por departamento")).toBeNull();
+    expect(validateBusinessRequest({ ...payroll, derived: { ...payroll.derived!, numerator: "net", denominator: "gross" } }, "Bruta menos neta")).toContain("orden");
     const spec = buildBusinessSpec(payroll, { list: () => [{ id: "EMP1", employee: "Ana", gross: 1000, net: 850 }] });
     expect(spec.elements.difference.props.value).toContain("150");
     expect(spec.elements.difference.props.value).not.toContain("%");
     expect((spec.elements.records.props.columns as { format: string }[]).at(-1)?.format).toBe("dop");
+    const monthly = buildBusinessSpec({ ...payroll, source: "payrollRuns", month: "2026-08" }, { list: () => [{ period: "2026-08", gross: 1000, net: 850 }, { period: "2026-09", gross: 2000, net: 1500 }] });
+    expect(monthly.elements.root.props.periodLabel).toBe("2026-08");
+    expect(monthly.elements.difference.props.value).toContain("150");
   });
 });

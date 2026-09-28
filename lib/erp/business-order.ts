@@ -7,7 +7,7 @@ export type BusinessOrder = { field: string; direction: "asc" | "desc" };
 export function requestedOrderMode(intent: string): "lowest" | "highest" | "earliest" | "latest" | undefined {
   const text = normalizeErpQuestion(intent);
   if (/\b(?:menor(?:es)?|mas baj[oa]s?|menos (?:factur\w*|vendid\w*|vend\w*|cobrad\w*|costos?))\b/.test(text)) return "lowest";
-  if (/\b(?:mayor(?:es)?|mas alt[oa]s?|mas (?:factur\w*|vendid\w*|vend\w*|cobrad\w*)|top)\b/.test(text)) return "highest";
+  if (/\b(?:mayor(?:es)?|mas alt[oa]s?|mas (?:factur\w*|vendid\w*|vend\w*|cobrad\w*|dinero|capital)|top)\b/.test(text)) return "highest";
   if (/\b(?:primer[oa]s?|mas antigu[oa]s?)\b/.test(text)) return "earliest";
   if (/\b(?:ultim[oa]s?|mas recientes?)\b/.test(text) && !/\bultim[oa]s?\s+(?:\d+\s+)?(?:dias?|meses?|anos?|horas?|minutos?)\b/.test(text)) return "latest";
   return undefined;

@@ -7,6 +7,7 @@ import { requestedMatrixView } from "@/lib/erp/source-discovery";
 import { compareBusinessRows, requestedBusinessOrder, requestedOrderMode, type BusinessOrder } from "@/lib/erp/business-order";
 import { isMeasureRatioQuestion, measureRatioRequestIssue } from "@/lib/erp/measure-ratio";
 import { isMeasureDifferenceQuestion, measureDifferenceRequestIssue } from "@/lib/erp/measure-difference";
+import { buildRowProductSpec, isInventoryValueQuestion, rowProductRequestIssue, validateRowProduct } from "@/lib/erp/row-product";
 
 export type BusinessPlan = {
   source: ErpCollection;
@@ -15,7 +16,7 @@ export type BusinessPlan = {
   timeRange?: { from: string; to: string };
   month?: string;
   measures: { field: string; label: string; as?: string; filters?: BusinessFilter[]; aggregation?: "sum" | "average" | "min" | "max" | "distinctCount" }[];
-  derived?: { kind: "ratioPercent" | "difference"; numerator: string; denominator: string; label: string };
+  derived?: { kind: "ratioPercent" | "difference" | "rowProduct"; numerator: string; denominator: string; label: string };
   filters?: BusinessFilter[];
   groupBy?: string;
   seriesBy?: string;
@@ -145,7 +146,7 @@ export function requestedTimeRange(intent: string, now = new Date()): BusinessPl
 
 /** Fast plans for common wording; the executor and renderer below are shared with generated plans. */
 export function planBusinessQuestion(intent: string): BusinessPlan | null {
-  if (isMeasureRatioQuestion(intent) || isMeasureDifferenceQuestion(intent)) return null;
+  if (isMeasureRatioQuestion(intent) || isMeasureDifferenceQuestion(intent) || isInventoryValueQuestion(intent)) return null;
   const mode = requestedOrderMode(intent);
   // Existing prepared plans cover descending rankings and recency, not inverse selections.
   if (mode === "lowest" || mode === "earliest") return null;
@@ -317,6 +318,8 @@ function planCompositionalQuestion(intent: string): BusinessPlan | null {
 }
 
 export function validateBusinessPlan(plan: BusinessPlan): string | null {
+  const rowProductIssue = validateRowProduct(plan);
+  if (rowProductIssue) return rowProductIssue;
   if (!["summary", "bar", "pie", "line", "table", "matrix", "heatmap"].includes(plan.view)) return "La visualización no está soportada.";
   if (["matrix", "heatmap"].includes(plan.view) && (!plan.groupBy || !plan.seriesBy || plan.measures.length !== 1)) return "La matriz requiere dos dimensiones y una sola medida.";
   const fields = erpFields[plan.source];
@@ -325,17 +328,17 @@ export function validateBusinessPlan(plan: BusinessPlan): string | null {
   const subsetPie = plan.view === "pie" && numerator?.field === denominator?.field && (numerator?.filters?.length ?? 0) > 0 && !denominator?.filters?.length;
   const distinctRatio = numerator?.aggregation === "distinctCount" && denominator?.aggregation === "distinctCount" && numerator.field === denominator.field && fields?.dimensions.includes(numerator.field);
   if (plan.derived?.kind === "difference" && (!["summary", "bar", "line", "table"].includes(plan.view) || plan.comparePreviousMonth || plan.derived.label.length < 2 || plan.derived.label.length > 45 || plan.measures.length !== 2 || !numerator || !denominator || numerator.field === denominator.field || [numerator, denominator].some((measure) => !fields?.measures.includes(measure.field) || measure.aggregation && measure.aggregation !== "sum") || moneyFields.has(numerator.field) !== moneyFields.has(denominator.field))) return "La resta requiere dos campos numéricos distintos de unidades compatibles; no puede representarse como tarta.";
-  if (plan.derived && plan.derived.kind !== "difference" && (plan.derived.kind !== "ratioPercent" || !["summary", "bar", "line", "table", ...(subsetPie ? ["pie"] : [])].includes(plan.view) || plan.comparePreviousMonth || plan.derived.label.length < 2 || plan.derived.label.length > 45 || plan.derived.numerator === plan.derived.denominator || plan.measures.length !== 2 || !numerator || !denominator || !distinctRatio && [numerator, denominator].some((measure) => ![...(fields?.measures ?? []), "count"].includes(measure.field) || measure.aggregation && measure.aggregation !== "sum") || moneyFields.has(numerator.field) !== moneyFields.has(denominator.field))) return "El porcentaje requiere sumas compatibles o conteos únicos de la misma entidad; una tarta exige un subconjunto y su total sin filtro.";
+  if (plan.derived && !["difference", "rowProduct"].includes(plan.derived.kind) && (plan.derived.kind !== "ratioPercent" || !["summary", "bar", "line", "table", ...(subsetPie ? ["pie"] : [])].includes(plan.view) || plan.comparePreviousMonth || plan.derived.label.length < 2 || plan.derived.label.length > 45 || plan.derived.numerator === plan.derived.denominator || plan.measures.length !== 2 || !numerator || !denominator || !distinctRatio && [numerator, denominator].some((measure) => ![...(fields?.measures ?? []), "count"].includes(measure.field) || measure.aggregation && measure.aggregation !== "sum") || moneyFields.has(numerator.field) !== moneyFields.has(denominator.field))) return "El porcentaje requiere sumas compatibles o conteos únicos de la misma entidad; una tarta exige un subconjunto y su total sin filtro.";
   if (!fields || (plan.period !== "all" && !dateFields[plan.source])) return "El origen no tiene fechas consultables en esta muestra.";
   if (plan.dateRange && (!dateFields[plan.source] || dateFields[plan.source] === "period" || plan.period !== "all" || !/^\d{4}-\d{2}-\d{2}$/.test(plan.dateRange.from) || !/^\d{4}-\d{2}-\d{2}$/.test(plan.dateRange.to) || plan.dateRange.from > plan.dateRange.to)) return "El rango de fechas no es válido para este modelo.";
   if (plan.timeRange && (plan.source !== "posTickets" || plan.period !== "all" || plan.dateRange || !Number.isFinite(Date.parse(plan.timeRange.from)) || !Number.isFinite(Date.parse(plan.timeRange.to)) || plan.timeRange.from > plan.timeRange.to)) return "El intervalo horario requiere tickets POS con hora exacta.";
   if (plan.month && (plan.period !== "all" || plan.dateRange || plan.timeRange || !dateFields[plan.source] || !/^\d{4}-(0[1-9]|1[0-2])$/.test(plan.month))) return "El mes explícito no es válido para este modelo.";
   if (!plan.measures.length || plan.measures.length > 3 || plan.measures.some((measure) => ![...fields.measures, ...fields.dimensions, "count"].includes(measure.field) || measure.label.length < 2 || measure.label.length > 45 || (measure.aggregation && !["sum", "average", "min", "max", "distinctCount"].includes(measure.aggregation)) || (measure.field === "count" && measure.aggregation && measure.aggregation !== "sum") || (fields.dimensions.includes(measure.field) && measure.aggregation !== "distinctCount"))) return "La medida no pertenece al modelo solicitado.";
-  if (plan.measures.some((measure) => measure.as && (!/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(measure.as) || ["constructor", "prototype", "id", "rank", "value", "name", "share", "ratioPercent", "difference", ...fields.dimensions].includes(measure.as)))) return "El alias de medida no es seguro o colisiona con la identidad del registro.";
+  if (plan.measures.some((measure) => measure.as && (!/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(measure.as) || ["constructor", "prototype", "id", "rank", "value", "name", "share", "ratioPercent", "difference", "rowProduct", ...fields.dimensions].includes(measure.as)))) return "El alias de medida no es seguro o colisiona con la identidad del registro.";
   const allFilters = [plan.filters ?? [], ...plan.measures.map((measure) => measure.filters ?? [])];
   if (allFilters.some((filters) => filters.length > 3 || filters.some((filter) => (!fields.dimensions.includes(filter.field) && !fields.measures.includes(filter.field)) || ![undefined, "eq", "lt", "lte", "gt", "gte"].includes(filter.op) || String(filter.value).length > 80 || typeof filter.value === "number" && !Number.isFinite(filter.value) || (filter.op && filter.op !== "eq" && !["date", "due", "period", ...fields.measures].includes(filter.field))))) return "El filtro no pertenece al modelo solicitado.";
   if (plan.groupBy && !fields.dimensions.includes(plan.groupBy)) return "La agrupación no pertenece al modelo solicitado.";
-  if (plan.orderBy && (!["asc", "desc"].includes(plan.orderBy.direction) || !(plan.groupBy ? [plan.groupBy, ...plan.measures.map(businessMeasureKey), ...(plan.derived ? [plan.derived.kind] : [])] : [...fields.dimensions, ...fields.measures, ...(plan.derived?.kind === "difference" ? ["difference"] : [])]).includes(plan.orderBy.field))) return "El orden debe usar un campo disponible en el resultado consultado.";
+  if (plan.orderBy && (!["asc", "desc"].includes(plan.orderBy.direction) || !(plan.groupBy ? [plan.groupBy, ...plan.measures.map(businessMeasureKey), ...(plan.derived ? [plan.derived.kind] : [])] : [...fields.dimensions, ...fields.measures, ...(plan.derived && ["difference", "rowProduct"].includes(plan.derived.kind) ? [plan.derived.kind] : [])]).includes(plan.orderBy.field))) return "El orden debe usar un campo disponible en el resultado consultado.";
   if (plan.view === "line" && plan.orderBy && (plan.orderBy.field !== plan.groupBy || plan.orderBy.direction !== "asc")) return "Una evolución temporal debe conservar el orden cronológico ascendente.";
   const temporalFields = [plan.groupBy, plan.seriesBy].filter((field) => ["date", "period"].includes(field ?? ""));
   if (plan.timeGrain && (!Object.hasOwn(timeLabels, plan.timeGrain) || temporalFields.length !== 1 || temporalFields.includes("period") && ["day", "week"].includes(plan.timeGrain))) return "La agrupación temporal requiere una fecha real con la precisión solicitada.";
@@ -345,10 +348,10 @@ export function validateBusinessPlan(plan: BusinessPlan): string | null {
   if (plan.seriesBy && plan.measures[0].aggregation === "distinctCount" && plan.view === "pie" && !subsetPie) return "Las entidades distintas pueden repetirse entre categorías; no forman partes aditivas de una tarta.";
   if (plan.comparePreviousMonth && (plan.period !== "thisMonth" || plan.groupBy || plan.measures.length !== 1)) return "La comparación requiere una medida mensual sin agrupación.";
   if ((plan.view === "pie" || plan.view === "bar" || plan.view === "line") && !plan.groupBy && !subsetPie) return "El gráfico requiere una agrupación.";
-  if (plan.view === "pie" && plan.measures.length !== 1 && !subsetPie) return "La tarta requiere una sola medida.";
+  if (plan.view === "pie" && plan.measures.length !== 1 && !subsetPie && plan.derived?.kind !== "rowProduct") return "La tarta requiere una sola medida.";
   if (plan.view === "pie" && plan.measures[0].aggregation && !["sum", "distinctCount"].includes(plan.measures[0].aggregation)) return "Una tarta debe mostrar partes de un total aditivo.";
   if (new Set(plan.measures.map(businessMeasureKey)).size !== plan.measures.length) return "Cada serie necesita una medida o alias distinto.";
-  if (plan.groupBy && ["bar", "line"].includes(plan.view) && plan.measures.some((measure) => moneyFields.has(measure.field) !== moneyFields.has(plan.measures[0].field))) return "Un solo eje no puede mezclar importes y conteos.";
+  if (plan.derived?.kind !== "rowProduct" && plan.groupBy && ["bar", "line"].includes(plan.view) && plan.measures.some((measure) => moneyFields.has(measure.field) !== moneyFields.has(plan.measures[0].field))) return "Un solo eje no puede mezclar importes y conteos.";
   if (plan.view === "line" && !["date", "period"].includes(plan.groupBy ?? "")) return "Una línea requiere fechas o meses en el eje horizontal.";
   if (!Number.isInteger(plan.limit) || plan.limit < 1 || plan.limit > 30 || plan.title.length < 3 || plan.title.length > 80) return "El límite o título no es válido.";
   return null;
@@ -389,6 +392,7 @@ export function executeBusinessPlan(plan: BusinessPlan, provider: ErpReadProvide
 
 export function buildBusinessSpec(plan: BusinessPlan, provider: ErpReadProvider = demoErpProvider, today = demoToday): DashboardSpec {
   const result = executeBusinessPlan(plan, provider, today);
+  if (plan.derived?.kind === "rowProduct") return buildRowProductSpec(plan, result, today);
   if (plan.derived?.kind === "difference") return buildDifferenceSpec(plan, result, today);
   if (plan.derived) return buildRatioSpec(plan, result, today);
   const monetary = plan.measures.every((measure) => moneyFields.has(measure.field) && measure.aggregation !== "distinctCount");
@@ -495,7 +499,8 @@ function buildDifferenceSpec(plan: BusinessPlan, result: ReturnType<typeof execu
   const right = plan.measures.find((measure) => businessMeasureKey(measure) === derived.denominator)!;
   const format = moneyFields.has(left.field) ? "dop" : "number";
   const formula = `${left.label} − ${right.label}`;
-  const scope = `${plan.source === "stock" ? "Inventario actual" : periodLabel(plan.period, today)} · datos simulados`;
+  const selectedPeriod = plan.source === "stock" ? "Inventario actual" : plan.source === "payroll" ? "Empleados sin período asignado" : plan.dateRange ? `${plan.dateRange.from} – ${plan.dateRange.to}` : plan.month ?? periodLabel(plan.period, today);
+  const scope = `${selectedPeriod} · datos simulados`;
   if (!result.rows.length) return emptySpec(plan, "No hay registros para calcular la diferencia solicitada.", scope);
   const calculate = (row: Record<string, string | number>): Record<string, string | number> => ({ ...row, difference: Number(row[derived.numerator]) - Number(row[derived.denominator]) });
   const raw = result.rows.map((row) => calculate({ ...row, ...Object.fromEntries(plan.measures.map((measure) => [businessMeasureKey(measure), result.aggregate([row], measure)])) }));
@@ -522,7 +527,7 @@ function buildDifferenceSpec(plan: BusinessPlan, result: ReturnType<typeof execu
   }
   const identities = plan.groupBy ? [plan.groupBy, ...(plan.seriesBy ? [plan.seriesBy] : [])] : plan.view === "table" ? erpFields[plan.source].dimensions.filter((field) => ["id", "product", "warehouse", "employee", "customer", "supplier", "date", "period", "department"].includes(field)) : [];
   add("records", "DataTable", { title: plan.title, description: `${formula} · ${data.length} resultados visibles · valores negativos conservados`, data, columns: [...identities.map((key) => ({ key, label: key === "id" && plan.source === "stock" ? "SKU" : key === "product" ? "Producto" : key === "warehouse" ? "Almacén" : groupLabels[key] ?? key })), ...plan.measures.map((measure) => ({ key: businessMeasureKey(measure), label: measure.label, format })), { key: "difference", label: derived.label, format }], span: "wide", ...(format === "dop" ? { currency: "DOP" } : {}) });
-  elements.root = { type: "TableFocus", props: { title: plan.title, subtitle: scope, periodLabel: plan.source === "stock" ? "Inventario actual" : periodLabel(plan.period, today) }, children };
+  elements.root = { type: "TableFocus", props: { title: plan.title, subtitle: scope, periodLabel: selectedPeriod }, children };
   return { root: "root", state: { business: { plan, today, source: "demo" } }, elements };
 }
 
@@ -599,6 +604,8 @@ export function businessFidelityIssue(intent: string, spec: DashboardSpec): stri
   if (ratioIssue) return ratioIssue;
   const differenceIssue = measureDifferenceRequestIssue(marker?.plan, intent);
   if (differenceIssue) return differenceIssue;
+  const productIssue = rowProductRequestIssue(marker?.plan, intent);
+  if (productIssue) return productIssue;
   if (!plan && !marker?.plan) return undefined;
   const requested = normal(intent);
   const selected = plan ?? marker?.plan;
