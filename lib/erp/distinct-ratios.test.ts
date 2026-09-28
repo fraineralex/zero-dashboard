@@ -52,4 +52,8 @@ describe("ratios of unique business entities", () => {
   it("does not invent an entity for absent or empty identities", () => {
     expect(executeBusinessPlan(plan, { list: () => [...rows, { id: "blank", date: "2026-09-12", customer: "", status: "Por cobrar" }, { id: "missing", date: "2026-09-12", status: "Por cobrar" }] }).totals).toEqual({ selected: 3, total: 7 });
   });
+  it("rejects accidental foreign characters in generated Spanish labels, without rewriting data identities", () => {
+    expect(validateBusinessRequest({ ...plan, measures: [plan.measures[0], { ...plan.measures[1], label: "Clientes con facturas de购" }] }, question)).toContain("etiquetas");
+    expect(validateBusinessRequest({ ...plan, title: "Clientes 购" }, `${question} (empresa 购)`)).toBeNull();
+  });
 });
