@@ -13,6 +13,8 @@ const context = {
   area: "overview",
   period: { from: monthStart, to: monthEnd, label: today.slice(0, 7) },
 };
+const minimumRequestIntervalMs = 3_100;
+let lastRequestAt = 0;
 
 const scenarios = [
   {
@@ -354,6 +356,9 @@ function findBlock(spec, type, predicate = () => true) {
 }
 
 async function runScenario(scenario) {
+  const waitMs = Math.max(0, lastRequestAt + minimumRequestIntervalMs - Date.now());
+  if (waitMs) await new Promise((resolve) => setTimeout(resolve, waitMs));
+  lastRequestAt = Date.now();
   const response = await fetch(`${baseUrl}/api/compose`, {
     method: "POST",
     headers: { "content-type": "application/json" },
