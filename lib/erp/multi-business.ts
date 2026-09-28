@@ -10,12 +10,14 @@ export type MultiBusinessMetric = {
   field: string;
   label: string;
   filters: { field: string; value: string }[];
+  groupBy?: string;
 };
 
 export type MultiBusinessPlan = {
   month: string;
   metrics: MultiBusinessMetric[];
   derived?: { kind: "ratioPercent"; numerator: number; denominator: number };
+  view?: "bar" | "pie" | "table";
   title: string;
 };
 
@@ -100,13 +102,38 @@ const patterns = [
   /cuentas? por pagar|\bcxp\b/,
 ];
 
+const independentExpenses = (intent: string) => /gastos? generales|gastos? operativos|gastos? de operacion|gastos?\s+(?:y|e)\s+(?:la\s+)?nominas?/.test(normalizeErpQuestion(intent));
+
 export function isMultiBusinessQuestion(intent: string): boolean {
   if (requestedBusinessRatio(intent)) return true;
-  if (requestedComparisonSources(intent).length || isCrossModuleComparison(intent)) return false;
   const text = normalizeErpQuestion(intent);
+  // Independent operating expenses and payroll costs are different sources even without "vs".
+  if (independentExpenses(intent) && /nomina|planilla|salarios?|sueldos?/.test(text)) return true;
+  if (requestedComparisonSources(intent).length || isCrossModuleComparison(intent)) return false;
   if (/compras?/.test(text) && /ventas?/.test(text) && !/nomina|planilla|gastos?|facturaci[oó]n|punto de venta|\bpos\b/.test(text)) return false;
-  if (!/\b(?:vs|versus|contra|compara|comparacion)\b|frente a/.test(text)) return false;
+  if (!/\b(?:vs|versus|contra|compara|comparacion)\b|frente a|\by\b|junto|combin|incluy/.test(text)) return false;
   return patterns.filter((pattern) => pattern.test(text)).length >= 2;
+}
+
+export function requestedMultiView(intent: string): MultiBusinessPlan["view"] {
+  const text = normalizeErpQuestion(intent);
+  if (/tarta|pastel|circular|\bpie\b|\bdonut\b|\bdona\b/.test(text)) return "pie";
+  if (/\btabla\b|\blista(?:do)?\b/.test(text)) return "table";
+  return /grafic|barras?/.test(text) ? "bar" : undefined;
+}
+
+const wantsCategories = (intent: string) => /categorias?|componentes?|rubros?|desglos|salarios?.*comisiones?|comisiones?.*horas? extras?/.test(normalizeErpQuestion(intent));
+
+/** Recognized additive cost components. Shared atoms reveal overlaps across physical models. */
+function costAtoms(metric: MultiBusinessMetric, provider: ErpReadProvider): Set<string> | null {
+  if (metric.source === "expenseEntries") return new Set(provider.list(metric.source).filter((row) => metric.filters.every((filter) => row[filter.field] === filter.value)).map((row) => `expense:${row.id}`));
+  const categories: Record<string, string[]> = {
+    employerCost: ["Salario base", "Comisiones", "Horas extra", "TSS patronal", "INFOTEP patronal"],
+    gross: ["Salario base", "Comisiones", "Horas extra"], employerTaxes: ["TSS patronal", "INFOTEP patronal"], tssEmployer: ["TSS patronal"], infotepEmployer: ["INFOTEP patronal"],
+  };
+  if (metric.source === "payrollRuns" && categories[metric.field]) return new Set(categories[metric.field].map((category) => `payroll:${category}`));
+  if (metric.source === "payrollCostLines") return new Set(provider.list(metric.source).filter((row) => metric.filters.every((filter) => row[filter.field] === filter.value)).map((row) => `payroll:${row.category}`));
+  return null;
 }
 
 export function requestedComparisonMonth(intent: string, today = demoToday): string | null {
@@ -126,16 +153,21 @@ export function validateMultiBusinessPlan(plan: MultiBusinessPlan, intent: strin
   if (!plan || !/^\d{4}-(0[1-9]|1[0-2])$/.test(plan.month) || !Array.isArray(plan.metrics) || plan.metrics.length < 2 || plan.metrics.length > 5 || typeof plan.title !== "string" || plan.title.length < 3 || plan.title.length > 80) return "La comparación debe contener entre dos y cinco medidas mensuales.";
   const text = normalizeErpQuestion(intent);
   if (requestedComparisonMonth(intent) !== plan.month) return "El mes no coincide con la solicitud o el intervalo no es mensual.";
-  if (/tarta|torta|pastel|\bpie\b|donut|lineas?|tendencia|evolucion/.test(text)) return "Estas medidas de módulos distintos no forman por sí solas una tarta ni una serie temporal alineada.";
+  const view = plan.view ?? "bar";
+  const requestedView = requestedMultiView(intent);
+  if (!["bar", "pie", "table"].includes(view) || requestedView && view !== requestedView) return "La visualización no coincide con la tabla, barras o tarta solicitada.";
+  if (/lineas?|tendencia|evolucion/.test(text)) return "Estas medidas aún requieren una serie temporal alineada.";
   const ratio = requestedBusinessRatio(intent);
   if (ratio) {
+    if (plan.metrics.some((metric) => metric.groupBy) || view === "pie") return "La proporción requiere dos importes totales, no categorías ni una tarta.";
     if (plan.metrics.length !== 2 || plan.derived?.kind !== "ratioPercent" || !Number.isInteger(plan.derived.numerator) || !Number.isInteger(plan.derived.denominator) || plan.derived.numerator === plan.derived.denominator || ![0, 1].includes(plan.derived.numerator) || ![0, 1].includes(plan.derived.denominator)) return "La proporción requiere exactamente dos medidas y una fórmula porcentual válida.";
     if (metricFamily(plan.metrics[plan.derived.numerator]) !== ratio.numerator || metricFamily(plan.metrics[plan.derived.denominator]) !== ratio.denominator) return "El numerador y el denominador no corresponden a la proporción solicitada.";
   } else if (plan.derived) return "La consulta no solicitó una proporción calculada.";
   const signatures = new Set<string>();
   for (const metric of plan.metrics) {
     if (!comparableMoneyFields[metric.source]?.includes(metric.field) || metric.label.length < 2 || metric.label.length > 45 || !Array.isArray(metric.filters) || metric.filters.length > 2) return "Una medida no es un importe monetario mensual permitido.";
-    const subplan: BusinessPlan = { source: metric.source, period: "all", month: plan.month, measures: [{ field: metric.field, label: metric.label }], filters: metric.filters, view: "summary", limit: 30, title: metric.label };
+    if (metric.groupBy && (!wantsCategories(intent) || metric.groupBy !== "category")) return "El desglose entre fuentes debe conservar las categorías solicitadas.";
+    const subplan: BusinessPlan = { source: metric.source, period: "all", month: plan.month, measures: [{ field: metric.field, label: metric.label }], filters: metric.filters, groupBy: metric.groupBy, view: metric.groupBy ? "table" : "summary", limit: 30, title: metric.label };
     if (validateBusinessPlan(subplan)) return "Una medida o filtro no pertenece a su modelo ERP.";
     for (const filter of metric.filters) {
       if (typeof filter.value !== "string" || filter.value.length > 80 || !provider.list(metric.source).some((row) => row[filter.field] === filter.value)) return "El filtro no existe en los registros de su módulo.";
@@ -145,9 +177,22 @@ export function validateMultiBusinessPlan(plan: MultiBusinessPlan, intent: strin
     if (signatures.has(signature)) return "La comparación repite una misma medida.";
     signatures.add(signature);
   }
+  if (view === "pie") {
+    const occupied = new Set<string>();
+    for (const metric of plan.metrics) {
+      const atoms = costAtoms(metric, provider);
+      if (!atoms) return "Una tarta de costos necesita partes de la misma base: gastos operativos y costo de nómina, no ventas, cobros ni impuestos pagados.";
+      if ([...atoms].some((atom) => occupied.has(atom))) return "La tarta duplicaría costos presentes en más de una medida.";
+      for (const atom of atoms) occupied.add(atom);
+    }
+  }
+  if (wantsCategories(intent)) {
+    if (!plan.metrics.some((metric) => metric.source === "payrollCostLines" && metric.groupBy === "category") && /nomina|planilla/.test(text)) return "Falta el desglose de componentes de nómina solicitado.";
+    if (!plan.metrics.some((metric) => metric.source === "expenseEntries" && metric.groupBy === "category") && independentExpenses(intent)) return "Faltan las categorías de gastos operativos solicitadas.";
+  }
   if (/nomina|planilla|salarios?|sueldos?/.test(text) && !plan.metrics.some((metric) => metric.source === "payrollRuns" || metric.source === "payrollCostLines")) return "Falta la medida de nómina.";
-  if (/costo de nomina/.test(text) && !plan.metrics.some((metric) => metric.source === "payrollRuns" && metric.field === "employerCost")) return "El costo de nómina debe incluir bruto y aportes patronales.";
-  if (/gastos? generales|gastos? operativos|gastos? de operacion/.test(text) && !plan.metrics.some((metric) => metric.source === "expenseEntries")) return "Faltan los gastos operativos.";
+  if (/costo de nomina/.test(text) && !plan.metrics.some((metric) => metric.source === "payrollRuns" && metric.field === "employerCost" || metric.source === "payrollCostLines" && !metric.filters.length)) return "El costo de nómina debe incluir bruto y aportes patronales.";
+  if (independentExpenses(intent) && !plan.metrics.some((metric) => metric.source === "expenseEntries")) return "Faltan los gastos operativos.";
   if (/facturacion|facturas? de clientes?/.test(text) && !plan.metrics.some((metric) => metric.source === "customerInvoices")) return "Falta la facturación emitida.";
   if (/compras?/.test(text) && !plan.metrics.some((metric) => metric.source === "purchaseOrders")) return "Las compras solicitadas requieren órdenes de compra, no facturas de proveedor.";
   if (/\bventas?\b/.test(text) && !/comisiones? de ventas?|punto de venta/.test(text) && !plan.metrics.some((metric) => metric.source === "salesOrders" || metric.source === "salesLines")) return "Las ventas solicitadas requieren órdenes o líneas de venta.";
@@ -155,17 +200,19 @@ export function validateMultiBusinessPlan(plan: MultiBusinessPlan, intent: strin
   if (/cuentas? por cobrar|\bcxc\b/.test(text) && !plan.metrics.some((metric) => metric.source === "customerInvoices" && metric.filters.some((filter) => filter.field === "status" && filter.value === "Por cobrar"))) return "Falta el saldo de facturas por cobrar.";
   if (/cuentas? por pagar|\bcxp\b/.test(text) && !plan.metrics.some((metric) => metric.source === "vendorBills" && metric.filters.some((filter) => filter.field === "status" && filter.value === "Pendiente"))) return "Falta el saldo de facturas por pagar.";
   for (const [word, category] of [["logistica", "Logística"], ["marketing", "Marketing"], ["alquiler", "Alquiler"]] as const) {
-    if (text.includes(word) && !plan.metrics.some((metric) => metric.source === "expenseEntries" && metric.filters.some((filter) => filter.field === "category" && filter.value === category))) return `Falta filtrar el gasto de ${category.toLowerCase()} solicitado.`;
+    if (!wantsCategories(intent) && text.includes(word) && !plan.metrics.some((metric) => metric.source === "expenseEntries" && metric.filters.some((filter) => filter.field === "category" && filter.value === category))) return `Falta filtrar el gasto de ${category.toLowerCase()} solicitado.`;
   }
-  if (/comisiones?/.test(text) && /nomina|planilla/.test(text) && !plan.metrics.some((metric) => metric.source === "payrollCostLines" && metric.filters.some((filter) => filter.field === "category" && filter.value === "Comisiones"))) return "Falta filtrar las comisiones de nómina.";
-  if (/horas? extras?/.test(text) && /nomina|planilla/.test(text) && !plan.metrics.some((metric) => metric.source === "payrollCostLines" && metric.filters.some((filter) => filter.field === "category" && filter.value === "Horas extra"))) return "Falta filtrar las horas extra de nómina.";
+  if (!wantsCategories(intent) && /comisiones?/.test(text) && /nomina|planilla/.test(text) && !plan.metrics.some((metric) => metric.source === "payrollCostLines" && metric.filters.some((filter) => filter.field === "category" && filter.value === "Comisiones"))) return "Falta filtrar las comisiones de nómina.";
+  if (!wantsCategories(intent) && /horas? extras?/.test(text) && /nomina|planilla/.test(text) && !plan.metrics.some((metric) => metric.source === "payrollCostLines" && metric.filters.some((filter) => filter.field === "category" && filter.value === "Horas extra"))) return "Falta filtrar las horas extra de nómina.";
   return null;
 }
 
 function computedRows(plan: MultiBusinessPlan, provider: ErpReadProvider, today: string) {
-  return plan.metrics.map((metric, index) => {
-    const subplan: BusinessPlan = { source: metric.source, period: "all", month: plan.month, measures: [{ field: metric.field, label: metric.label }], filters: metric.filters, view: "summary", limit: 30, title: metric.label };
+  return plan.metrics.flatMap((metric, index) => {
+    const subplan: BusinessPlan = { source: metric.source, period: "all", month: plan.month, measures: [{ field: metric.field, label: metric.label }], filters: metric.filters, groupBy: metric.groupBy, view: metric.groupBy ? "table" : "summary", limit: 30, title: metric.label };
     const result = executeBusinessPlan(subplan, provider, today);
+    if (!result.rows.length) throw new Error("Una de las medidas no tiene registros en el mismo mes; no se sustituyó por otro período.");
+    if (metric.groupBy) return result.grouped.map((row, groupIndex) => ({ id: `${index + 1}-${groupIndex}`, name: `${String(row[metric.groupBy!])} · ${moduleLabels[metric.source] ?? metric.source}`, value: Number(row[metric.field]), records: result.rows.filter((record) => record[metric.groupBy!] === row[metric.groupBy!]).length, basis: basis[metric.source] ?? metric.source, module: moduleLabels[metric.source] ?? metric.source, source: metric.source }));
     return { id: String(index + 1), name: canonicalLabel(metric), value: Number(result.totals[metric.field]), records: result.rows.length, basis: basis[metric.source] ?? metric.source, module: moduleLabels[metric.source] ?? metric.source, source: metric.source };
   });
 }
@@ -174,19 +221,22 @@ export function buildMultiBusinessSpec(plan: MultiBusinessPlan, intent: string, 
   const issue = validateMultiBusinessPlan(plan, intent, provider);
   if (issue) throw new Error(issue);
   const rows = computedRows(plan, provider, today);
+  if (plan.view === "pie" && (rows.length > 12 || rows.some((row) => row.value < 0) || rows.reduce((sum, row) => sum + row.value, 0) <= 0)) throw new Error("La tarta requiere hasta 12 categorías, importes no negativos y un total positivo.");
   if (rows.some((row) => !row.records)) throw new Error("Una de las medidas no tiene registros en el mismo mes; no se sustituyó por otro período.");
   const numerator = plan.derived ? rows[plan.derived.numerator] : null;
   const denominator = plan.derived ? rows[plan.derived.denominator] : null;
   if (denominator && denominator.value === 0) throw new Error("El denominador es cero; no existe un porcentaje verificable.");
   const evidence = plan.derived ? rows.map((row, index) => ({ ...row, role: index === plan.derived!.numerator ? "Numerador" : "Denominador" })) : rows;
-  const showChart = !plan.derived || /grafic|barras?|visualiza/.test(normalizeErpQuestion(intent));
+  const showChart = plan.view !== "table" && (!plan.derived || /grafic|barras?|visualiza/.test(normalizeErpQuestion(intent)));
+  const composition = plan.view === "pie";
+  const total = rows.reduce((sum, row) => sum + row.value, 0);
   const month = plan.month;
   const element = (type: string, props: Record<string, unknown>): DashboardElement => ({ type, props, children: [] });
   return { root: "root", state: { multiBusiness: { plan, source: "demo", today } }, elements: {
     root: { type: "AnalysisGrid", props: { title: plan.title, subtitle: `${month} · importes en RD$ de fuentes distintas · datos simulados`, periodLabel: month }, children: [...(plan.derived ? ["ratio"] : []), ...(showChart ? ["chart"] : []), "records"] },
     ...(numerator && denominator ? { ratio: element("MetricCard", { label: `${numerator.name} como proporción de ${denominator.name.toLowerCase()}`, value: `${(numerator.value / denominator.value * 100).toFixed(2)}%`, tone: "neutral", helper: `${new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(numerator.value)} ÷ ${new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(denominator.value)} × 100`, span: "wide" }) } : {}),
-    ...(showChart ? { chart: element("BarChartCard", { title: "Comparación entre áreas", description: "Mismo mes y moneda; cada barra conserva su definición contable. No son partes de un único total.", data: rows, xKey: "name", series: [{ key: "value", label: "Importe", format: "dop" }], format: "dop", horizontal: true, span: "wide" }) } : {}),
-    records: element("DataTable", { title: "Base de cada medida", description: "Origen, definición y número de registros usados para cada importe", data: evidence, columns: [...(plan.derived ? [{ key: "role", label: "Fórmula" }] : []), { key: "name", label: "Medida" }, { key: "value", label: "Importe", format: "dop" }, { key: "basis", label: "Base de cálculo" }, { key: "records", label: "Registros" }, { key: "module", label: "Módulo" }], currency: "DOP", span: "wide" }),
+    ...(showChart ? { chart: composition ? element("PieChartCard", { title: "Composición de los costos solicitados", description: "Gastos operativos y nómina del mismo mes · categorías sin duplicar · datos simulados", data: rows, nameKey: "name", valueKey: "value", format: "dop", unitLabel: "Total de costos seleccionados", span: "wide" }) : element("BarChartCard", { title: "Comparación entre áreas", description: "Mismo mes y moneda; cada barra conserva su definición contable. No son partes de un único total.", data: rows, xKey: "name", series: [{ key: "value", label: "Importe", format: "dop" }], format: "dop", horizontal: true, span: "wide" }) } : {}),
+    records: element("DataTable", { title: "Base de cada medida", description: "Origen, definición y número de registros usados para cada importe", data: composition ? evidence.map((row) => ({ ...row, share: row.value / total * 100 })) : evidence, columns: [...(plan.derived ? [{ key: "role", label: "Fórmula" }] : []), { key: "name", label: "Medida" }, { key: "value", label: "Importe", format: "dop" }, ...(composition ? [{ key: "share", label: "% del total seleccionado", format: "percent" }] : []), { key: "basis", label: "Base de cálculo" }, { key: "records", label: "Registros" }, { key: "module", label: "Módulo" }], currency: "DOP", ...(composition ? { total } : {}), span: "wide" }),
   } };
 }
 

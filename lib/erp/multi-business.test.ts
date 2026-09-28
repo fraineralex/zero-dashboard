@@ -4,6 +4,7 @@ import { buildBusinessSpec } from "@/lib/erp/business-question";
 import { demoErpProvider, demoToday } from "@/lib/erp/demo";
 import { buildMultiBusinessSpec, isMultiBusinessQuestion, requestedBusinessRatio, requestedComparisonMonth, validateMultiBusinessPlan, type MultiBusinessPlan } from "@/lib/erp/multi-business";
 import { validateCanvasDesign } from "@/lib/dashboard/design-system";
+import { dashboardCatalog } from "@/lib/dashboard/catalog";
 
 describe("cross-module business plan", () => {
   const intent = "Compara costo de nómina vs gastos generales este mes";
@@ -11,6 +12,74 @@ describe("cross-module business plan", () => {
     { source: "payrollRuns", field: "employerCost", label: "Costo de nómina", filters: [] },
     { source: "expenseEntries", field: "amount", label: "Gastos generales", filters: [] },
   ] };
+
+  it("unifies categories from two independently queried sources into the requested pie", () => {
+    const question = "Gráfico de tarta de gastos operativos y componentes de nómina este mes";
+    const selected: MultiBusinessPlan = { month: plan.month, view: "pie", title: "Gastos operativos y componentes de nómina", metrics: [
+      { source: "expenseEntries", field: "amount", label: "Gastos operativos", filters: [], groupBy: "category" },
+      { source: "payrollCostLines", field: "amount", label: "Componentes de nómina", filters: [], groupBy: "category" },
+    ] };
+    expect(isMultiBusinessQuestion(question)).toBe(true);
+    expect(validateMultiBusinessPlan(selected, question)).toBeNull();
+    const spec = buildMultiBusinessSpec(selected, question);
+    const rows = spec.elements.chart.props.data as { name: string; source: string; value: number }[];
+    expect(spec.elements.chart.type).toBe("PieChartCard");
+    expect(rows).toHaveLength(10);
+    expect(rows.filter((row) => row.source === "expenseEntries").reduce((sum, row) => sum + row.value, 0)).toBe(149000);
+    const payroll = demoErpProvider.list("payrollRuns").find((row) => row.period === plan.month)!;
+    expect(rows.filter((row) => row.source === "payrollCostLines").reduce((sum, row) => sum + row.value, 0)).toBe(payroll.employerCost);
+    expect(spec.elements.records.props.total).toBe(149000 + Number(payroll.employerCost));
+    expect((spec.elements.records.props.data as { share: number }[]).reduce((sum, row) => sum + row.share, 0)).toBeCloseTo(100);
+    expect(rows.some((row) => row.name === "Comisiones · Nómina")).toBe(true);
+    expect(rows.some((row) => row.name === "Servicios · Gastos")).toBe(true);
+    expect(validateCanvasDesign(spec)).toBeNull();
+    expect(dashboardCatalog.validate(spec).success).toBe(true);
+    expect(requestFidelityIssue(question, spec)).toBeNull();
+    const original = "grafico de tarta que distribuya las categorias de gastos e nominas. sario, comisiones, horas extra, impuestos, etc";
+    expect(isMultiBusinessQuestion(original)).toBe(true);
+    expect(validateMultiBusinessPlan(selected, original)).toBeNull();
+    expect(requestFidelityIssue(original, buildMultiBusinessSpec(selected, original))).toBeNull();
+    expect(validateMultiBusinessPlan({ ...selected, metrics: selected.metrics.map((metric) => ({ ...metric, groupBy: undefined })) }, question)).toContain("desglose");
+    expect(requestFidelityIssue(question, buildBusinessSpec({ source: "payrollCostLines", period: "thisMonth", groupBy: "category", measures: [{ field: "amount", label: "Nómina" }], view: "pie", limit: 20, title: "Solo nómina" }))).toContain("módulos");
+  });
+
+  it("honors an explicit table even when both modules have prepared chart views", () => {
+    const question = "Tabla de gastos generales y costo de nómina este mes";
+    const selected: MultiBusinessPlan = { ...plan, view: "table" };
+    expect(isMultiBusinessQuestion(question)).toBe(true);
+    expect(validateMultiBusinessPlan(selected, question)).toBeNull();
+    const spec = buildMultiBusinessSpec(selected, question);
+    expect(spec.elements.root.children).toEqual(["records"]);
+    expect(spec.elements.chart).toBeUndefined();
+    expect((spec.elements.records.props.data as { source: string }[]).map((row) => row.source)).toEqual(["payrollRuns", "expenseEntries"]);
+    expect(requestFidelityIssue(question, spec)).toBeNull();
+    expect(validateMultiBusinessPlan(plan, question)).toContain("visualización");
+  });
+
+  it("detects overlapping payroll components across physical tables before drawing a pie", () => {
+    const question = "Tarta de costo de nómina y gastos generales este mes";
+    const overlap: MultiBusinessPlan = { ...plan, view: "pie", metrics: [...plan.metrics, { source: "payrollCostLines", field: "amount", label: "Otra nómina", filters: [] }] };
+    expect(validateMultiBusinessPlan(overlap, question)).toContain("duplicaría");
+    const grossOverlap: MultiBusinessPlan = { ...plan, view: "pie", metrics: [...plan.metrics, { source: "payrollRuns", field: "gross", label: "Bruto", filters: [] }] };
+    expect(validateMultiBusinessPlan(grossOverlap, question)).toContain("duplicaría");
+    const wrongBasis: MultiBusinessPlan = { ...plan, view: "pie", metrics: [plan.metrics[0], { source: "salesOrders", field: "amount", label: "Ventas", filters: [] }] };
+    expect(validateMultiBusinessPlan(wrongBasis, question)).toContain("misma base");
+    const paymentBasis: MultiBusinessPlan = { ...plan, view: "pie", metrics: [plan.metrics[0], { source: "payrollTaxPayments", field: "amount", label: "Pagos", filters: [] }] };
+    expect(validateMultiBusinessPlan(paymentBasis, question)).toContain("misma base");
+    expect(validateMultiBusinessPlan({ ...plan, view: "pie" }, question)).toBeNull();
+  });
+
+  it("rejects absent-month data, negative pie slices and altered source-backed values", () => {
+    const question = "Tarta de costo de nómina y gastos generales este mes";
+    const selected: MultiBusinessPlan = { ...plan, view: "pie" };
+    const emptyProvider = { list: () => [] };
+    expect(() => buildMultiBusinessSpec(selected, question, emptyProvider)).toThrow("no tiene registros");
+    const negativeProvider = { list: (source: Parameters<typeof demoErpProvider.list>[0]) => demoErpProvider.list(source).map((row) => source === "expenseEntries" ? { ...row, amount: -1 } : row) };
+    expect(() => buildMultiBusinessSpec(selected, question, negativeProvider)).toThrow("no negativos");
+    const spec = buildMultiBusinessSpec(selected, question);
+    (spec.elements.chart.props.data as { value: number }[])[0].value++;
+    expect(requestFidelityIssue(question, spec)).toContain("no coinciden");
+  });
 
   it("compares two independently sourced measures in the same month", () => {
     expect(isMultiBusinessQuestion(intent)).toBe(true);

@@ -109,7 +109,7 @@ describe("business questions preserve measures, scope and supporting records", (
     "grafico de tarta que distribuya las categorias de gastos e nominas. sario, comisiones, horas extra, impuestos, etc",
     "Gráfico de torta del costo de nómina: salarios, comisiones, horas extra e impuestos",
     "Distribución de gastos de nómina por categoría",
-  ])("composes a faithful payroll-cost breakdown for %s", (intent) => {
+  ])("preserves payroll components and checks the full source scope for %s", (intent) => {
     const plan = planBusinessQuestion(intent)!;
     expect(plan).toMatchObject({ source: "payrollCostLines", groupBy: "category", view: "pie", period: "thisMonth" });
     const spec = buildBusinessSpec(plan);
@@ -121,8 +121,10 @@ describe("business questions preserve measures, scope and supporting records", (
     const rows = spec.elements.records.props.data as { category: string; amount: number; share: number }[];
     expect(rows).toHaveLength(5);
     expect(rows.reduce((sum, row) => sum + row.share, 0)).toBeCloseTo(100);
-    expect(requestFidelityIssue(intent, spec)).toBeNull();
-    expect(requestFidelityIssue(intent, buildBusinessSpec({ source: "expenseEntries", period: "thisMonth", groupBy: "category", measures: [{ field: "amount", label: "Gastos registrados" }], view: "pie", limit: 20, title: "Gastos por categoría" }))).toContain("consulta de negocio");
+    const mixedSources = intent.includes("gastos e nominas");
+    if (mixedSources) expect(requestFidelityIssue(intent, spec)).toContain("módulos solicitados");
+    else expect(requestFidelityIssue(intent, spec)).toBeNull();
+    expect(requestFidelityIssue(intent, buildBusinessSpec({ source: "expenseEntries", period: "thisMonth", groupBy: "category", measures: [{ field: "amount", label: "Gastos registrados" }], view: "pie", limit: 20, title: "Gastos por categoría" }))).toContain(mixedSources ? "módulos solicitados" : "consulta de negocio");
   });
 
   it("reconciles each monthly payroll component ledger with gross pay and employer contributions", () => {
