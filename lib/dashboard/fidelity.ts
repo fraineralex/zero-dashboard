@@ -12,6 +12,7 @@ import { requestedMatrixView } from "@/lib/erp/source-discovery";
 import { requestedOrderMode, requestedBusinessOrder, requestedRankingDimension } from "@/lib/erp/business-order";
 import { measureRatioRequestIssue } from "@/lib/erp/measure-ratio";
 import { extractAnalyticalViews, splitAnalyticalRequest } from "@/lib/dashboard/compound";
+import { measureDifferenceRequestIssue } from "@/lib/erp/measure-difference";
 
 const normalize = normalizeErpQuestion;
 const rows = (element: DashboardElement | undefined) => Array.isArray(element?.props.data) ? element.props.data as Record<string, unknown>[] : [];
@@ -37,6 +38,8 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
   const businessPlan = (spec.state?.business as { plan?: BusinessPlan } | undefined)?.plan;
   const ratioIssue = measureRatioRequestIssue(businessPlan, intent);
   if (ratioIssue) return ratioIssue;
+  const differenceIssue = measureDifferenceRequestIssue(businessPlan, intent);
+  if (differenceIssue) return differenceIssue;
   const orderMode = requestedOrderMode(intent);
   const hasValidatedLegacyRanking = Object.values(spec.elements).some((element) => element.type === "CustomerRanking" || element.type === "BillingLedger");
   if (orderMode && (businessPlan || ["lowest", "earliest"].includes(orderMode) && !hasValidatedLegacyRanking)) {

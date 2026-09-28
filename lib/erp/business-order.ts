@@ -16,7 +16,7 @@ export function requestedOrderMode(intent: string): "lowest" | "highest" | "earl
 export function requestedBusinessOrder(intent: string, plan: BusinessPlan): BusinessOrder | undefined {
   const mode = requestedOrderMode(intent);
   if (!mode) return undefined;
-  if (mode === "lowest" || mode === "highest") return { field: plan.derived ? "ratioPercent" : plan.measures[0].as ?? plan.measures[0].field, direction: mode === "lowest" ? "asc" : "desc" };
+  if (mode === "lowest" || mode === "highest") return { field: plan.derived ? plan.derived.kind : plan.measures[0].as ?? plan.measures[0].field, direction: mode === "lowest" ? "asc" : "desc" };
   const field = plan.source === "posTickets" ? "soldAt" : ["payrollRuns", "payrollCostLines", "payrollCostAllocations", "payrollTaxPayments"].includes(plan.source) ? "period" : "date";
   return { field, direction: mode === "earliest" ? "asc" : "desc" };
 }

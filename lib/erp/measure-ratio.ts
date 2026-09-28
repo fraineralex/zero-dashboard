@@ -27,7 +27,7 @@ export function isMeasureRatioQuestion(intent: string): boolean {
 
 export function measureRatioRequestIssue(plan: BusinessPlan | undefined, intent: string): string | null {
   if (!isMeasureRatioQuestion(intent)) return null;
-  if (!plan?.derived) return "La solicitud requiere un porcentaje calculado entre dos medidas, no sus importes separados.";
+  if (plan?.derived?.kind !== "ratioPercent") return "La solicitud requiere un porcentaje calculado entre dos medidas, no sus importes separados.";
   const text = normalizeErpQuestion(intent);
   const ratio = plan.derived;
   const numerator = plan.measures.find((measure) => (measure.as ?? measure.field) === ratio.numerator);
