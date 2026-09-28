@@ -14,8 +14,10 @@ const aliases: [BusinessFamily, RegExp][] = [
 
 export function withoutCalendarAnnotations(expression: string): string {
   return normalizeErpQuestion(expression)
+    .replace(/\bventas? pos\b/g, "pos")
+    .replace(/\bdel\s+\d{1,2}\s+al\s+\d{1,2}\s+de\s+(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\s+(?:de\s+)?20\d{2}\b/g, "")
     .replace(/\b20\d{2}-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?\b/g, "")
-    .replace(/\bultimos?\s+\d+\s+meses\b/g, "")
+    .replace(/\bultimos?\s+\d+\s+(?:meses|dias)\b/g, "")
     .replace(/\b(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\s+(?:de\s+)?20\d{2}\b/g, "");
 }
 
