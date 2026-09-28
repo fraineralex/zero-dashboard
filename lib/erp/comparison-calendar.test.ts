@@ -26,6 +26,7 @@ describe("cross-module daily and weekly composition", () => {
     expect(rows.find((row) => row.month === date)?.measure1).toBe(demoErpProvider.list("purchaseOrders").filter((row) => row.date === date).reduce((sum, row) => sum + Number(row.amount), 0));
     expect(spec.elements.records.props.columns).toContainEqual({ key: "month", label: "Día" });
     expect(spec.elements.chart.props.series).toHaveLength(2);
+    expect((spec.elements.records.props.data as { records: number }[])[0].records).toBeGreaterThan(0);
     expect(requestFidelityIssue(intent, spec)).toBeNull();
     expect(dashboardCatalog.validate(spec).success).toBe(true);
     expect(validateCanvasDesign(spec)).toBeNull();

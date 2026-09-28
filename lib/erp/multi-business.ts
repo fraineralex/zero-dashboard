@@ -384,12 +384,13 @@ function buildMonthlySpec(plan: MultiBusinessPlan, provider: ErpReadProvider, to
   }));
   const data = results.map(({ month, rows }) => ({ month, ...Object.fromEntries([...definitions.values()].map((definition, index) => [`measure${index}`, rows.find((row) => row.id === definition.id)?.value ?? null])) }));
   const gaps = evidence.filter((row) => !row.records).length;
+  if (plan.calendar) evidence.sort((a, b) => Number(Boolean(b.records)) - Number(Boolean(a.records)) || a.month.localeCompare(b.month));
   const showChart = plan.view !== "table";
   const element = (type: string, props: Record<string, unknown>): DashboardElement => ({ type, props, children: [] });
   return { root: "root", state: { multiBusiness: { plan, source: "demo", today } }, elements: {
     root: { type: "AnalysisGrid", props: { title: plan.title, subtitle: `${period} · series por ${label.toLowerCase()} en RD$ · datos simulados`, periodLabel: period }, children: [...(showChart ? ["chart"] : []), "records"] },
     ...(showChart ? { chart: element(plan.view === "bar" ? "BarChartCard" : "LineChartCard", { title: `Evolución por ${label.toLowerCase()} entre áreas`, description: `Cada serie conserva su definición contable.${plan.calendar?.grain === "week" ? " Semanas recortadas al intervalo solicitado." : ""}${gaps ? ` ${gaps} celdas sin registros: se muestran como huecos, no como cero.` : " Mismos intervalos y moneda."}`, data, xKey: "month", series, format: "dop", span: "wide" }) } : {}),
-    records: element("DataTable", { title: `Importes y cobertura por ${label.toLowerCase()}`, description: "Un importe vacío indica ausencia de registros, no actividad cero. No se suman bases contables distintas.", data: evidence, columns: [{ key: "month", label }, { key: "name", label: "Medida" }, { key: "value", label: "Importe", format: "dop" }, { key: "coverage", label: "Cobertura" }, { key: "records", label: "Registros" }, { key: "basis", label: "Base de cálculo" }], currency: "DOP", span: "wide" }),
+    records: element("DataTable", { title: `Importes y cobertura por ${label.toLowerCase()}`, description: `${plan.calendar ? "Importes con registros primero; los intervalos sin datos se conservan al final. " : ""}Un importe vacío indica ausencia de registros, no actividad cero. No se suman bases contables distintas.`, data: evidence, columns: [{ key: "month", label }, { key: "name", label: "Medida" }, { key: "value", label: "Importe", format: "dop" }, { key: "coverage", label: "Cobertura" }, { key: "records", label: "Registros" }, { key: "basis", label: "Base de cálculo" }], currency: "DOP", span: "wide" }),
   } };
 }
 

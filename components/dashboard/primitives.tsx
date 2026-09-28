@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { analyticalSeriesColor } from "@/lib/dashboard/chart-palette";
 import { formatValue } from "@/lib/dashboard/value-format";
 import { signedBarDomain } from "@/lib/dashboard/chart-domain";
+import { needsVisibleLinePoints, normalizedSeriesValues } from "@/lib/dashboard/chart-series";
 import { horizontalBarLayout } from "@/lib/dashboard/bar-layout";
 import { mobileTableRecord, type TableColumn, type TablePresentation } from "@/lib/dashboard/table-presentation";
 import { useDashboardStore } from "@/store/dashboard-store";
@@ -70,18 +71,10 @@ export function LineChartCard({ props }: { props: BaseCardProps & { data: ChartR
   const formats = new Set(props.series.map((item) => item.format ?? props.format ?? "number"));
   const normalized = formats.size > 1;
   const normalizedKeys = new Map(props.series.map((item) => [item.key, `${item.key}Normalized`]));
-  const ranges = new Map(props.series.map((item) => {
-    const values = props.data.map((row) => Number(row[item.key] ?? 0));
-    return [item.key, { min: Math.min(...values), max: Math.max(...values) }];
-  }));
-  const chartData = normalized ? props.data.map((row) => ({
+  const normalizedColumns = new Map(props.series.map((item) => [item.key, normalizedSeriesValues(props.data, item.key)]));
+  const chartData = normalized ? props.data.map((row, index) => ({
     ...row,
-    ...Object.fromEntries(props.series.map((item) => {
-      const current = Number(row[item.key] ?? 0);
-      const range = ranges.get(item.key)!;
-      const spread = range.max - range.min;
-      return [normalizedKeys.get(item.key)!, spread ? Number((((current - range.min) / spread) * 100).toFixed(2)) : 50];
-    })),
+    ...Object.fromEntries(props.series.map((item) => [normalizedKeys.get(item.key)!, normalizedColumns.get(item.key)![index]])),
   })) : props.data;
   const displaySeries = props.series.map((item) => ({ ...item, displayKey: normalized ? normalizedKeys.get(item.key)! : item.key }));
   const displayConfig = Object.fromEntries(displaySeries.map((item, index) => [item.displayKey, { label: item.label, color: analyticalSeriesColor(index) }]));
@@ -97,7 +90,7 @@ export function LineChartCard({ props }: { props: BaseCardProps & { data: ChartR
             <YAxis yAxisId="left" domain={normalized ? [0, 100] : undefined} tickLine={false} axisLine={false} width={normalized ? 42 : axisWidth(leftSeries?.format ?? props.format)} tickFormatter={(value) => normalized ? `${Math.round(value)}` : formatValue(value, leftSeries?.format ?? props.format)} />
             {!normalized && rightSeries ? <YAxis yAxisId="right" orientation="right" tickLine={false} axisLine={false} width={axisWidth(rightSeries.format)} tickFormatter={(value) => formatValue(value, rightSeries.format)} /> : null}
             <ChartTooltip cursor={{ stroke: "var(--border-strong)", strokeDasharray: "3 3" }} content={<ChartTooltipContent formatter={(value, name, item) => { const source = props.series.find((series) => series.label === name); const actual = normalized && source ? item.payload?.[source.key] : value; return formatValue(actual as string | number, source?.format ?? props.format); }} />} />
-            {displaySeries.map((series, index) => <Line key={series.key} name={series.label} yAxisId={normalized ? "left" : series.axis ?? "left"} dataKey={series.displayKey} type="monotone" stroke={`var(--color-${series.displayKey})`} strokeWidth={index === 0 ? 2.2 : 1.8} strokeDasharray={index > 2 ? "4 3" : undefined} dot={chartData.filter((row) => row[series.displayKey] != null).length <= 2 ? { r: 3.5, strokeWidth: 1 } : false} activeDot={{ r: 3 }} isAnimationActive={false} />)}
+            {displaySeries.map((series, index) => <Line key={series.key} name={series.label} yAxisId={normalized ? "left" : series.axis ?? "left"} dataKey={series.displayKey} type="monotone" stroke={`var(--color-${series.displayKey})`} strokeWidth={index === 0 ? 2.2 : 1.8} strokeDasharray={index > 2 ? "4 3" : undefined} dot={needsVisibleLinePoints(chartData, series.displayKey) ? { r: 3.5, strokeWidth: 1 } : false} activeDot={{ r: 3 }} isAnimationActive={false} />)}
             {props.series.length > 1 ? <ChartLegend verticalAlign="top" /> : null}
           </LineChart>
         </ChartContainer>
