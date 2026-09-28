@@ -1,4 +1,5 @@
 const baseUrl = (process.argv[2] ?? "https://zero-dashboard-m1cm.vercel.app").replace(/\/$/, "");
+const scenarioFilter = process.argv[3]?.toLowerCase();
 const today = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "America/Santo_Domingo",
   year: "numeric",
@@ -100,6 +101,30 @@ const scenarios = [
       assert(Array.isArray(rows) && rows.length === 3, "chart values must have an auditable basis table");
     },
   },
+  {
+    name: "late attendance today with employee identity",
+    intent: "Tabla de empleados que llegaron tarde hoy con nombre y departamento",
+    verify(spec) {
+      const rows = findBlock(spec, "DataTable")?.props.data;
+      assert(Array.isArray(rows) && rows.length > 0, "expected late attendance records for today");
+      assert(rows.every((row) => row.date === today && row.status === "Tardanza"), "result must contain only today's late arrivals");
+      assert(rows.every((row) => row.employee && row.department), "each attendance record must identify employee and department");
+    },
+  },
+  {
+    name: "sales joined to current stock by product",
+    intent: "Tabla por producto de unidades vendidas este mes y existencias actuales",
+    verify(spec) {
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      const columns = table?.props.columns;
+      assert(Array.isArray(rows) && rows.length > 0, "expected products with sales and current stock");
+      assert(Array.isArray(columns) && columns.some((column) => column.key === "stockAvailable"), "the table must include the current stock snapshot");
+      assert(columns.some((column) => /unidades/i.test(String(column.label))), "the table must preserve requested sales units");
+      assert(rows.every((row) => row.product && Number.isFinite(Number(row.quantity)) && Number.isFinite(Number(row.stockAvailable))), "each row must identify a product and both measures");
+      assert(new Set(rows.map((row) => row.product)).size === rows.length, "the product-level join must not duplicate product rows");
+    },
+  },
 ];
 
 function assert(condition, message) {
@@ -126,13 +151,25 @@ async function runScenario(scenario) {
   const events = body.split("\n").filter(Boolean).map((line) => JSON.parse(line));
   const complete = events.findLast((event) => event.type === "complete");
   assert(complete?.spec?.elements, `${scenario.name}: no completed dashboard spec returned`);
-  scenario.verify(complete.spec);
+  try {
+    scenario.verify(complete.spec);
+  } catch (error) {
+    const summary = Object.values(complete.spec.elements).map((block) => {
+      const rows = block.props?.data;
+      const columns = block.props?.columns;
+      return { type: block.type, title: block.props?.title, message: String(block.props?.body ?? block.props?.description ?? "").slice(0, 180) || undefined, rowCount: Array.isArray(rows) ? rows.length : undefined, columnLabels: Array.isArray(columns) ? columns.map((column) => column.label) : undefined };
+    });
+    const diagnostics = events.filter((event) => event.diagnostics).map((event) => event.diagnostics);
+    throw new Error(`${error instanceof Error ? error.message : String(error)}; returned blocks: ${JSON.stringify(summary)}; planner diagnostics: ${JSON.stringify(diagnostics)}`);
+  }
   return complete.spec;
 }
 
-console.log(`Production ERP fidelity evals: ${baseUrl} (${today})`);
+const selectedScenarios = scenarios.filter((scenario) => !scenarioFilter || scenario.name.toLowerCase().includes(scenarioFilter));
+assert(selectedScenarios.length > 0, `no eval scenario matches filter: ${scenarioFilter}`);
+console.log(`Production ERP fidelity evals: ${baseUrl} (${today})${scenarioFilter ? ` · filter=${scenarioFilter}` : ""}`);
 let failures = 0;
-for (const scenario of scenarios) {
+for (const scenario of selectedScenarios) {
   try {
     await runScenario(scenario);
     console.log(`PASS ${scenario.name}`);
@@ -141,5 +178,5 @@ for (const scenario of scenarios) {
     console.error(`FAIL ${scenario.name}: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
-console.log(`${scenarios.length - failures}/${scenarios.length} scenarios passed`);
+console.log(`${selectedScenarios.length - failures}/${selectedScenarios.length} scenarios passed`);
 if (failures) process.exitCode = 1;

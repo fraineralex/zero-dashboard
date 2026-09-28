@@ -53,4 +53,12 @@ describe("generated plans retain all requested grouping dimensions", () => {
     expect(validateBusinessRequest(pos, "Tabla de cobros por cajera y método de pago este mes")).toBeNull();
     expect(validateBusinessRequest(pos, "Tabla de cobros por cajera este mes")).toContain("segunda dimensión");
   });
+
+  it("accepts arrived-late wording only when both requested identity columns and the tardy filter are preserved", () => {
+    const request = "Tabla de empleados que llegaron tarde hoy con nombre y departamento";
+    const attendance: BusinessPlan = { source: "attendance", period: "today", filters: [{ field: "status", value: "Tardanza" }], measures: [{ field: "count", label: "Llegadas tarde" }], groupBy: "employee", seriesBy: "department", view: "table", limit: 30, title: "Llegadas tarde por empleado y departamento" };
+    expect(validateBusinessRequest(attendance, request)).toBeNull();
+    expect(validateBusinessRequest({ ...attendance, filters: [] }, request)).toContain("Falta filtrar las tardanzas");
+    expect(validateBusinessRequest({ ...attendance, seriesBy: undefined }, request)).toContain("dimensión");
+  });
 });

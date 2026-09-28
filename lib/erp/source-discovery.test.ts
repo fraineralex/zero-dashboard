@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { businessSources, discoverBusinessSources, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, looksLikeBusinessQuestion } from "@/lib/erp/source-discovery";
+import { businessSources, discoverBusinessSources, isLateArrivalQuestion, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, looksLikeBusinessQuestion, requestedBusinessDimensions } from "@/lib/erp/source-discovery";
 
 describe("semantic ERP source discovery", () => {
   it("separates payroll cost components from general operating expenses", () => {
@@ -41,5 +41,14 @@ describe("semantic ERP source discovery", () => {
     expect(isMonthlyPayrollDepartmentQuestion("Gráfico de tarta del costo de nómina por departamento este mes")).toBe(true);
     expect(discoverBusinessSources("Gráfico de tarta del costo de nómina por departamento este mes")).toEqual(["payrollCostAllocations"]);
     expect(discoverBusinessSources("Gráfico de tarta de nómina neta por departamento")).toEqual(["payroll"]);
+  });
+
+  it("recognizes natural late-arrival wording and explicitly requested employee columns", () => {
+    const intent = "Tabla de empleados que llegaron tarde hoy con nombre y departamento";
+    expect(isLateArrivalQuestion(intent)).toBe(true);
+    expect(discoverBusinessSources(intent)).toEqual(["attendance"]);
+    expect(requestedBusinessDimensions(intent)).toEqual(["employee", "department"]);
+    expect(requestedBusinessDimensions("Tabla de productos con SKU, nombre, stock disponible y mínimo")).not.toContain("employee");
+    expect(isLateArrivalQuestion("Listado de tardanzas por área esta semana")).toBe(true);
   });
 });

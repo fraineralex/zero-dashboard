@@ -51,13 +51,19 @@ export function requestedBusinessTimeGrain(intent: string): BusinessTimeGrain | 
   return undefined;
 }
 
-/** Only explicit breakdown dimensions, not entities merely mentioned in a request. */
+export function isLateArrivalQuestion(intent: string): boolean {
+  const text = normalizeErpQuestion(intent);
+  return /\b(?:tardanzas?\w*|llegadas?\s+tarde|llegaron\s+tarde|llegar\s+tarde)\b/.test(text);
+}
+
+/** Explicit breakdown dimensions and explicitly requested table identity columns. */
 export function requestedBusinessDimensions(intent: string): string[] {
   const text = normalizeErpQuestion(intent);
   const marker = text.match(/\bpor\b|cada|segun|desglos|distribu|repart|composicion/);
   const breakdown = marker ? text.slice(marker.index) : "";
+  const columns = text.match(/\b(?:con|incluye|incluyendo|que muestre|mostrando)\b(.+)$/)?.[1] ?? "";
   const aliases: [string, RegExp][] = [
-    ["department", /departamentos?/], ["category", /categorias?|rubros?|componentes?/],
+    ["employee", /nombres?|empleados?|trabajadores?|personas?/], ["department", /departamentos?/], ["category", /categorias?|rubros?|componentes?/],
     ["cashier", /cajer[oa]s?/], ["paymentMethod", /metodos? de pago|formas? de pago/],
     ["warehouse", /almacenes|almacen/], ["product", /productos?|articulos?/],
     ["customer", /clientes?/], ["supplier", /proveedor(?:es)?|suplidor(?:es)?/],
@@ -67,7 +73,10 @@ export function requestedBusinessDimensions(intent: string): string[] {
     ["year", /por ano|cada ano|anual/],
   ];
   const grain = requestedBusinessTimeGrain(intent);
-  return aliases.filter(([field, pattern]) => (!["period", "week", "quarter", "year"].includes(field) || Boolean(grain)) && pattern.test(["date", "period", "week", "quarter", "year"].includes(field) ? text : breakdown)).map(([field]) => field);
+  const dimensions = new Set(aliases.filter(([field, pattern]) => (!["period", "week", "quarter", "year"].includes(field) || Boolean(grain)) && pattern.test(["date", "period", "week", "quarter", "year"].includes(field) ? text : breakdown)).map(([field]) => field));
+  if (/\bnombres?\b/.test(columns) && (/\b(?:empleados?|trabajadores?|personas?|personal)\b/.test(text) || /\bdepartamentos?\b/.test(columns))) dimensions.add("employee");
+  if (/\b(?:departamentos?|areas?)\b/.test(columns)) dimensions.add("department");
+  return aliases.map(([field]) => field).filter((field) => dimensions.has(field));
 }
 
 export function isPayrollCostBreakdownQuestion(intent: string): boolean {
@@ -106,7 +115,7 @@ export function discoverBusinessSources(intent: string): ErpCollection[] {
   if (/gastos?|egresos?|desembolsos?/.test(text)) return ["expenseEntries"];
   if (/punto de venta|\bpos\b|tickets?|cajas? registrador/.test(text)) return ["posTickets"];
   if (/sin stock|inventario|existencias?|almac[eé]n(?:es)?/.test(text)) return ["stock"];
-  if (/asistencia|marcaciones?|ponches?|tardanzas?|llegad[oa]s? tarde|llegaron tarde|puntualidad/.test(text)) return ["attendance"];
+  if (/asistencia|marcaciones?|ponches?|puntualidad/.test(text) || isLateArrivalQuestion(intent)) return ["attendance"];
   if (/empleados?|trabajadores?/.test(text)) return ["payroll"];
   if (/productos?|articulos?|skus?/.test(text) && /vendid|ventas?/.test(text)) return ["salesLines"];
   if (/productos?|articulos?|skus?/.test(text)) return ["stock", "salesLines"];

@@ -15,7 +15,7 @@ import { isMeasureDifferenceQuestion, measureDifferenceRequestIssue } from "@/li
 import { isInventoryValueQuestion, rowProductRequestIssue } from "@/lib/erp/row-product";
 import { grossMarginRequestIssue, isGrossMarginQuestion, isGrossMarginPercentage, resolveSalesProfitabilityPlan } from "./sales-financials";
 import { accountingPieRequestIssue, requestedAccountingPie } from "./ratio-partition";
-import { businessSources, discoverBusinessSources, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, looksLikeBusinessQuestion, payrollCostDetailCategory, requestedBusinessDimensions, requestedBusinessTimeGrain, sourceDescriptions } from "@/lib/erp/source-discovery";
+import { businessSources, discoverBusinessSources, isLateArrivalQuestion, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, looksLikeBusinessQuestion, payrollCostDetailCategory, requestedBusinessDimensions, requestedBusinessTimeGrain, sourceDescriptions } from "@/lib/erp/source-discovery";
 
 const sourceNames = businessSources;
 const filterSchema = z.object({ field: z.string(), op: z.enum(["eq", "lt", "lte", "gt", "gte"]), value: z.union([z.string(), z.number()]) });
@@ -145,7 +145,7 @@ export function validateBusinessRequest(plan: BusinessPlan, intent: string): str
   if (/margen|rentabilidad|utilidad|ganancia/.test(text) && !isGrossMarginQuestion(intent)) return "Falta el cierre contable para calcular esa rentabilidad; la utilidad bruta por línea de venta no equivale a utilidad neta.";
   if (!isPayrollCostBreakdownQuestion(intent) && /gastos? por categor/.test(text) && (plan.source !== "expenseEntries" || plan.groupBy !== "category")) return "Falta agrupar los gastos reales por categoría.";
   if (!conditionalShare && /sin stock|agotad|sin existencias?/.test(text) && plan.source === "stock" && !plan.filters?.some((filter) => filter.field === "available" && filter.op === "eq" && filter.value === 0)) return "Falta filtrar los productos con disponibilidad cero.";
-  if (!conditionalShare && /tardanzas?|llegadas? tarde/.test(text) && plan.source === "attendance" && !plan.filters?.some((filter) => filter.field === "status" && filter.value === "Tardanza")) return "Falta filtrar las tardanzas.";
+  if (!conditionalShare && isLateArrivalQuestion(intent) && plan.source === "attendance" && !plan.filters?.some((filter) => filter.field === "status" && filter.value === "Tardanza")) return "Falta filtrar las tardanzas.";
   if (/clientes? que mas factur|factur.*por clientes?/.test(text) && !dimensions.includes("customer")) return "Falta agrupar facturas por cliente.";
   if (/consumid|aplicad|utilizad/.test(text) && plan.source === "creditNotes" && !plan.measures.some((measure) => measure.field === "appliedAmount")) return "Falta el importe consumido de las notas de crédito.";
   if (plan.comparePreviousMonth && !/crec|porcent|variacion|compar/.test(text)) return "La comparación mensual no fue solicitada.";
@@ -170,7 +170,7 @@ export function validateBusinessRequest(plan: BusinessPlan, intent: string): str
     // Only accept an equivalent calendar condition that cannot drop any record in the requested month.
     return monthRecords.length > 0 && monthRecords.every((row) => matchesBusinessFilters(row, [filter]));
   };
-  const unrequestedFilter = allFilters.find((filter) => !text.includes(normal(String(filter.value))) && !matchesRequestedMonth(filter) && !(filter.field === "status" && demoErpProvider.list(plan.source).some((row) => row.status === filter.value) && mentionsStatus(filter.value)) && !(filter.field === "basis" && filter.value === "Remuneración bruta" && /\bbrut[oa]\b/.test(text)) && !(filter.field === "status" && /pendient|por cobrar|vencid|atrasad|moros|tardanz|llegad.*tarde/.test(text)) && !(filter.field === "due" && /vencid|atrasad|moros/.test(text)) && !(filter.field === "available" && filter.value === 0 && /sin stock|agotad|sin existencias?/.test(text)));
+  const unrequestedFilter = allFilters.find((filter) => !text.includes(normal(String(filter.value))) && !matchesRequestedMonth(filter) && !(filter.field === "status" && demoErpProvider.list(plan.source).some((row) => row.status === filter.value) && mentionsStatus(filter.value)) && !(filter.field === "basis" && filter.value === "Remuneración bruta" && /\bbrut[oa]\b/.test(text)) && !(filter.field === "status" && (/pendient|por cobrar|vencid|atrasad|moros/.test(text) || filter.value === "Tardanza" && isLateArrivalQuestion(intent))) && !(filter.field === "due" && /vencid|atrasad|moros/.test(text)) && !(filter.field === "available" && filter.value === 0 && /sin stock|agotad|sin existencias?/.test(text)));
   if (unrequestedFilter) return `El plan añadió un filtro que el usuario no solicitó (${unrequestedFilter.field}/${unrequestedFilter.op ?? "eq"}).`;
   return null;
 }

@@ -222,6 +222,18 @@ describe("business questions preserve measures, scope and supporting records", (
     expect(records.every((row) => String(row.soldAt) >= range.from && String(row.soldAt) <= range.to && row.cashier && row.soldAtLocal)).toBe(true);
     expect(requestFidelityIssue(intent, buildErpSpec("facturas de clientes")!)).toContain("hora exacta");
   });
+
+  it("builds a named same-day late-arrival table with every requested identity column", () => {
+    const intent = "Tabla de empleados que llegaron tarde hoy con nombre y departamento";
+    const plan = planBusinessQuestion(intent)!;
+    expect(plan).toMatchObject({ source: "attendance", period: "today", filters: [{ field: "status", value: "Tardanza" }], groupBy: "employee", seriesBy: "department", view: "table" });
+    const spec = buildBusinessSpec(plan);
+    const table = Object.values(spec.elements).find((element) => element.type === "DataTable")!;
+    const rows = table.props.data as { employee: string; department: string; count: number }[];
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((row) => row.employee && row.department && row.count > 0)).toBe(true);
+    expect(requestFidelityIssue(intent, spec)).toBeNull();
+  });
   it.each([
     "porcentage de crecimiento de nomina del mes anterior respecto al mes actual",
     "Porcentaje de crecimiento de nómina del mes pasado al actual",

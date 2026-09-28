@@ -1,7 +1,7 @@
 import { demoErpProvider, demoToday, type ErpCollection, type ErpReadProvider, type ErpRecord } from "@/lib/erp/demo";
 import { erpFields } from "@/lib/erp/query";
 import { normalizeErpQuestion } from "@/lib/erp/question-language";
-import { discoverBusinessSources, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, payrollCostDetailCategory, requestedBusinessDimensions, requestedBusinessTimeGrain, type BusinessTimeGrain } from "@/lib/erp/source-discovery";
+import { discoverBusinessSources, isLateArrivalQuestion, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, payrollCostDetailCategory, requestedBusinessDimensions, requestedBusinessTimeGrain, type BusinessTimeGrain } from "@/lib/erp/source-discovery";
 import type { DashboardElement, DashboardSpec } from "@/types/analytics";
 import { requestedMatrixView } from "@/lib/erp/source-discovery";
 import { compareBusinessRows, requestedBusinessOrder, requestedOrderMode, type BusinessOrder } from "@/lib/erp/business-order";
@@ -169,7 +169,13 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
   const requestedGrain = requestedBusinessTimeGrain(intent);
   const sources = discoverBusinessSources(intent);
   if (requestedGrain && requestedGrain !== "day" && !(requestedGrain === "month" && sources.length === 1 && dateFields[sources[0]] === "period")) return null;
-  if (requestedBusinessDimensions(intent).length > 1) return null;
+  const requestedDimensions = requestedBusinessDimensions(intent);
+  if (isLateArrivalQuestion(intent) && /tabla|lista|nombre|departamento/.test(text) && requestedDimensions.includes("employee") && requestedDimensions.includes("department")) return {
+    source: "attendance", period: /\bhoy\b/.test(text) ? "today" : /\bayer\b/.test(text) ? "yesterday" : /este mes|mes actual/.test(text) ? "thisMonth" : "all",
+    measures: [{ field: "count", label: "Llegadas tarde" }], filters: [{ field: "status", value: "Tardanza" }],
+    groupBy: "employee", seriesBy: "department", view: "table", limit: 30, title: "Llegadas tarde por empleado y departamento",
+  };
+  if (requestedDimensions.length > 1) return null;
   if (isMonthlyPayrollDepartmentQuestion(intent)) return null;
   if (isPayrollCostBreakdownQuestion(intent)) return {
     source: "payrollCostLines", period: /mes anterior|mes pasado/.test(text) ? "previousMonth" : "thisMonth",
@@ -314,7 +320,7 @@ function planCompositionalQuestion(intent: string): BusinessPlan | null {
   if (wantsPie && aggregation !== "sum") return null;
   const filters: BusinessPlan["filters"] = [];
   if (source === "stock" && /sin stock|agotad|sin existencias?/.test(text)) filters.push({ field: "available", value: 0 });
-  if (source === "attendance" && /tardanz|tarde/.test(text)) filters.push({ field: "status", value: "Tardanza" });
+  if (source === "attendance" && isLateArrivalQuestion(intent)) filters.push({ field: "status", value: "Tardanza" });
   if (source === "creditNotes" && /aplicadas?|consumidas?/.test(text) && !/cuanto|monto|total/.test(text)) filters.push({ field: "status", value: "Aplicada" });
   const count = text.match(/\b(?:top|ultimos?|primeros?)\s+(\d{1,2})\s+(?:clientes?|tickets?|facturas?|registros?|productos?|proveedores?|ordenes?)\b/);
   const limit = count ? Number(count[1]) : 30;

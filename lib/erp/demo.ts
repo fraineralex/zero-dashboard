@@ -13,6 +13,7 @@ const products = ["Café tostado 1 kg", "Arroz premium 25 lb", "Aceite vegetal 1
 const date = (index: number) => `2026-09-${String(23 - index).padStart(2, "0")}`;
 export const demoToday = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santo_Domingo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const noteDate = (daysBefore: number) => `${demoToday.slice(0, 7)}-${String(Math.max(1, Number(demoToday.slice(-2)) - daysBefore)).padStart(2, "0")}`;
+const attendanceDate = (daysBefore: number) => new Date(Date.parse(`${demoToday}T12:00:00Z`) - daysBefore * 86_400_000).toISOString().slice(0, 10);
 const salesOrders = customers.map((customer, index) => ({ id: `SO-2026-${String(291 - index).padStart(4, "0")}`, date: date(index), customer, items: 2 + index % 8, amount: 32600 + (11 - index) * 10850, status: ["Por facturar", "Confirmada", "Entregada"][index % 3] }));
 const payroll = employees.map((employee, index) => ({ id: `EMP-${String(101 + index)}`, employee, department: ["Ventas", "Compras", "Contabilidad", "Almacén"][index % 4], gross: 42000 + (11 - index) * 2850, deductions: 3800 + index * 270, net: 38200 + (11 - index) * 2850 - index * 270, status: "Calculada" }));
 const payrollGross = payroll.reduce((sum, row) => sum + row.gross, 0);
@@ -126,7 +127,7 @@ const data: Record<ErpCollection, ErpRecord[]> = {
   payrollCostLines,
   payrollCostAllocations,
   payrollTaxPayments,
-  attendance: employees.map((employee, index) => ({ id: `ATT-${String(901 + index)}`, date: date(index), employee, department: ["Ventas", "Compras", "Contabilidad", "Almacén"][index % 4], checkIn: index % 4 === 0 ? "08:18" : "07:58", checkOut: "17:02", status: index % 4 === 0 ? "Tardanza" : "A tiempo" })),
+  attendance: employees.map((employee, index) => ({ id: `ATT-${String(901 + index)}`, date: attendanceDate(index), employee, department: ["Ventas", "Compras", "Contabilidad", "Almacén"][index % 4], checkIn: index % 4 === 0 ? "08:18" : "07:58", checkOut: "17:02", status: index % 4 === 0 ? "Tardanza" : "A tiempo" })),
 };
 
 export const demoErpProvider: ErpReadProvider = { list: (collection) => collection === "posTickets" ? currentPosTickets() : data[collection] };
