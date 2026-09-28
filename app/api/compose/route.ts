@@ -10,7 +10,7 @@ import { resolveCandidates } from "@/lib/dashboard/candidates";
 import { buildIntentSpec } from "@/lib/dashboard/specs";
 import { buildBusinessSpec } from "@/lib/erp/business-question";
 import { planBusinessWithLuna, shouldPlanBusinessWithLuna } from "@/lib/erp/luna-business-planner";
-import { buildMultiBusinessSpec, isMultiBusinessQuestion } from "@/lib/erp/multi-business";
+import { buildMultiBusinessSpec, deterministicBusinessRatioPlan, isMultiBusinessQuestion } from "@/lib/erp/multi-business";
 import { planMultiBusinessWithLuna } from "@/lib/erp/luna-multi-planner";
 import { deterministicCapabilityDecision, evaluateCapabilityDecision } from "@/lib/ui-memory/decision";
 import { findUiRecipe } from "@/lib/ui-memory/registry";
@@ -151,7 +151,8 @@ export async function POST(request: Request) {
       }
       if (multiBusiness) {
         let uiMemory = deterministicCapabilityDecision(memoryRecipe);
-        if (!apiKey) {
+        const deterministicPlan = deterministicBusinessRatioPlan(payload.intent);
+        if (!apiKey && !deterministicPlan) {
           const unavailable = unavailableSpec("Esta comparación necesita planificación semántica y el modelo no está configurado en este entorno.");
           send({ type: "step", spec: unavailable, diagnostics: { mode: "development-fallback", stopReason: "multi-business-planner-unavailable", uiMemory } });
           send({ type: "complete", spec: unavailable });
@@ -160,9 +161,10 @@ export async function POST(request: Request) {
         }
         try {
           const [plan, decision] = await Promise.all([
-            planMultiBusinessWithLuna(payload.intent, AbortSignal.timeout(24_000)),
+            deterministicPlan ?? planMultiBusinessWithLuna(payload.intent, AbortSignal.timeout(24_000)),
             (async () => {
               try {
+                if (!apiKey) return uiMemory;
                 const evaluate = experimental_createEvaluator({ model: "typesafe-ai/jev", apiKey, timeoutMs: 10_000 });
                 return await evaluateCapabilityDecision(payload.intent, memoryRecipe, evaluate, AbortSignal.timeout(4_500));
               } catch (error) {
@@ -175,7 +177,7 @@ export async function POST(request: Request) {
           const generated = buildMultiBusinessSpec(plan, payload.intent);
           const issue = validateCanvasDesign(generated) ?? requestFidelityIssue(payload.intent, generated);
           if (issue || !dashboardCatalog.validate(generated).success) throw new Error(issue ?? "Generated multi-business view failed catalog validation.");
-          send({ type: "step", spec: generated, diagnostics: { mode: "luna", stopReason: "validated-multi-business-plan", uiMemory } });
+          send({ type: "step", spec: generated, diagnostics: { mode: deterministicPlan ? "deterministic" : "luna", stopReason: deterministicPlan ? "validated-deterministic-ratio" : "validated-multi-business-plan", uiMemory } });
           send({ type: "complete", spec: generated });
         } catch (error) {
           logCompositionFailure("luna-multi-business-planning", error);

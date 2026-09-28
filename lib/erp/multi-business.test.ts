@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
 import { buildBusinessSpec } from "@/lib/erp/business-question";
 import { demoErpProvider, demoToday } from "@/lib/erp/demo";
-import { buildMultiBusinessSpec, isMultiBusinessQuestion, requestedBusinessRatio, requestedComparisonMonth, requestedSharedDimension, validateMultiBusinessPlan, type MultiBusinessPlan } from "@/lib/erp/multi-business";
+import { buildMultiBusinessSpec, deterministicBusinessRatioPlan, isMultiBusinessQuestion, requestedBusinessRatio, requestedComparisonMonth, requestedSharedDimension, validateMultiBusinessPlan, type MultiBusinessPlan } from "@/lib/erp/multi-business";
 import { validateCanvasDesign } from "@/lib/dashboard/design-system";
 import { dashboardCatalog } from "@/lib/dashboard/catalog";
 
@@ -145,6 +145,14 @@ describe("cross-module business plan", () => {
     expect(validateMultiBusinessPlan({ ...ratioPlan, derived: { kind: "ratioPercent", numerator: 1, denominator: 0 } }, question)).toContain("numerador");
     expect(validateMultiBusinessPlan({ ...ratioPlan, derived: undefined }, question)).toContain("proporción");
     expect(buildMultiBusinessSpec(ratioPlan, `Muéstrame un gráfico de barras: ${question}`).elements.chart.type).toBe("BarChartCard");
+
+    const deterministic = deterministicBusinessRatioPlan(`Este mes, ${question}. Muéstrame el cálculo.`)!;
+    expect(deterministic.metrics.map(({ source, field }) => [source, field])).toEqual([[
+      "payrollRuns", "employerCost",
+    ], ["salesLines", "subtotal"]]);
+    expect(deterministic.month).toBe(demoToday.slice(0, 7));
+    expect(validateMultiBusinessPlan(deterministic, `Este mes, ${question}. Muéstrame el cálculo.`)).toBeNull();
+    expect(requestFidelityIssue(`Este mes, ${question}. Muéstrame el cálculo.`, buildMultiBusinessSpec(deterministic, `Este mes, ${question}. Muéstrame el cálculo.`))).toBeNull();
   });
 
   it("preserves numerator and denominator when phrased in the opposite order", () => {

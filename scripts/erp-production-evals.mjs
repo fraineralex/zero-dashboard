@@ -55,7 +55,9 @@ const scenarios = [
   {
     name: "payroll company cost as a share of current-month sales",
     intent: "Este mes, ¿qué porcentaje de las ventas representa el costo total de nómina? Muéstrame el cálculo.",
-    verify(spec) {
+    verify(spec, events) {
+      const diagnostics = events.find((event) => event.diagnostics)?.diagnostics;
+      assert(diagnostics?.stopReason === "validated-deterministic-ratio", "the exact monthly ratio should be planned deterministically rather than varying with model output");
       const plan = spec.state?.multiBusiness?.plan;
       assert(plan?.month === today.slice(0, 7), "both measures must use the requested current month");
       assert(plan?.derived?.kind === "ratioPercent", "the request needs a calculated ratio, not separate amounts or payroll growth");

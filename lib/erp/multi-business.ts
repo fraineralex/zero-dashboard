@@ -94,6 +94,38 @@ export function requestedBusinessRatio(intent: string): { numerator: BusinessFam
   return numerator && denominator && numerator !== denominator ? { numerator, denominator } : null;
 }
 
+/** Deterministic plan for explicit, typed ratios; the model is reserved for ambiguous compositions. */
+export function deterministicBusinessRatioPlan(intent: string): MultiBusinessPlan | null {
+  const ratio = requestedBusinessRatio(intent);
+  if (!ratio || !isMultiBusinessQuestion(intent) || requestedComparisonCalendar(intent)) return null;
+  const month = requestedComparisonMonth(intent);
+  if (!month) return null;
+  const sources: Partial<Record<BusinessFamily, Pick<MultiBusinessMetric, "source" | "field" | "label">>> = {
+    payroll: { source: "payrollRuns", field: "employerCost", label: "Costo empresa de nómina" },
+    expenses: { source: "expenseEntries", field: "amount", label: "Gastos operativos registrados" },
+    billing: { source: "customerInvoices", field: "amount", label: "Facturación emitida" },
+    purchases: { source: "purchaseOrders", field: "amount", label: "Órdenes de compra" },
+    sales: { source: "salesLines", field: "subtotal", label: "Ventas registradas" },
+    pos: { source: "posTickets", field: "amount", label: "Ventas POS cobradas" },
+  };
+  const numerator = sources[ratio.numerator];
+  const denominator = sources[ratio.denominator];
+  if (!numerator || !denominator) return null;
+  const range = requestedComparisonRange(intent);
+  const plan: MultiBusinessPlan = {
+    month: range?.to ?? month,
+    ...(range ? { range } : {}),
+    view: requestedMultiView(intent) ?? "bar",
+    metrics: [
+      { ...numerator, filters: [] },
+      { ...denominator, filters: [] },
+    ],
+    derived: { kind: "ratioPercent", numerator: 0, denominator: 1 },
+    title: `${numerator.label} como porcentaje de ${denominator.label.toLowerCase()}`,
+  };
+  return validateMultiBusinessPlan(plan, intent) ? null : plan;
+}
+
 /** Only additive DOP measures with a meaningful monthly date or period. */
 export const comparableMoneyFields: Partial<Record<ErpCollection, readonly string[]>> = {
   purchaseOrders: ["amount"], salesOrders: ["amount"], salesLines: ["subtotal"],
