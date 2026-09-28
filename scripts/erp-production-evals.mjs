@@ -98,12 +98,15 @@ const scenarios = [
   {
     name: "latest 10 customer invoices with identities and amounts",
     intent: "Muéstrame los 10 últimos usuarios que facturaron con sus nombres y monto",
-    verify(spec) {
-      const rows = findBlock(spec, "DataTable")?.props.data;
+    verify(spec, events) {
+      const diagnostics = events.find((event) => event.diagnostics)?.diagnostics;
+      assert(diagnostics?.stopReason === "focused-billing-recipe", "the exact billing recipe should be reused without a model rewrite");
+      const rows = (findBlock(spec, "BillingLedger") ?? findBlock(spec, "DataTable"))?.props.data;
       assert(Array.isArray(rows) && rows.length === 10, "expected exactly 10 latest invoice records");
-      assert(rows.every((row) => row.customer && Number.isFinite(Number(row.amount))), "each invoice must identify its customer and amount");
+      assert(rows.every((row) => (row.customer || row.name) && Number.isFinite(Number(row.amount))), "each invoice must identify its customer and amount");
       assert(rows.every((row) => row.id), "each invoice row must preserve its invoice identity");
-      for (let index = 1; index < rows.length; index++) assert(String(rows[index - 1].date) >= String(rows[index].date), "invoices must be newest first");
+      const date = (row) => row.date ?? row.billedAt;
+      for (let index = 1; index < rows.length; index++) assert(String(date(rows[index - 1])) >= String(date(rows[index])), "invoices must be newest first");
     },
   },
   {
@@ -363,7 +366,7 @@ async function runScenario(scenario) {
   const complete = events.findLast((event) => event.type === "complete");
   assert(complete?.spec?.elements, `${scenario.name}: no completed dashboard spec returned`);
   try {
-    scenario.verify(complete.spec);
+    scenario.verify(complete.spec, events);
   } catch (error) {
     const summary = Object.values(complete.spec.elements).map((block) => {
       const rows = block.props?.data;

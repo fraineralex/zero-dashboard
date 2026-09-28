@@ -87,11 +87,14 @@ export async function POST(request: Request) {
   const prepared = buildIntentSpec(payload.intent, context, payload.initialSpec);
   const preparedErp = Boolean(prepared.state?.erp || prepared.state?.business);
   const fidelityIssue = payload.source === "navigation" ? null : requestFidelityIssue(payload.intent, prepared);
+  const memoryRecipe = findUiRecipe(payload.intent);
+  const focusedBilling = memoryRecipe?.id === "customer-billing-ranking" || memoryRecipe?.id === "recent-customer-billing";
   // A prepared/generated marker is not proof of fidelity. Re-plan rejected views too.
-  const dynamicBusiness = payload.source !== "navigation" && (!prepared.state?.business || Boolean(fidelityIssue)) && (!preparedErp || Boolean(fidelityIssue)) && shouldPlanBusinessWithLuna(payload.intent);
+  // These curated billing recipes already provide exact identities, amounts, dates and limits;
+  // routing them through another model plan adds failure modes without adding data or flexibility.
+  const dynamicBusiness = payload.source !== "navigation" && !focusedBilling && (!prepared.state?.business || Boolean(fidelityIssue)) && (!preparedErp || Boolean(fidelityIssue)) && shouldPlanBusinessWithLuna(payload.intent);
   const multiBusiness = payload.source !== "navigation" && isMultiBusinessQuestion(payload.intent);
   const fallback = fidelityIssue ? unavailableSpec(fidelityIssue) : prepared;
-  const memoryRecipe = findUiRecipe(payload.intent);
   // Vercel injects runtime OIDC into the function Request, not process.env.
   // The Gateway validates this signed token; never forward it to the browser.
   const apiKey = process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN || request.headers.get("x-vercel-oidc-token");
@@ -100,7 +103,6 @@ export async function POST(request: Request) {
   const stream = new ReadableStream({
     async start(controller) {
       const send = (value: unknown) => controller.enqueue(encoder.encode(ndjson(value)));
-      const focusedBilling = memoryRecipe?.id === "customer-billing-ranking" || memoryRecipe?.id === "recent-customer-billing";
       const explicitPie = Object.values(fallback.elements).some((element) => element.type === "PieChartCard");
       const comparison = (prepared.state?.erp as { collection?: string } | undefined)?.collection === "moduleComparison";
       const sections = payload.source === "navigation" ? [] : splitAnalyticalRequest(payload.intent);
