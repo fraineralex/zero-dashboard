@@ -204,6 +204,24 @@ describe("business questions preserve measures, scope and supporting records", (
     expect(requestFidelityIssue(intent, buildErpSpec("facturas de clientes")!)).toContain("cajeras");
   });
 
+  it("preserves an explicit day when ranking cashier sales", () => {
+    const intent = "Muéstrame las cajeras que más vendieron hoy con su nombre y monto total";
+    const plan = planBusinessQuestion(intent)!;
+    expect(plan).toMatchObject({ source: "posTickets", period: "today", groupBy: "cashier" });
+    const spec = buildBusinessSpec(plan);
+    const detail = Object.values(spec.elements).find((element) => element.type === "DataTable")!;
+    const records = detail.props.data as Record<string, unknown>[];
+    const expected = new Map<string, number>();
+    for (const ticket of demoErpProvider.list("posTickets")) {
+      if (ticket.date !== demoToday) continue;
+      const cashier = String(ticket.cashier);
+      expected.set(cashier, (expected.get(cashier) ?? 0) + Number(ticket.amount));
+    }
+    expect(records).toHaveLength(expected.size);
+    expect(records.map((row) => [row.cashier, row.amount])).toEqual([...expected.entries()].sort((left, right) => right[1] - left[1]));
+    expect(requestFidelityIssue(intent, spec)).toBeNull();
+  });
+
   it("filters last-hour sales by receipt timestamp and shows identifiable evidence", () => {
     const intent = "ventas de la ultima hora";
     const range = requestedTimeRange(intent)!;

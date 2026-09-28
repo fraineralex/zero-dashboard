@@ -197,7 +197,7 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
     view: "summary", limit: 30, title: "Ventas cobradas en la última hora",
   };
   if (/cajer[oa]s?/.test(text) && /factur|vend|ventas?|cobr|ingres/.test(text)) return {
-    source: "posTickets", period: "all", measures: [{ field: "amount", label: "Cobrado en POS" }], groupBy: "cashier",
+    source: "posTickets", period: /\bhoy\b/.test(text) ? "today" : /\bayer\b/.test(text) ? "yesterday" : /este mes|mes actual/.test(text) ? "thisMonth" : /mes anterior|mes pasado/.test(text) ? "previousMonth" : "all", measures: [{ field: "amount", label: "Cobrado en POS" }], groupBy: "cashier",
     view: /tarta|pastel|circular|\bpie\b|\bdonut\b/.test(text) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar",
     limit: 20, title: "Cobros de punto de venta por cajera",
   };

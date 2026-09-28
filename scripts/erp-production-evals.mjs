@@ -32,6 +32,29 @@ const scenarios = [
     },
   },
   {
+    name: "payroll cost share by department as a pie",
+    intent: "Gráfico de tarta con el porcentaje de nómina que se lleva cada departamento del total",
+    verify(spec) {
+      const chart = findBlock(spec, "PieChartCard");
+      const data = chart?.props.data;
+      assert(Array.isArray(data) && data.length === 4, "expected one slice for each payroll department");
+      assert(data.every((row) => row.name && Number(row.value) > 0), "every slice must identify a department and positive payroll cost");
+      for (const department of ["Ventas", "Compras", "Contabilidad", "Almacén"]) {
+        assert(data.some((row) => row.name === department), `missing payroll department: ${department}`);
+      }
+      const rows = findBlock(spec, "DataTable")?.props.data;
+      assert(Array.isArray(rows) && rows.length === 4, "department shares need an auditable source row per department");
+      assertClose(rows.reduce((sum, row) => sum + Number(row.share), 0), 100, "department shares must sum to 100%");
+      const table = findBlock(spec, "DataTable");
+      assert(Array.isArray(table?.props.columns) && table.props.columns.some((column) => /departamento/i.test(String(column.label))) && table.props.columns.some((column) => /n[oó]mina/i.test(String(column.label))) && table.props.columns.some((column) => /%/.test(String(column.label))), "table must expose department, payroll amount, and share");
+      const amountKey = table.props.columns.find((column) => /n[oó]mina/i.test(String(column.label))).key;
+      const detailTotal = rows.reduce((sum, row) => sum + Number(row[amountKey]), 0);
+      assertClose(data.reduce((sum, row) => sum + Number(row.value), 0), detailTotal, "pie total must reconcile with department details");
+      for (const row of rows) assertClose(Number(row.share), (Number(row[amountKey]) / detailTotal) * 100, `share must reconcile for ${row.department}`);
+      assert(/n[oó]mina/i.test(String(table?.props.description ?? chart.props.description ?? "")), "chart or table must identify payroll as the source");
+    },
+  },
+  {
     name: "latest 10 customer invoices with identities and amounts",
     intent: "Muéstrame los 10 últimos usuarios que facturaron con sus nombres y monto",
     verify(spec) {
@@ -83,6 +106,23 @@ const scenarios = [
     },
   },
   {
+    name: "credit notes issued and consumed this month",
+    intent: "Qué monto se ha hecho en notas de crédito este mes y cuáles han sido consumidas de ellas",
+    verify(spec) {
+      const metric = (label) => Object.values(spec.elements).find((block) => block.type === "MetricCard" && new RegExp(label, "i").test(String(block.props.label)));
+      assert(metric("notas de crédito emitidas"), "expected the total issued credit-note amount");
+      assert(metric("importe aplicado"), "expected the total consumed or applied amount");
+      assert(metric("saldo disponible"), "expected the unapplied balance");
+      const rows = findBlock(spec, "DataTable")?.props.data;
+      assert(Array.isArray(rows) && rows.length === 4, "expected all four current-month credit notes with their identities");
+      assert(rows.every((row) => row.id && row.customer && row.date?.startsWith(today.slice(0, 7))), "every row must identify a current-month credit note and customer");
+      assertClose(rows.reduce((sum, row) => sum + Number(row.amount), 0), 47200, "issued credit notes must reconcile");
+      assertClose(rows.reduce((sum, row) => sum + Number(row.appliedAmount), 0), 33100, "consumed credit notes must reconcile");
+      assertClose(rows.reduce((sum, row) => sum + Number(row.remainingAmount), 0), 14100, "available credit-note balances must reconcile");
+      assert(rows.every((row) => Number(row.amount) === Number(row.appliedAmount) + Number(row.remainingAmount)), "each credit note must reconcile applied plus available to issued");
+    },
+  },
+  {
     name: "customers invoiced today ranked by amount",
     intent: "Muéstrame los clientes que más facturaron hoy",
     verify(spec) {
@@ -90,6 +130,18 @@ const scenarios = [
       assert(Array.isArray(rows) && rows.length > 0, "expected identifiable customer rows for today");
       assert(rows.every((row) => row.customer && Number.isFinite(Number(row.amount))), "every result must include a customer and amount");
       for (let index = 1; index < rows.length; index++) assert(Number(rows[index - 1].amount) >= Number(rows[index].amount), "customers must be ranked by invoiced amount descending");
+    },
+  },
+  {
+    name: "cashiers ranked by POS sales today",
+    intent: "Muéstrame las cajeras que más vendieron hoy con su nombre y monto total",
+    verify(spec) {
+      assert(spec.state?.business?.plan?.source === "posTickets", "cashier sales must come from POS tickets");
+      assert(spec.state?.business?.plan?.period === "today", "the explicit today filter must be preserved");
+      const rows = findBlock(spec, "DataTable")?.props.data;
+      assert(Array.isArray(rows) && rows.length > 0, "expected identified cashiers with sales today");
+      assert(rows.every((row) => row.cashier && Number(row.amount) > 0), "every row must identify the cashier and collected amount");
+      for (let index = 1; index < rows.length; index++) assert(Number(rows[index - 1].amount) >= Number(rows[index].amount), "cashiers must be ranked by today's sales descending");
     },
   },
   {
