@@ -17,7 +17,8 @@ export type MultiBusinessPlan = {
   month: string;
   metrics: MultiBusinessMetric[];
   derived?: { kind: "ratioPercent"; numerator: number; denominator: number };
-  view?: "bar" | "pie" | "table";
+  view?: "bar" | "pie" | "table" | "line";
+  range?: { from: string; to: string };
   title: string;
 };
 
@@ -93,7 +94,7 @@ function canonicalLabel(metric: MultiBusinessMetric): string {
 
 const patterns = [
   /nomina|planilla|salarios?|sueldos?|comisiones?|horas? extras?/,
-  /gastos? generales|gastos? operativos|gastos? de operacion|logistica|marketing|alquiler/,
+  /gastos?(?!\s+(?:de|en)\s+(?:la\s+)?nomina)|logistica|marketing|alquiler/,
   /facturaci[oó]n|facturas? de clientes?/,
   /compras?|proveedores?|suplidores?/,
   /ventas?|ordenes? de venta/,
@@ -102,13 +103,15 @@ const patterns = [
   /cuentas? por pagar|\bcxp\b/,
 ];
 
-const independentExpenses = (intent: string) => /gastos? generales|gastos? operativos|gastos? de operacion|gastos?\s+(?:y|e)\s+(?:la\s+)?nominas?/.test(normalizeErpQuestion(intent));
+const independentExpenses = (intent: string) => /gastos? generales|gastos? operativos|gastos? de operacion|gastos?\s+(?:y|e)\s+(?:la\s+)?nominas?|nominas?\s+(?:y|e)\s+(?:los\s+)?gastos?/.test(normalizeErpQuestion(intent));
 
 export function isMultiBusinessQuestion(intent: string): boolean {
   if (requestedBusinessRatio(intent)) return true;
   const text = normalizeErpQuestion(intent);
   // Independent operating expenses and payroll costs are different sources even without "vs".
   if (independentExpenses(intent) && /nomina|planilla|salarios?|sueldos?/.test(text)) return true;
+  // A temporal comparison must not be consumed by a prepared single-month layout.
+  if ((isMonthlyEvolution(intent) || requestedComparisonRange(intent)) && patterns.filter((pattern) => pattern.test(text.replace(/punto de venta/g, "pos"))).length >= 2) return true;
   if (requestedComparisonSources(intent).length || isCrossModuleComparison(intent)) return false;
   if (/compras?/.test(text) && /ventas?/.test(text) && !/nomina|planilla|gastos?|facturaci[oó]n|punto de venta|\bpos\b/.test(text)) return false;
   if (!/\b(?:vs|versus|contra|compara|comparacion)\b|frente a|\by\b|junto|combin|incluy/.test(text)) return false;
@@ -119,7 +122,46 @@ export function requestedMultiView(intent: string): MultiBusinessPlan["view"] {
   const text = normalizeErpQuestion(intent);
   if (/tarta|pastel|circular|\bpie\b|\bdonut\b|\bdona\b/.test(text)) return "pie";
   if (/\btabla\b|\blista(?:do)?\b/.test(text)) return "table";
+  if (/barras?/.test(text)) return "bar";
+  if (isMonthlyEvolution(intent)) return "line";
   return /grafic|barras?/.test(text) ? "bar" : undefined;
+}
+
+const monthNames: Record<string, string> = { enero: "01", febrero: "02", marzo: "03", abril: "04", mayo: "05", junio: "06", julio: "07", agosto: "08", septiembre: "09", octubre: "10", noviembre: "11", diciembre: "12" };
+const shiftMonth = (month: string, offset: number) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + offset, 1)).toISOString().slice(0, 7);
+const monthNumber = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
+const validMonth = (month: string) => /^20\d{2}-(0[1-9]|1[0-2])$/.test(month);
+
+export function isMonthlyEvolution(intent: string): boolean {
+  return /lineas?|tendencia|evolucion|mes a mes|por meses|mensual.*(?:compara|\by\b)|ultimos? \d+ meses/.test(normalizeErpQuestion(intent));
+}
+
+/** Server-owned calendar range; the model cannot shorten or expand the requested window. */
+export function requestedComparisonRange(intent: string, today = demoToday): MultiBusinessPlan["range"] {
+  const text = normalizeErpQuestion(intent);
+  const iso = [...text.matchAll(/\b(20\d{2}-(?:0[1-9]|1[0-2]))\b/g)].map((match) => match[1]);
+  let range: MultiBusinessPlan["range"];
+  if (iso.length === 2) range = { from: iso[0], to: iso[1] };
+  const named = [...text.matchAll(new RegExp(`\\b(${Object.keys(monthNames).join("|")})(?:\\s+(?:de\\s+)?(20\\d{2}))?\\b`, "g"))];
+  if (!range && named.length === 2) {
+    const year = named[1][2] ?? named[0][2] ?? today.slice(0, 4);
+    range = { from: `${named[0][2] ?? year}-${monthNames[named[0][1]]}`, to: `${named[1][2] ?? year}-${monthNames[named[1][1]]}` };
+  }
+  if (!range && !isMonthlyEvolution(intent)) return undefined;
+  // A date/hour request cannot be rounded into whole months.
+  if (/\b(?:hoy|ayer|ultima hora|ultimas? \d+ horas?|por hora|por dia|ultimos? \d+ dias|esta semana|semana pasada)\b|20\d{2}-\d{2}-\d{2}/.test(text)) return undefined;
+  if (!range) {
+    const end = today.slice(0, 7);
+    const count = text.match(/ultimos? (\d+) meses/);
+    if (count) range = { from: Number(count[1]) >= 1 && Number(count[1]) <= 24 ? shiftMonth(end, 1 - Number(count[1])) : "invalid", to: end };
+    else if (/este ano|ano actual/.test(text)) range = { from: `${today.slice(0, 4)}-01`, to: end };
+    else if (/este trimestre|trimestre actual/.test(text)) range = { from: `${today.slice(0, 4)}-${String(Math.floor((Number(end.slice(5)) - 1) / 3) * 3 + 1).padStart(2, "0")}`, to: end };
+    else if (iso.length === 1 || named.length === 1 || /este mes|mes actual|mes anterior|mes pasado/.test(text)) {
+      const month = named.length === 1 ? `${named[0][2] ?? today.slice(0, 4)}-${monthNames[named[0][1]]}` : requestedComparisonMonth(intent, today);
+      if (month) range = { from: month, to: month };
+    } else range = { from: shiftMonth(end, -11), to: end };
+  }
+  return range;
 }
 
 const wantsCategories = (intent: string) => /categorias?|componentes?|rubros?|desglos|salarios?.*comisiones?|comisiones?.*horas? extras?/.test(normalizeErpQuestion(intent));
@@ -152,13 +194,19 @@ export function validateMultiBusinessPlan(plan: MultiBusinessPlan, intent: strin
   if (!isMultiBusinessQuestion(intent)) return "La pregunta no requiere una comparación entre módulos.";
   if (!plan || !/^\d{4}-(0[1-9]|1[0-2])$/.test(plan.month) || !Array.isArray(plan.metrics) || plan.metrics.length < 2 || plan.metrics.length > 5 || typeof plan.title !== "string" || plan.title.length < 3 || plan.title.length > 80) return "La comparación debe contener entre dos y cinco medidas mensuales.";
   const text = normalizeErpQuestion(intent);
-  if (requestedComparisonMonth(intent) !== plan.month) return "El mes no coincide con la solicitud o el intervalo no es mensual.";
+  const requestedRange = requestedComparisonRange(intent);
+  if (requestedRange) {
+    if (!validMonth(requestedRange.from) || !validMonth(requestedRange.to) || monthNumber(requestedRange.to) - monthNumber(requestedRange.from) < 0 || monthNumber(requestedRange.to) - monthNumber(requestedRange.from) >= 24) return "El intervalo mensual debe estar ordenado y contener entre uno y 24 meses.";
+    if (!plan.range || plan.range.from !== requestedRange.from || plan.range.to !== requestedRange.to || plan.month !== requestedRange.to) return "El intervalo mensual no coincide con la solicitud.";
+  } else if (plan.range || requestedComparisonMonth(intent) !== plan.month) return "El mes no coincide con la solicitud o el intervalo no es mensual.";
   const view = plan.view ?? "bar";
   const requestedView = requestedMultiView(intent);
-  if (!["bar", "pie", "table"].includes(view) || requestedView && view !== requestedView) return "La visualización no coincide con la tabla, barras o tarta solicitada.";
-  if (/lineas?|tendencia|evolucion/.test(text)) return "Estas medidas aún requieren una serie temporal alineada.";
+  if (!["bar", "pie", "table", "line"].includes(view) || requestedView && view !== requestedView) return "La visualización no coincide con la tabla, barras, líneas o tarta solicitada.";
+  if (view === "line" && !plan.range) return "Las líneas requieren un intervalo temporal alineado.";
+  if (plan.range && view === "pie") return "Una evolución temporal requiere líneas, barras o tabla, no una tarta que oculte los meses.";
   const ratio = requestedBusinessRatio(intent);
   if (ratio) {
+    if (plan.range) return "La proporción temporal requiere un cálculo por mes, no una proporción de un único período.";
     if (plan.metrics.some((metric) => metric.groupBy) || view === "pie") return "La proporción requiere dos importes totales, no categorías ni una tarta.";
     if (plan.metrics.length !== 2 || plan.derived?.kind !== "ratioPercent" || !Number.isInteger(plan.derived.numerator) || !Number.isInteger(plan.derived.denominator) || plan.derived.numerator === plan.derived.denominator || ![0, 1].includes(plan.derived.numerator) || ![0, 1].includes(plan.derived.denominator)) return "La proporción requiere exactamente dos medidas y una fórmula porcentual válida.";
     if (metricFamily(plan.metrics[plan.derived.numerator]) !== ratio.numerator || metricFamily(plan.metrics[plan.derived.denominator]) !== ratio.denominator) return "El numerador y el denominador no corresponden a la proporción solicitada.";
@@ -207,20 +255,46 @@ export function validateMultiBusinessPlan(plan: MultiBusinessPlan, intent: strin
   return null;
 }
 
-function computedRows(plan: MultiBusinessPlan, provider: ErpReadProvider, today: string) {
+function computedRows(plan: MultiBusinessPlan, provider: ErpReadProvider, today: string, allowMissing = false) {
   return plan.metrics.flatMap((metric, index) => {
     const subplan: BusinessPlan = { source: metric.source, period: "all", month: plan.month, measures: [{ field: metric.field, label: metric.label }], filters: metric.filters, groupBy: metric.groupBy, view: metric.groupBy ? "table" : "summary", limit: 30, title: metric.label };
     const result = executeBusinessPlan(subplan, provider, today);
-    if (!result.rows.length) throw new Error("Una de las medidas no tiene registros en el mismo mes; no se sustituyó por otro período.");
-    if (metric.groupBy) return result.grouped.map((row, groupIndex) => ({ id: `${index + 1}-${groupIndex}`, name: `${String(row[metric.groupBy!])} · ${moduleLabels[metric.source] ?? metric.source}`, value: Number(row[metric.field]), records: result.rows.filter((record) => record[metric.groupBy!] === row[metric.groupBy!]).length, basis: basis[metric.source] ?? metric.source, module: moduleLabels[metric.source] ?? metric.source, source: metric.source }));
-    return { id: String(index + 1), name: canonicalLabel(metric), value: Number(result.totals[metric.field]), records: result.rows.length, basis: basis[metric.source] ?? metric.source, module: moduleLabels[metric.source] ?? metric.source, source: metric.source };
+    if (!result.rows.length && !allowMissing) throw new Error("Una de las medidas no tiene registros en el mismo mes; no se sustituyó por otro período.");
+    if (metric.groupBy) return result.grouped.map((row) => ({ id: `${index + 1}:${String(row[metric.groupBy!])}`, name: `${String(row[metric.groupBy!])} · ${moduleLabels[metric.source] ?? metric.source}`, value: Number(row[metric.field]), records: result.rows.filter((record) => record[metric.groupBy!] === row[metric.groupBy!]).length, basis: basis[metric.source] ?? metric.source, module: moduleLabels[metric.source] ?? metric.source, source: metric.source }));
+    return { id: String(index + 1), name: canonicalLabel(metric), value: result.rows.length ? Number(result.totals[metric.field]) : null, records: result.rows.length, basis: basis[metric.source] ?? metric.source, module: moduleLabels[metric.source] ?? metric.source, source: metric.source };
   });
+}
+
+/** Align independently queried sources on calendar buckets, never filling missing records with zero. */
+function buildMonthlySpec(plan: MultiBusinessPlan, provider: ErpReadProvider, today: string): DashboardSpec {
+  const range = plan.range!;
+  const count = monthNumber(range.to) - monthNumber(range.from) + 1;
+  const months = Array.from({ length: count }, (_, index) => shiftMonth(range.from, index));
+  const results = months.map((month) => ({ month, rows: computedRows({ ...plan, month }, provider, today, true) }));
+  if (!results.some((result) => result.rows.some((row) => row.records))) throw new Error("No hay registros verificables para las medidas dentro del intervalo solicitado.");
+  const definitions = new Map(results.flatMap((result) => result.rows.map((row) => [row.id, row] as const)));
+  if (definitions.size > 12) throw new Error("La comparación temporal admite hasta 12 series identificables; reduce las categorías o usa una tabla de detalle.");
+  const series = [...definitions.values()].map((row, index) => ({ key: `measure${index}`, label: row.name, format: "dop" as const }));
+  const evidence = results.flatMap(({ month, rows }) => [...definitions.values()].map((definition) => {
+    const row = rows.find((candidate) => candidate.id === definition.id);
+    return { ...definition, id: `${month}:${definition.id}`, month, value: row?.value ?? null, records: row?.records ?? 0, coverage: row?.records ? "Con registros" : "Sin registros" };
+  }));
+  const data = results.map(({ month, rows }) => ({ month, ...Object.fromEntries([...definitions.values()].map((definition, index) => [`measure${index}`, rows.find((row) => row.id === definition.id)?.value ?? null])) }));
+  const gaps = evidence.filter((row) => !row.records).length;
+  const showChart = plan.view !== "table";
+  const element = (type: string, props: Record<string, unknown>): DashboardElement => ({ type, props, children: [] });
+  return { root: "root", state: { multiBusiness: { plan, source: "demo", today } }, elements: {
+    root: { type: "AnalysisGrid", props: { title: plan.title, subtitle: `${range.from} – ${range.to} · series mensuales en RD$ · datos simulados`, periodLabel: `${range.from} – ${range.to}` }, children: [...(showChart ? ["chart"] : []), "records"] },
+    ...(showChart ? { chart: element(plan.view === "bar" ? "BarChartCard" : "LineChartCard", { title: "Evolución mensual entre áreas", description: `Cada serie conserva su definición contable.${gaps ? ` ${gaps} celdas sin registros: se muestran como huecos, no como cero.` : " Mismos meses y moneda."}`, data, xKey: "month", series, format: "dop", span: "wide" }) } : {}),
+    records: element("DataTable", { title: "Importes y cobertura por mes", description: "Un importe vacío indica ausencia de registros, no actividad cero. No se suman bases contables distintas.", data: evidence, columns: [{ key: "month", label: "Mes" }, { key: "name", label: "Medida" }, { key: "value", label: "Importe", format: "dop" }, { key: "coverage", label: "Cobertura" }, { key: "records", label: "Registros" }, { key: "basis", label: "Base de cálculo" }], currency: "DOP", span: "wide" }),
+  } };
 }
 
 export function buildMultiBusinessSpec(plan: MultiBusinessPlan, intent: string, provider: ErpReadProvider = demoErpProvider, today = demoToday): DashboardSpec {
   const issue = validateMultiBusinessPlan(plan, intent, provider);
   if (issue) throw new Error(issue);
-  const rows = computedRows(plan, provider, today);
+  if (plan.range) return buildMonthlySpec(plan, provider, today);
+  const rows = computedRows(plan, provider, today).map((row) => ({ ...row, value: Number(row.value) }));
   if (plan.view === "pie" && (rows.length > 12 || rows.some((row) => row.value < 0) || rows.reduce((sum, row) => sum + row.value, 0) <= 0)) throw new Error("La tarta requiere hasta 12 categorías, importes no negativos y un total positivo.");
   if (rows.some((row) => !row.records)) throw new Error("Una de las medidas no tiene registros en el mismo mes; no se sustituyó por otro período.");
   const numerator = plan.derived ? rows[plan.derived.numerator] : null;

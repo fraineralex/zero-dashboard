@@ -15,4 +15,9 @@ describe("shared analytical value formatting", () => {
   it("does not display missing or non-finite values as real figures", () => {
     for (const value of [null, undefined, NaN, Infinity]) expect(formatValue(value, "percent")).toBe("—");
   });
+  it("distinguishes missing money from verified zero in table evidence", () => {
+    expect(formatValue(null, "dopExact")).toBe("—");
+    expect(formatValue(0, "dopExact")).toBe("RD$0");
+    expect(formatValue(149000, "dopExact")).toBe("RD$149,000");
+  });
 });
