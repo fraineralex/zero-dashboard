@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { buildBusinessSpec, validateBusinessPlan, planBusinessQuestion, type BusinessPlan } from "./business-question";
-import { validateBusinessRequest } from "./luna-business-planner";
+import { resolveBusinessCalendarFilters, validateBusinessRequest } from "./luna-business-planner";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
 import { dashboardCatalog } from "@/lib/dashboard/catalog";
 import type { ErpReadProvider } from "./demo";
@@ -60,6 +60,11 @@ describe("safe calculated differences generated from a business request", () => 
     const augustLabel = demoErpProvider.list("payrollRuns").find((row) => row.period === "2026-08")!.month;
     expect(validateBusinessRequest({ ...payroll, source: "payrollRuns", month: "2026-08", filters: [{ field: "month", op: "eq", value: augustLabel }] }, "Diferencia de nómina bruta menos neta de agosto de 2026")).toBeNull();
     expect(validateBusinessRequest({ ...payroll, source: "payrollRuns", month: "2026-08", filters: [{ field: "period", op: "eq", value: "2026-09" }] }, "Diferencia de nómina bruta menos neta de agosto de 2026")).toContain("no solicitó");
+    const scoped = resolveBusinessCalendarFilters({ ...payroll, source: "payrollRuns", month: "2026-09", filters: [{ field: "month", op: "eq", value: "Agosto 2026" }, { field: "status", op: "eq", value: "Cerrada" }], measures: [{ ...payroll.measures[0], filters: [{ field: "period", op: "eq", value: "2026-09" }] }, payroll.measures[1]] }, "Diferencia de nómina bruta menos neta de agosto de 2026 cerrada");
+    expect(scoped.month).toBe("2026-08");
+    expect(scoped.filters).toEqual([{ field: "status", op: "eq", value: "Cerrada" }]);
+    expect(scoped.measures[0].filters).toEqual([]);
+    expect(validateBusinessRequest(scoped, "Diferencia de nómina bruta menos neta de agosto de 2026 cerrada")).toBeNull();
     expect(requestFidelityIssue("Muéstrame la diferencia entre nómina bruta y neta de agosto de 2026", buildBusinessSpec({ ...payroll, source: "payrollRuns", month: "2026-08" }))).toBeNull();
     expect(monthly.elements.root.props.periodLabel).toBe("2026-08");
     expect(monthly.elements.difference.props.value).toContain("150");
