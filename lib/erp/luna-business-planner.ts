@@ -3,7 +3,7 @@ import "server-only";
 import { generateText, Output } from "ai";
 import { z } from "zod";
 import { demoErpProvider, demoToday, type ErpCollection } from "@/lib/erp/demo";
-import { businessPlanDimensions, requestedDateRange, requestedFullMonth, requestedTimeRange, validateBusinessPlan, type BusinessPlan } from "@/lib/erp/business-question";
+import { businessPlanDimensions, matchesBusinessFilters, requestedDateRange, requestedFullMonth, requestedTimeRange, validateBusinessPlan, type BusinessPlan } from "@/lib/erp/business-question";
 import { erpFields } from "@/lib/erp/query";
 import { requestedMatrixView } from "@/lib/erp/source-discovery";
 import { normalizeErpQuestion } from "@/lib/erp/question-language";
@@ -132,8 +132,14 @@ export function validateBusinessRequest(plan: BusinessPlan, intent: string): str
     return status.length >= 4 && text.split(/\s+/).some((word) => word.replace(/[^a-z]/g, "").replace(/(?:[oa]s?|es)$/, "") === status);
   };
   // A named month and its ISO period are semantically identical, not an invented filter.
-  const matchesRequestedMonth = (filter: NonNullable<BusinessPlan["filters"]>[number]) => Boolean(fullMonth && plan.month === fullMonth && ["payrollRuns", "payrollCostLines", "payrollCostAllocations"].includes(plan.source) && filter.field === "period" && (filter.op === undefined || filter.op === "eq") && filter.value === fullMonth);
-  if (allFilters.some((filter) => !text.includes(normal(String(filter.value))) && !matchesRequestedMonth(filter) && !(filter.field === "status" && demoErpProvider.list(plan.source).some((row) => row.status === filter.value) && mentionsStatus(filter.value)) && !(filter.field === "basis" && filter.value === "Remuneración bruta" && /\bbrut[oa]\b/.test(text)) && !(filter.field === "status" && /pendient|por cobrar|vencid|atrasad|moros|tardanz|llegad.*tarde/.test(text)) && !(filter.field === "due" && /vencid|atrasad|moros/.test(text)) && !(filter.field === "available" && filter.value === 0 && /sin stock|agotad|sin existencias?/.test(text)))) return "El plan añadió un filtro que el usuario no solicitó.";
+  const matchesRequestedMonth = (filter: NonNullable<BusinessPlan["filters"]>[number]) => {
+    if (!fullMonth || plan.month !== fullMonth || !["payrollRuns", "payrollCostLines", "payrollCostAllocations"].includes(plan.source) || !["period", "month"].includes(filter.field)) return false;
+    const monthRecords = demoErpProvider.list(plan.source).filter((row) => row.period === fullMonth);
+    // Only accept an equivalent calendar condition that cannot drop any record in the requested month.
+    return monthRecords.length > 0 && monthRecords.every((row) => matchesBusinessFilters(row, [filter]));
+  };
+  const unrequestedFilter = allFilters.find((filter) => !text.includes(normal(String(filter.value))) && !matchesRequestedMonth(filter) && !(filter.field === "status" && demoErpProvider.list(plan.source).some((row) => row.status === filter.value) && mentionsStatus(filter.value)) && !(filter.field === "basis" && filter.value === "Remuneración bruta" && /\bbrut[oa]\b/.test(text)) && !(filter.field === "status" && /pendient|por cobrar|vencid|atrasad|moros|tardanz|llegad.*tarde/.test(text)) && !(filter.field === "due" && /vencid|atrasad|moros/.test(text)) && !(filter.field === "available" && filter.value === 0 && /sin stock|agotad|sin existencias?/.test(text)));
+  if (unrequestedFilter) return `El plan añadió un filtro que el usuario no solicitó (${unrequestedFilter.field}/${unrequestedFilter.op ?? "eq"}).`;
   return null;
 }
 

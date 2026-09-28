@@ -5,6 +5,7 @@ import { validateBusinessRequest } from "./luna-business-planner";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
 import { dashboardCatalog } from "@/lib/dashboard/catalog";
 import type { ErpReadProvider } from "./demo";
+import { demoErpProvider } from "./demo";
 
 const question = "Tabla de productos con SKU, nombre, stock disponible, mínimo y diferencia respecto al mínimo";
 const plan: BusinessPlan = { source: "stock", period: "all", measures: [{ field: "available", label: "Disponible" }, { field: "minimum", label: "Mínimo" }], derived: { kind: "difference", numerator: "available", denominator: "minimum", label: "Diferencia al mínimo" }, view: "table", limit: 30, title: "Inventario y diferencia al mínimo" };
@@ -56,6 +57,8 @@ describe("safe calculated differences generated from a business request", () => 
     const monthly = buildBusinessSpec({ ...payroll, source: "payrollRuns", month: "2026-08" }, { list: () => [{ period: "2026-08", gross: 1000, net: 850 }, { period: "2026-09", gross: 2000, net: 1500 }] });
     expect(validateBusinessRequest({ ...payroll, source: "payrollRuns", month: "2026-08" }, "Muéstrame la diferencia entre nómina bruta y neta de agosto de 2026")).toBeNull();
     expect(validateBusinessRequest({ ...payroll, source: "payrollRuns", month: "2026-08", filters: [{ field: "period", op: "eq", value: "2026-08" }] }, "Diferencia de nómina bruta menos neta de agosto de 2026")).toBeNull();
+    const augustLabel = demoErpProvider.list("payrollRuns").find((row) => row.period === "2026-08")!.month;
+    expect(validateBusinessRequest({ ...payroll, source: "payrollRuns", month: "2026-08", filters: [{ field: "month", op: "eq", value: augustLabel }] }, "Diferencia de nómina bruta menos neta de agosto de 2026")).toBeNull();
     expect(validateBusinessRequest({ ...payroll, source: "payrollRuns", month: "2026-08", filters: [{ field: "period", op: "eq", value: "2026-09" }] }, "Diferencia de nómina bruta menos neta de agosto de 2026")).toContain("no solicitó");
     expect(requestFidelityIssue("Muéstrame la diferencia entre nómina bruta y neta de agosto de 2026", buildBusinessSpec({ ...payroll, source: "payrollRuns", month: "2026-08" }))).toBeNull();
     expect(monthly.elements.root.props.periodLabel).toBe("2026-08");
