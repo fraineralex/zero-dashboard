@@ -74,6 +74,16 @@ describe("aligned cross-module monthly series", () => {
     expect(isMultiBusinessQuestion("Compara compras y ventas")).toBe(false);
   });
 
+  it("composes three requested modules without adding unrequested categories", () => {
+    const intent = "Líneas de nómina vs compras vs ventas últimos 3 meses";
+    const selected: MultiBusinessPlan = { ...plan, range: requestedComparisonRange(intent), metrics: [plan.metrics[0], { source: "purchaseOrders", field: "amount", label: "Compras", filters: [] }, { source: "salesOrders", field: "amount", label: "Ventas", filters: [] }] };
+    expect(validateMultiBusinessPlan(selected, intent)).toBeNull();
+    expect(validateMultiBusinessPlan({ ...selected, metrics: [{ ...selected.metrics[0], groupBy: "category" }, ...selected.metrics.slice(1)] }, intent)).toContain("desglose");
+    const spec = buildMultiBusinessSpec(selected, intent);
+    expect((spec.elements.chart.props.series as unknown[])).toHaveLength(3);
+    expect(requestFidelityIssue(intent, spec)).toBeNull();
+  });
+
   it("rejects shortened windows, wrong chart forms and falsified values", () => {
     expect(validateMultiBusinessPlan({ ...plan, range: { from: "2026-08", to: "2026-09" } }, question)).toContain("intervalo");
     expect(validateMultiBusinessPlan({ ...plan, view: "bar" }, question)).toContain("visualización");

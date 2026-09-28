@@ -164,7 +164,7 @@ export function requestedComparisonRange(intent: string, today = demoToday): Mul
   return range;
 }
 
-const wantsCategories = (intent: string) => /categorias?|componentes?|rubros?|desglos|salarios?.*comisiones?|comisiones?.*horas? extras?/.test(normalizeErpQuestion(intent));
+export const wantsCategories = (intent: string) => /categorias?|componentes?|rubros?|desglos|salarios?.*comisiones?|comisiones?.*horas? extras?/.test(normalizeErpQuestion(intent));
 
 /** Recognized additive cost components. Shared atoms reveal overlaps across physical models. */
 function costAtoms(metric: MultiBusinessMetric, provider: ErpReadProvider): Set<string> | null {
