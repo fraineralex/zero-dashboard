@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { demoErpProvider } from "@/lib/erp/demo";
 import { buildErpSpec } from "@/lib/erp/intent";
-import { buildDynamicErpSpec, dynamicFidelityIssue, executeErpQuery, planKnownErpQuestion, shouldPlanDynamicErp, validateDynamicErpPlan, type DynamicErpPlan } from "@/lib/erp/query";
+import { buildDynamicErpSpec, buildSemanticErpSpec, dynamicFidelityIssue, executeErpQuery, planKnownErpQuestion, shouldPlanDynamicErp, validateDynamicErpPlan, type DynamicErpPlan } from "@/lib/erp/query";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
 
 const ask = (text: string) => {
@@ -70,6 +70,13 @@ describe("semantic ERP queries compose the requested UI from related records", (
   it("rejects query plans that reference fields outside the source model", () => {
     const plan = planKnownErpQuestion("productos sin stock")!;
     expect(() => executeErpQuery({ ...plan, filters: [{ field: "salary", op: "eq", value: 0 }] })).toThrow("unavailable field");
+  });
+
+  it("respects an explicitly requested month instead of returning the current month's products", () => {
+    const request = "Gráfico de tarta de productos más vendidos en agosto de 2026";
+    const plan = planKnownErpQuestion(request)!;
+    expect(plan.filters).toContainEqual({ field: "date", op: "startsWith", value: "2026-08" });
+    expect(buildSemanticErpSpec(request)).toBeNull();
   });
 
   it("generates a new customer-sales view from a validated semantic plan", () => {

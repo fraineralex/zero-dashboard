@@ -1,9 +1,11 @@
 import type { AnalyticsArea, AnalyticsContext } from "@/types/analytics";
 
+const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santo_Domingo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const currentMonth = today.slice(0, 7);
 export const DEFAULT_PERIOD = {
-  from: "2026-09-01",
-  to: "2026-09-30",
-  label: "September 2026",
+  from: `${currentMonth}-01`,
+  to: new Date(Date.UTC(Number(currentMonth.slice(0, 4)), Number(currentMonth.slice(5, 7)), 0)).toISOString().slice(0, 10),
+  label: new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${currentMonth}-01T00:00:00Z`)),
 };
 
 export function createContext(area: AnalyticsArea): AnalyticsContext {

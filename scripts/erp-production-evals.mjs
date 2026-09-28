@@ -43,6 +43,34 @@ const scenarios = [
     },
   },
   {
+    name: "latest 10 purchase orders with supplier identities",
+    intent: "Últimas 10 órdenes de compra a proveedores",
+    verify(spec) {
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      const columns = table?.props.columns;
+      assert(Array.isArray(rows) && rows.length === 10, "expected exactly 10 recent purchase orders");
+      assert(rows.every((row) => row.id && row.supplier && Number.isFinite(Number(row.amount)) && row.date), "every order must show its reference, supplier, date and amount");
+      assert(Array.isArray(columns) && columns.some((column) => /proveedor/i.test(String(column.label))), "the supplier identity must be visible as a table column");
+      for (let index = 1; index < rows.length; index++) assert(String(rows[index - 1].date) >= String(rows[index].date), "purchase orders must be newest first");
+    },
+  },
+  {
+    name: "top-selling products as a pie by units",
+    intent: "Muéstrame un gráfico de tarta de los productos más vendidos",
+    verify(spec) {
+      const chart = findBlock(spec, "PieChartCard");
+      const data = chart?.props.data;
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      const columns = table?.props.columns;
+      assert(Array.isArray(data) && data.length > 1, "expected a pie chart with product slices");
+      assert(data.every((row) => row.name && Number(row.value) > 0), "each pie slice must identify a product and positive units");
+      assert(Array.isArray(rows) && rows.length > 0 && rows.every((row) => row.product && Number(row.value) > 0), "the chart needs an auditable product-and-units table");
+      assert(Array.isArray(columns) && columns.some((column) => /producto/i.test(String(column.label))) && columns.some((column) => /unidades/i.test(String(column.label))), "product names and requested unit measure must be visible");
+    },
+  },
+  {
     name: "employer payroll tax payments",
     intent: "Muéstrame cuánto suman los pagos de impuestos de nómina por parte de la empresa",
     verify(spec) {

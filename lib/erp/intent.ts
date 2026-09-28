@@ -1,4 +1,4 @@
-import { demoErpProvider, demoPosTickets, type ErpCollection, type ErpRecord, type ErpReadProvider } from "@/lib/erp/demo";
+import { demoErpProvider, demoMonthLabel, demoPosTickets, demoToday, type ErpCollection, type ErpRecord, type ErpReadProvider } from "@/lib/erp/demo";
 import { buildCrossModuleComparisonSpec, buildSemanticErpSpec } from "@/lib/erp/query";
 import { buildFlexibleComparisonSpec } from "@/lib/erp/comparison";
 import { buildBusinessSpec, planBusinessQuestion } from "@/lib/erp/business-question";
@@ -55,7 +55,7 @@ export function buildErpSpec(intent: string, provider: ErpReadProvider = demoErp
     const total = tickets.reduce((sum, ticket) => sum + ticket.amount, 0);
     const dop = (value: number) => new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(value);
     return { root: "root", state: { erp: { collection: "posTickets", source: "demo", count: tickets.length } }, elements: {
-      root: { type: "AnalysisGrid", props: { title: "Punto de venta", subtitle: "Septiembre 2026 · operaciones POS · datos simulados", periodLabel: "Muestra · 12 tickets" }, children: ["sales", "tickets", "average", "trend", "records"] },
+      root: { type: "AnalysisGrid", props: { title: "Punto de venta", subtitle: `${demoMonthLabel()} · operaciones POS · datos simulados`, periodLabel: `Muestra · 12 tickets · ${demoToday.slice(0, 7)}` }, children: ["sales", "tickets", "average", "trend", "records"] },
       sales: { type: "MetricCard", props: { label: "Ventas cobradas", value: dop(total), helper: "En los tickets de la muestra", tone: "neutral" }, children: [] },
       tickets: { type: "MetricCard", props: { label: "Tickets pagados", value: String(tickets.length), helper: "Operaciones POS", tone: "neutral" }, children: [] },
       average: { type: "MetricCard", props: { label: "Ticket promedio", value: dop(Math.round(total / tickets.length)), helper: "Ventas ÷ tickets", tone: "neutral" }, children: [] },
@@ -71,7 +71,7 @@ export function buildErpSpec(intent: string, provider: ErpReadProvider = demoErp
     const sales = provider.list("salesOrders");
     const chartData = sales.map((row) => ({ day: String(row.date).slice(-2), ventas: Number(row.amount), compras: Number(purchases.find((order) => order.date === row.date)?.amount ?? 0) })).reverse();
     return { root: "root", state: { erp: { collection: "salesAndPurchases", source: "demo" } }, elements: {
-      root: { type: "AnalysisGrid", props: { title: "Ventas y compras, lado a lado", subtitle: "Empresa demo · septiembre 2026 · RD$ · datos simulados" }, children: ["chart"] },
+      root: { type: "AnalysisGrid", props: { title: "Ventas y compras, lado a lado", subtitle: `Empresa demo · ${demoMonthLabel().toLowerCase()} · RD$ · datos simulados` }, children: ["chart"] },
       chart: { type: "LineChartCard", props: { title: "Ventas vs compras", description: "Importe de órdenes por día · no equivale a cobros o pagos", data: chartData, xKey: "day", series: [{ key: "ventas", label: "Ventas" }, { key: "compras", label: "Compras" }], format: "dop", span: "wide" }, children: [] },
     } };
   }
@@ -81,7 +81,7 @@ export function buildErpSpec(intent: string, provider: ErpReadProvider = demoErp
     const selected = requestedCount ? orders.slice(0, requestedCount) : orders;
     const chartRows = selected.slice(0, requestedCount || 6);
     return { root: "root", state: { erp: { collection: "purchasesBySupplier", source: "demo" } }, elements: {
-      root: { type: "AnalysisGrid", props: { title: requestedCount ? `Top ${chartRows.length} proveedores por compras` : "Compras por proveedor", subtitle: "Empresa demo · septiembre 2026 · RD$ · datos simulados" }, children: ["chart", "records"] },
+      root: { type: "AnalysisGrid", props: { title: requestedCount ? `Top ${chartRows.length} proveedores por compras` : "Compras por proveedor", subtitle: `Empresa demo · ${demoMonthLabel().toLowerCase()} · RD$ · datos simulados` }, children: ["chart", "records"] },
       chart: { type: "BarChartCard", props: { title: requestedCount ? `${chartRows.length} mayores proveedores` : "Seis mayores proveedores", description: "Importe de órdenes de compra de la muestra · nombres completos abajo", data: chartRows.map((row) => ({ name: String(row.supplier).replace(/^(?:Distribuidora|Ferretería|Empaques|Alimentos|Plásticos)\s+(?:(?:del|de|la)\s+)?/, "").replace(/\s+SRL$/, "").slice(0, 13), value: Number(row.amount) })), xKey: "name", series: [{ key: "value", label: "Compras" }], format: "dop", horizontal: true, span: "wide" }, children: [] },
       records: { type: "DataTable", props: { title: "Detalle por proveedor", description: `${selected.length} proveedores · datos simulados`, data: selected.map((row) => ({ id: row.id, supplier: row.supplier, amount: row.amount, date: row.date, status: row.status })), columns: [{ key: "supplier", label: "Proveedor" }, { key: "id", label: "Orden" }, { key: "date", label: "Fecha" }, { key: "amount", label: "Total", format: "dop" }, { key: "status", label: "Estado" }], currency: "DOP", total: selected.reduce((sum, row) => sum + Number(row.amount), 0), span: "wide" }, children: [] },
     } };
@@ -99,7 +99,7 @@ export function buildErpSpec(intent: string, provider: ErpReadProvider = demoErp
   const amount = rows.reduce((sum, row) => sum + Number(row.amount ?? row.net ?? 0), 0);
   const hasAmount = columns[query.collection].some((column) => column.key === "amount" || column.key === "net");
   return { root: "root", state: { erp: { collection: query.collection, count: rows.length, mode: query.mode, source: "demo" } }, elements: {
-    root: { type: "TableFocus", props: { title, subtitle: "Empresa demo · República Dominicana · septiembre 2026", periodLabel: "Datos simulados" }, children: ["records"] },
+    root: { type: "TableFocus", props: { title, subtitle: `Empresa demo · República Dominicana · ${demoMonthLabel().toLowerCase()}`, periodLabel: "Datos simulados" }, children: ["records"] },
     records: { type: "DataTable", props: { title: labels[query.collection][0].toUpperCase() + labels[query.collection].slice(1), description: `${rows.length} registros · ${query.mode === "largest" ? "mayor importe primero" : query.mode === "low" ? "menor disponibilidad primero" : "más reciente primero"} · datos simulados`, data: rows, columns: columns[query.collection], span: "wide", currency: "DOP", ...(hasAmount ? { total: amount } : {}) }, children: [] },
   } };
 }

@@ -1,4 +1,5 @@
-import { demoErpProvider, type ErpCollection, type ErpReadProvider, type ErpRecord } from "@/lib/erp/demo";
+import { demoErpProvider, demoMonthLabel, demoToday, type ErpCollection, type ErpReadProvider, type ErpRecord } from "@/lib/erp/demo";
+import { requestedCalendarMonth } from "@/lib/erp/calendar-period";
 import type { DashboardElement, DashboardSpec } from "@/types/analytics";
 
 type FieldFilter = { field: string; op: "eq" | "startsWith"; value: string | number };
@@ -43,18 +44,21 @@ export function isCrossModuleComparison(intent: string): boolean {
 
 export function buildCrossModuleComparisonSpec(intent: string, provider: ErpReadProvider = demoErpProvider): DashboardSpec | null {
   if (!isCrossModuleComparison(intent)) return null;
-  const period = "2026-09";
+  const period = requestedCalendarMonth(intent);
+  if (!period) return null;
+  const label = demoMonthLabel(period);
   const payroll = provider.list("payrollRuns").find((row) => row.period === period);
   if (!payroll) return null;
   const purchases = provider.list("purchaseOrders").filter((row) => String(row.date).startsWith(period));
   const sales = provider.list("salesOrders").filter((row) => String(row.date).startsWith(period));
+  if (!purchases.length || !sales.length) return null;
   const data = [
     { name: "Costo de nómina", value: Number(payroll.employerCost), records: 1, basis: "Bruto + aportes patronales", source: "Nómina" },
     { name: "Compras", value: purchases.reduce((sum, row) => sum + Number(row.amount), 0), records: purchases.length, basis: "Órdenes de compra", source: "Compras" },
     { name: "Ventas", value: sales.reduce((sum, row) => sum + Number(row.amount), 0), records: sales.length, basis: "Órdenes de venta", source: "Ventas" },
   ];
   return { root: "root", state: { erp: { collection: "payrollPurchasesSales", source: "demo", period, measures: data.map(({ name, value }) => ({ name, value })) } }, elements: {
-    root: root("Nómina vs compras vs ventas", "Septiembre 2026 · importes comparables en RD$ · datos simulados", ["chart", "records"]),
+    root: root("Nómina vs compras vs ventas", `${label} · importes comparables en RD$ · datos simulados`, ["chart", "records"]),
     chart: element("BarChartCard", { title: "Tres magnitudes, un período", description: "Costo empresa de nómina frente a órdenes de compra y de venta · no son flujos de caja", data, xKey: "name", series: [{ key: "value", label: "Importe" }], format: "dop", span: "wide" }),
     records: element("DataTable", { title: "Qué representa cada barra", description: "Misma moneda y mismo mes; conceptos contables diferentes", data: data.map((row, index) => ({ id: String(index + 1), ...row })), columns: [{ key: "name", label: "Medida" }, { key: "value", label: "Importe", format: "dop" }, { key: "basis", label: "Base de cálculo" }, { key: "records", label: "Registros" }, { key: "source", label: "Módulo" }], currency: "DOP", span: "wide" }),
   } };
@@ -62,12 +66,15 @@ export function buildCrossModuleComparisonSpec(intent: string, provider: ErpRead
 
 export function crossModuleFidelityIssue(intent: string, spec: DashboardSpec): string | null | undefined {
   if (!isCrossModuleComparison(intent)) return undefined;
+  if (spec.state?.multiBusiness) return undefined;
+  const requestedPeriod = requestedCalendarMonth(intent);
+  if (!requestedPeriod) return undefined;
   const marker = spec.state?.erp as { collection?: string; period?: string; measures?: { name: string; value: number }[] } | undefined;
   const chart = Object.values(spec.elements).find((block) => block.type === "BarChartCard");
   const table = Object.values(spec.elements).find((block) => block.type === "DataTable");
   const data = chart?.props.data as { name: string; value: number }[] | undefined;
   const rows = table?.props.data as { name: string; value: number }[] | undefined;
-  if (marker?.collection !== "payrollPurchasesSales" || marker.period !== "2026-09" || !chart || !table || data?.length !== 3 || rows?.length !== 3) return "La comparación debe mostrar nómina, compras y ventas del mismo mes.";
+  if (marker?.collection !== "payrollPurchasesSales" || marker.period !== requestedPeriod || !chart || !table || data?.length !== 3 || rows?.length !== 3) return "La comparación debe mostrar nómina, compras y ventas del mismo mes.";
   const expected = buildCrossModuleComparisonSpec(intent)?.state?.erp as { measures?: { name: string; value: number }[] } | undefined;
   if (!expected?.measures || expected.measures.some((measure) => !data.some((item) => item.name === measure.name && item.value === measure.value) || !rows.some((item) => item.name === measure.name && item.value === measure.value))) return "Una de las tres medidas no coincide con los registros ERP.";
   return null;
@@ -75,21 +82,22 @@ export function crossModuleFidelityIssue(intent: string, spec: DashboardSpec): s
 
 export function planKnownErpQuestion(intent: string): ErpQueryPlan | null {
   const text = normalize(intent);
+  const month = requestedCalendarMonth(intent);
   if (/facturas?|cuentas? por cobrar/.test(text) && /pendientes?|por cobrar/.test(text) && /clientes?|usuarios?/.test(text)) return {
     purpose: "pendingInvoices", source: "customerInvoices", filters: [{ field: "status", op: "eq", value: "Por cobrar" }], groupBy: "customer",
     measures: [{ field: "amount", as: "amount" }], view: /tarta|pastel|pie|dona|donut|circular/.test(text) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar",
     limit: Math.min(30, Math.max(1, Number(text.match(/\b(?:top|primer[oa]s?|ultim[oa]s?)\s+(\d{1,2})\b/)?.[1] ?? 30))),
   };
   const productSales = /\b(productos?|articulos?|items?|skus?)\b/.test(text) && /mas vendidos?|top.*vendid|ventas? por producto|unidades? vendidas?/.test(text);
-  if (productSales) return {
-    purpose: "productSales", source: "salesLines", filters: [{ field: "date", op: "startsWith", value: "2026-09" }], groupBy: "product",
+  if (productSales && month) return {
+    purpose: "productSales", source: "salesLines", filters: [{ field: "date", op: "startsWith", value: month }], groupBy: "product",
     measures: [{ field: /por importe|por monto|facturacion|ingresos|dinero/.test(text) ? "subtotal" : "quantity", as: "value" }, { field: "subtotal", as: "revenue" }],
     view: /tarta|pastel|pie|dona|donut|circular/.test(text) ? "pie" : /tabla|lista|ranking/.test(text) ? "table" : "bar",
     limit: Math.min(12, Math.max(1, Number(text.match(/\b(\d{1,2})\b/)?.[1] ?? 12))),
   };
   const payroll = /nomina|payroll|salarios?|sueldos?/.test(text);
-  if (payroll && /impuestos?|aportes?|contribuciones?|cargas sociales|tss|infotep/.test(text) && /empresa|patronal|empleador|pago|sum|cuanto/.test(text)) return {
-    purpose: "payrollTaxes", source: "payrollTaxPayments", filters: [{ field: "period", op: "eq", value: "2026-09" }], groupBy: "type", measures: [{ field: "amount", as: "amount" }], view: "summary",
+  if (payroll && month && /impuestos?|aportes?|contribuciones?|cargas sociales|tss|infotep/.test(text) && /empresa|patronal|empleador|pago|sum|cuanto/.test(text)) return {
+    purpose: "payrollTaxes", source: "payrollTaxPayments", filters: [{ field: "period", op: "eq", value: month }], groupBy: "type", measures: [{ field: "amount", as: "amount" }], view: "summary",
   };
   if (payroll && /\b(mes|mensual|mensualmente|cada mes|por mes|al mes)\b|pagando en nomina|costo.*nomina/.test(text)) return {
     purpose: "payrollMonthly", source: "payrollRuns", filters: [], groupBy: "month", measures: [{ field: "gross", as: "gross" }, { field: "net", as: "net" }, { field: "employerCost", as: "employerCost" }], view: "line",
@@ -120,6 +128,7 @@ export function buildSemanticErpSpec(intent: string, provider: ErpReadProvider =
   const plan = planKnownErpQuestion(intent);
   if (!plan) return null;
   const queried = executeErpQuery(plan, provider);
+  if (!queried.length) return null;
   const metadata = { purpose: plan.purpose, collection: plan.source, source: "demo", view: plan.view };
   if (plan.purpose === "productSales") {
     const byValue = [...queried].sort((a, b) => Number(b.value) - Number(a.value));
@@ -130,8 +139,9 @@ export function buildSemanticErpSpec(intent: string, provider: ErpReadProvider =
     if (others > 0) chartData.push({ name: "Otros productos", value: others });
     const tableData = selected.map((row, index) => ({ id: String(row.product), rank: index + 1, product: row.product, value: row.value, revenue: row.revenue }));
     const chartType = plan.view === "pie" ? "PieChartCard" : "BarChartCard";
+    const period = String(plan.filters.find((filter) => filter.field === "date")?.value ?? demoToday.slice(0, 7));
     const elements: Record<string, DashboardElement> = {
-      root: root("Productos más vendidos", `Septiembre 2026 · ${isMoney ? "importe vendido" : "unidades vendidas"} · datos simulados`, plan.view === "table" ? ["records"] : ["chart", "records"]),
+      root: root("Productos más vendidos", `${demoMonthLabel(period)} · ${isMoney ? "importe vendido" : "unidades vendidas"} · datos simulados`, plan.view === "table" ? ["records"] : ["chart", "records"]),
       records: element("DataTable", { title: "Productos identificables", description: `${selected.length} productos ordenados por ${isMoney ? "importe" : "unidades"} · muestra demo`, data: tableData, columns: [{ key: "rank", label: "#" }, { key: "product", label: "Producto" }, { key: "value", label: isMoney ? "Ventas" : "Unidades", ...(isMoney ? { format: "dop" } : {}) }, { key: "revenue", label: "Importe vendido", format: "dop" }], currency: "DOP", span: "wide" }),
     };
     if (plan.view !== "table") elements.chart = plan.view === "pie"
@@ -140,25 +150,31 @@ export function buildSemanticErpSpec(intent: string, provider: ErpReadProvider =
     return { root: "root", state: { erp: { ...metadata, measure: plan.measures[0].field, total: byValue.reduce((sum, row) => sum + Number(row.value), 0) } }, elements };
   }
   if (plan.purpose === "payrollTaxes") {
-    const payments = provider.list("payrollTaxPayments").filter((row) => row.period === "2026-09").sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    const period = String(plan.filters.find((filter) => filter.field === "period")?.value ?? demoToday.slice(0, 7));
+    const label = demoMonthLabel(period);
+    const payments = provider.list("payrollTaxPayments").filter((row) => row.period === period).sort((a, b) => String(a.date).localeCompare(String(b.date)));
     const total = payments.reduce((sum, row) => sum + Number(row.amount), 0);
     const breakdown = queried.sort((a, b) => Number(b.amount) - Number(a.amount));
     return { root: "root", state: { erp: { ...metadata, total } }, elements: {
-      root: root("Aportes patronales pagados", "Septiembre 2026 · pagos efectuados · RD$ · datos simulados", ["total", "breakdown", "payments"]),
+      root: root("Aportes patronales pagados", `${label} · pagos efectuados · RD$ · datos simulados`, ["total", "breakdown", "payments"]),
       total: element("MetricCard", { label: "Total pagado por la empresa", value: dop(total), tone: "neutral", helper: "TSS + INFOTEP patronal · no son deducciones del empleado", span: "wide" }),
       breakdown: element("BarChartCard", { title: "Detalle por concepto", description: "Pagos de cargas de nómina asumidos por la empresa", data: breakdown.map((row) => ({ name: row.type, value: row.amount })), xKey: "name", series: [{ key: "value", label: "Pagado" }], format: "dop", span: "wide" }),
-      payments: element("DataTable", { title: "Pagos que componen el total", description: "Dos pagos registrados · septiembre 2026 · datos simulados", data: payments, columns: [{ key: "date", label: "Fecha" }, { key: "type", label: "Concepto" }, { key: "amount", label: "Pagado", format: "dop" }, { key: "status", label: "Estado" }], currency: "DOP", total, span: "wide" }),
+      payments: element("DataTable", { title: "Pagos que componen el total", description: `Dos pagos registrados · ${label} · datos simulados`, data: payments, columns: [{ key: "date", label: "Fecha" }, { key: "type", label: "Concepto" }, { key: "amount", label: "Pagado", format: "dop" }, { key: "status", label: "Estado" }], currency: "DOP", total, span: "wide" }),
     } };
   }
   if (plan.purpose === "payrollMonthly") {
     const runs = provider.list("payrollRuns");
-    const current = runs.find((row) => row.period === "2026-09");
+    const currentMonth = demoToday.slice(0, 7);
+    const current = runs.find((row) => row.period === currentMonth);
     if (!current) throw new Error("Payroll run for the requested month is unavailable.");
-    return { root: "root", state: { erp: { ...metadata, period: "2026-09", total: current.employerCost } }, elements: {
-      root: root("Costo de nómina por mes", "Octubre 2025 — septiembre 2026 · RD$ · datos simulados", ["cost", "gross", "net", "trend", "records"]),
-      cost: element("MetricCard", { label: "Costo total empresa · septiembre", value: dop(Number(current.employerCost)), tone: "neutral", helper: "Bruto + aportes patronales" }),
-      gross: element("MetricCard", { label: "Salario bruto · septiembre", value: dop(Number(current.gross)), tone: "neutral", helper: "Antes de deducciones" }),
-      net: element("MetricCard", { label: "Neto a empleados · septiembre", value: dop(Number(current.net)), tone: "neutral", helper: "Después de deducciones" }),
+    const firstMonth = String(runs[0]?.period ?? currentMonth);
+    const currentLabel = demoMonthLabel(currentMonth);
+    const rangeLabel = `${demoMonthLabel(firstMonth)} — ${currentLabel.toLowerCase()}`;
+    return { root: "root", state: { erp: { ...metadata, period: currentMonth, total: current.employerCost } }, elements: {
+      root: root("Costo de nómina por mes", `${rangeLabel} · RD$ · datos simulados`, ["cost", "gross", "net", "trend", "records"]),
+      cost: element("MetricCard", { label: `Costo total empresa · ${currentLabel.toLowerCase()}`, value: dop(Number(current.employerCost)), tone: "neutral", helper: "Bruto + aportes patronales" }),
+      gross: element("MetricCard", { label: `Salario bruto · ${currentLabel.toLowerCase()}`, value: dop(Number(current.gross)), tone: "neutral", helper: "Antes de deducciones" }),
+      net: element("MetricCard", { label: `Neto a empleados · ${currentLabel.toLowerCase()}`, value: dop(Number(current.net)), tone: "neutral", helper: "Después de deducciones" }),
       trend: element("LineChartCard", { title: "Evolución mensual de nómina", description: "Costo empresa, bruto y neto · cada línea es una medida", data: runs.map((row) => ({ month: row.month, employerCost: row.employerCost, gross: row.gross, net: row.net })), xKey: "month", series: [{ key: "employerCost", label: "Costo empresa" }, { key: "gross", label: "Bruto" }, { key: "net", label: "Neto" }], format: "dop", span: "wide" }),
       records: element("DataTable", { title: "Detalle mes a mes", description: "Aportes patronales separados del salario y del neto", data: runs, columns: [{ key: "period", label: "Mes" }, { key: "gross", label: "Bruto", format: "dop" }, { key: "net", label: "Neto", format: "dop" }, { key: "employerTaxes", label: "Aportes patronales", format: "dop" }, { key: "employerCost", label: "Costo empresa", format: "dop" }], currency: "DOP", span: "wide" }),
     } };
@@ -172,7 +188,7 @@ export function buildSemanticErpSpec(intent: string, provider: ErpReadProvider =
     const total = tableRows.reduce((sum, row) => sum + Number(row.amount), 0);
     const children = plan.view === "table" ? ["records"] : ["chart", "records"];
     const elements: Record<string, DashboardElement> = {
-      root: root("Facturas pendientes por cliente", "Septiembre 2026 · solo facturas por cobrar · RD$ · datos simulados", children),
+      root: root("Facturas pendientes por cliente", `${demoMonthLabel()} · solo facturas por cobrar · RD$ · datos simulados`, children),
       records: element("DataTable", { title: "Facturas pendientes identificables", description: `${tableRows.length} facturas por cobrar · total ${dop(total)} · muestra demo`, data: tableRows, columns: [{ key: "customer", label: "Cliente" }, { key: "id", label: "Factura" }, { key: "date", label: "Emisión" }, { key: "due", label: "Vencimiento" }, { key: "amount", label: "Pendiente", format: "dop" }, { key: "status", label: "Estado" }], currency: "DOP", total, span: "wide" }),
     };
     if (plan.view === "pie") elements.chart = element("PieChartCard", { title: "Deuda por cliente", description: "Distribución del importe pendiente de cobro", data: chartData, nameKey: "name", valueKey: "value", format: "dop", unitLabel: "Pendiente en RD$", span: "wide" });
@@ -203,7 +219,8 @@ export function semanticFidelityIssue(intent: string, spec: DashboardSpec): stri
   }
   if (plan.purpose === "payrollTaxes") {
     const rows = find("DataTable")?.props.data as ErpRecord[] | undefined;
-    if (!find("MetricCard") || !rows?.length || rows.some((row) => row.period !== "2026-09" || row.status !== "Pagado") || rows.reduce((sum, row) => sum + Number(row.amount), 0) !== marker.total) return "El total patronal no coincide con los pagos efectuados.";
+    const requestedPeriod = plan.filters.find((filter) => filter.field === "period")?.value;
+    if (!find("MetricCard") || !rows?.length || rows.some((row) => row.period !== requestedPeriod || row.status !== "Pagado") || rows.reduce((sum, row) => sum + Number(row.amount), 0) !== marker.total) return "El total patronal no coincide con los pagos efectuados.";
   }
   if (plan.purpose === "payrollMonthly" && (!find("LineChartCard") || !find("DataTable") || blocks.filter((block) => block.type === "MetricCard").length < 3)) return "Falta el costo mensual, el neto o la comparación temporal de nómina.";
   if (plan.purpose === "stockZero") {

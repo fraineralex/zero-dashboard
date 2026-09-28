@@ -10,19 +10,30 @@ const suppliers = ["Distribuidora Cibao SRL", "Ferretería Nacional", "Empaques 
 const customers = ["Supermercados Colonial", "Farmacia Popular", "Grupo Turístico Bávaro", "Mercado Central SD", "Clínica del Este", "Hoteles Coral", "Ferretería del Norte", "Almacenes Duarte", "Comercial Ozama", "Distribuidora Vega", "Restaurante La Ceiba", "Servicios Quisqueya"];
 const employees = ["Ana Martínez", "José Rodríguez", "María Pérez", "Carlos Fernández", "Laura Gómez", "Pedro Sánchez", "Isabel Jiménez", "Miguel Torres", "Sofía Castillo", "Daniel Ramírez", "Camila Reyes", "Andrés Núñez"];
 const products = ["Café tostado 1 kg", "Arroz premium 25 lb", "Aceite vegetal 1 gal", "Leche UHT 1 L", "Papel higiénico 12 u", "Detergente 2 kg", "Harina de trigo 5 lb", "Agua mineral 500 ml", "Azúcar crema 5 lb", "Servilletas 200 u", "Habichuelas rojas 1 lb", "Jugo natural 1 L"];
-const date = (index: number) => `2026-09-${String(23 - index).padStart(2, "0")}`;
 export const demoToday = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santo_Domingo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-const noteDate = (daysBefore: number) => `${demoToday.slice(0, 7)}-${String(Math.max(1, Number(demoToday.slice(-2)) - daysBefore)).padStart(2, "0")}`;
+const demoYear = demoToday.slice(0, 4);
+const currentMonth = demoToday.slice(0, 7);
+const shiftDate = (value: string, days: number) => new Date(Date.parse(`${value}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+export function demoDateForIndex(index: number, today = demoToday): string {
+  const day = Math.max(1, Number(today.slice(-2)) - 5 - index);
+  return `${today.slice(0, 7)}-${String(day).padStart(2, "0")}`;
+}
+const date = (index: number) => demoDateForIndex(index);
+const noteDate = (daysBefore: number) => shiftDate(demoToday, -daysBefore);
+const shiftMonth = (month: string, offset: number) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + offset, 1)).toISOString().slice(0, 7);
+export const demoMonthLabel = (month = currentMonth) => new Intl.DateTimeFormat("es-DO", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-01T00:00:00Z`)).replace(" de ", " ").replace(/^./, (letter) => letter.toUpperCase());
+export function demoRollingMonths(month = currentMonth, count = 12) {
+  return Array.from({ length: count }, (_, index) => {
+    const period = shiftMonth(month, index - count + 1);
+    return { period, label: new Intl.DateTimeFormat("es-DO", { month: "short", year: "2-digit", timeZone: "UTC" }).format(new Date(`${period}-01T00:00:00Z`)) };
+  });
+}
 const attendanceDate = (daysBefore: number) => new Date(Date.parse(`${demoToday}T12:00:00Z`) - daysBefore * 86_400_000).toISOString().slice(0, 10);
-const salesOrders = customers.map((customer, index) => ({ id: `SO-2026-${String(291 - index).padStart(4, "0")}`, date: date(index), customer, items: 2 + index % 8, amount: 32600 + (11 - index) * 10850, status: ["Por facturar", "Confirmada", "Entregada"][index % 3] }));
+const salesOrders = customers.map((customer, index) => ({ id: `SO-${demoYear}-${String(291 - index).padStart(4, "0")}`, date: date(index), customer, items: 2 + index % 8, amount: 32600 + (11 - index) * 10850, status: ["Por facturar", "Confirmada", "Entregada"][index % 3] }));
 const payroll = employees.map((employee, index) => ({ id: `EMP-${String(101 + index)}`, employee, department: ["Ventas", "Compras", "Contabilidad", "Almacén"][index % 4], gross: 42000 + (11 - index) * 2850, deductions: 3800 + index * 270, net: 38200 + (11 - index) * 2850 - index * 270, status: "Calculada" }));
 const payrollGross = payroll.reduce((sum, row) => sum + row.gross, 0);
 const payrollNet = payroll.reduce((sum, row) => sum + row.net, 0);
-const periods = Array.from({ length: 12 }, (_, index) => {
-  const year = index < 3 ? 2025 : 2026;
-  const month = index < 3 ? index + 10 : index - 2;
-  return { period: `${year}-${String(month).padStart(2, "0")}`, label: new Intl.DateTimeFormat("es-DO", { month: "short", year: "2-digit", timeZone: "UTC" }).format(new Date(Date.UTC(year, month - 1, 1))) };
-});
+const periods = demoRollingMonths();
 const payrollRuns = periods.map(({ period, label }, index) => {
   const gross = payrollGross - (11 - index) * 6200;
   const net = payrollNet - (11 - index) * 5400;
@@ -72,7 +83,7 @@ const salesLines = salesOrders.flatMap((order, orderIndex) => {
 
 /** Sample POS tickets, deliberately separate from quotations/orders and recurring revenue. */
 export const demoPosTickets = Array.from({ length: 12 }, (_, index) => ({
-  id: `POS-2026-${String(912 - index).padStart(4, "0")}`,
+  id: `POS-${demoYear}-${String(912 - index).padStart(4, "0")}`,
   date: date(index),
   register: ["Caja principal", "Caja tienda", "Caja sucursal"][index % 3],
   cashier: ["Ana Martínez", "Laura Gómez", "Sofía Castillo"][index % 3],
@@ -94,19 +105,19 @@ function currentPosTickets(): ErpRecord[] {
 }
 
 const data: Record<ErpCollection, ErpRecord[]> = {
-  purchaseOrders: suppliers.map((supplier, index) => ({ id: `PO-2026-${String(147 - index).padStart(4, "0")}`, date: date(index), supplier, items: 3 + index % 6, amount: 45800 + (11 - index) * 7190, status: ["Por aprobar", "Confirmada", "Recibida", "En tránsito"][index % 4] })),
+  purchaseOrders: suppliers.map((supplier, index) => ({ id: `PO-${demoYear}-${String(147 - index).padStart(4, "0")}`, date: date(index), supplier, items: 3 + index % 6, amount: 45800 + (11 - index) * 7190, status: ["Por aprobar", "Confirmada", "Recibida", "En tránsito"][index % 4] })),
   salesOrders,
   salesLines,
-  vendorBills: suppliers.map((supplier, index) => ({ id: `BILL-2026-${String(88 - index).padStart(4, "0")}`, date: date(index), supplier, due: `2026-10-${String(12 + index).padStart(2, "0")}`, amount: 29400 + (11 - index) * 6410, status: index % 3 === 0 ? "Pagada" : "Pendiente" })),
+  vendorBills: suppliers.map((supplier, index) => ({ id: `BILL-${demoYear}-${String(88 - index).padStart(4, "0")}`, date: date(index), supplier, due: shiftDate(date(index), 19 + 2 * index), amount: 29400 + (11 - index) * 6410, status: index % 3 === 0 ? "Pagada" : "Pendiente" })),
   customerInvoices: [
-    ...customers.map((customer, index) => ({ id: `INV-2026-${String(327 - index).padStart(4, "0")}`, date: date(index), customer, due: `2026-10-${String(10 + index).padStart(2, "0")}`, amount: 36500 + (11 - index) * 8840, status: index % 4 === 0 ? "Pagada" : "Por cobrar" })),
+    ...customers.map((customer, index) => ({ id: `INV-${demoYear}-${String(327 - index).padStart(4, "0")}`, date: date(index), customer, due: shiftDate(date(index), 17 + 2 * index), amount: 36500 + (11 - index) * 8840, status: index % 4 === 0 ? "Pagada" : "Por cobrar" })),
     ...customers.slice(0, 5).map((customer, index) => ({ id: `INV-DEMO-TODAY-${index + 1}`, date: demoToday, customer, due: demoToday, amount: 18450 + index * 7120, status: "Por cobrar" })),
   ],
   creditNotes: [
-    { id: "NC-DEMO-001", date: noteDate(3), customer: customers[0], invoiceId: "INV-2026-0327", amount: 18000, appliedAmount: 18000, remainingAmount: 0, status: "Aplicada" },
-    { id: "NC-DEMO-002", date: noteDate(2), customer: customers[1], invoiceId: "INV-2026-0326", amount: 12500, appliedAmount: 8000, remainingAmount: 4500, status: "Parcial" },
-    { id: "NC-DEMO-003", date: noteDate(1), customer: customers[2], invoiceId: "INV-2026-0325", amount: 9600, appliedAmount: 0, remainingAmount: 9600, status: "Disponible" },
-    { id: "NC-DEMO-004", date: noteDate(0), customer: customers[3], invoiceId: "INV-2026-0324", amount: 7100, appliedAmount: 7100, remainingAmount: 0, status: "Aplicada" },
+    { id: "NC-DEMO-001", date: noteDate(3), customer: customers[0], invoiceId: `INV-${demoYear}-0327`, amount: 18000, appliedAmount: 18000, remainingAmount: 0, status: "Aplicada" },
+    { id: "NC-DEMO-002", date: noteDate(2), customer: customers[1], invoiceId: `INV-${demoYear}-0326`, amount: 12500, appliedAmount: 8000, remainingAmount: 4500, status: "Parcial" },
+    { id: "NC-DEMO-003", date: noteDate(1), customer: customers[2], invoiceId: `INV-${demoYear}-0325`, amount: 9600, appliedAmount: 0, remainingAmount: 9600, status: "Disponible" },
+    { id: "NC-DEMO-004", date: noteDate(0), customer: customers[3], invoiceId: `INV-${demoYear}-0324`, amount: 7100, appliedAmount: 7100, remainingAmount: 0, status: "Aplicada" },
   ],
   posTickets: demoPosTickets,
   expenseEntries: ["Alquiler", "Servicios", "Logística", "Marketing", "Mantenimiento", "Servicios", "Logística", "Alquiler"].map((category, index) => ({
@@ -119,7 +130,7 @@ const data: Record<ErpCollection, ErpRecord[]> = {
     const customerSide = group < 3;
     const sourceIndex = customerSide ? group : group - 3;
     const amount = customerSide ? 36500 + (11 - sourceIndex) * 8840 : 29400 + (11 - sourceIndex) * 6410;
-    return { id: `JE-2026-${String(441 - index).padStart(4, "0")}`, date: date(group), reference: `${customerSide ? "INV" : "BILL"}-2026-${String((customerSide ? 327 : 88) - sourceIndex).padStart(4, "0")}`, account: customerSide ? index % 2 === 0 ? "Cuentas por cobrar" : "Ingresos por ventas" : index % 2 === 0 ? "Compras de inventario" : "Cuentas por pagar", debit: index % 2 === 0 ? amount : 0, credit: index % 2 === 1 ? amount : 0 };
+    return { id: `JE-${demoYear}-${String(441 - index).padStart(4, "0")}`, date: date(group), reference: `${customerSide ? "INV" : "BILL"}-${demoYear}-${String((customerSide ? 327 : 88) - sourceIndex).padStart(4, "0")}`, account: customerSide ? index % 2 === 0 ? "Cuentas por cobrar" : "Ingresos por ventas" : index % 2 === 0 ? "Compras de inventario" : "Cuentas por pagar", debit: index % 2 === 0 ? amount : 0, credit: index % 2 === 1 ? amount : 0 };
   }),
   stock: products.map((product, index) => { const available = [4, 0, 11, 16, 20, 8, 3, 0, 14, 6, 18, 9][index]; return { id: `SKU-${String(3201 + index)}`, product, warehouse: index % 2 ? "Santiago" : "Santo Domingo", available, minimum: 12, unitCost: 95 + index * 42, status: available === 0 ? "Sin stock" : available < 12 ? "Reponer" : "Disponible" }; }),
   payroll,

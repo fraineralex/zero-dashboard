@@ -1,4 +1,5 @@
-import { demoErpProvider, demoPosTickets, demoToday, type ErpReadProvider } from "@/lib/erp/demo";
+import { demoErpProvider, demoMonthLabel, demoPosTickets, demoToday, type ErpReadProvider } from "@/lib/erp/demo";
+import { requestedCalendarMonth } from "@/lib/erp/calendar-period";
 import type { DashboardSpec } from "@/types/analytics";
 import { isPosSubsetQuestion } from "@/lib/erp/measure-ratio";
 
@@ -32,8 +33,7 @@ export function requestedComparisonSources(intent: string): Source[] {
   return sources;
 }
 
-function comparisonRows(sources: Source[], provider: ErpReadProvider) {
-  const period = "2026-09";
+function comparisonRows(sources: Source[], provider: ErpReadProvider, period = demoToday.slice(0, 7)) {
   const payroll = provider.list("payrollRuns").find((row) => row.period === period);
   const definitions: Record<Source, { value: number; records: number; basis: string; module: string }> = {
     payroll: { value: Number(payroll?.employerCost ?? 0), records: payroll ? 1 : 0, basis: "Bruto + aportes patronales", module: "Nómina" },
@@ -63,32 +63,37 @@ function comparisonRows(sources: Source[], provider: ErpReadProvider) {
 export function buildFlexibleComparisonSpec(intent: string, provider: ErpReadProvider = demoErpProvider): DashboardSpec | null {
   const sources = requestedComparisonSources(intent);
   if (!sources.length) return null;
-  const data = comparisonRows(sources, provider);
+  const period = requestedCalendarMonth(intent);
+  if (!period) return null;
+  const label = demoMonthLabel(period);
+  const data = comparisonRows(sources, provider, period);
   if (data.some((row) => !row.records)) return null;
   const title = data.map((row) => row.name).join(" vs ");
   const snapshot = sources.some((source) => source === "receivables" || source === "payables");
-  const period = snapshot ? demoToday : "2026-09";
-  return { root: "root", state: { erp: { collection: "moduleComparison", sources, period, source: "demo" } }, elements: {
-    root: { type: "AnalysisGrid", props: { title, subtitle: snapshot ? `Saldos abiertos al ${demoToday} · RD$ · datos simulados` : "Septiembre 2026 · módulos relacionados · RD$ · datos simulados", periodLabel: snapshot ? `Corte ${demoToday}` : "Mismo período" }, children: ["chart", "records"] },
-    chart: { type: "BarChartCard", props: { title: "Comparación entre módulos", description: snapshot ? `Saldos abiertos al ${demoToday}; consulta la base de cada medida` : "Importes de septiembre; consulta la base de cada medida antes de interpretarlos", data, xKey: "name", series: [{ key: "value", label: "Importe", format: "dop" }], format: "dop", span: "wide" }, children: [] },
-    records: { type: "DataTable", props: { title: "Origen de cada importe", description: snapshot ? "Los saldos abiertos no representan cobros ni pagos; se distinguen de importes de órdenes" : "Todas las medidas usan septiembre de 2026; las órdenes no representan dinero cobrado o pagado", data, columns: [{ key: "name", label: "Medida" }, { key: "value", label: "Importe", format: "dop" }, { key: "basis", label: "Base de cálculo" }, { key: "records", label: "Registros" }, { key: "module", label: "Módulo" }], currency: "DOP", span: "wide" }, children: [] },
+  const viewPeriod = snapshot ? demoToday : period;
+  return { root: "root", state: { erp: { collection: "moduleComparison", sources, period: viewPeriod, source: "demo" } }, elements: {
+    root: { type: "AnalysisGrid", props: { title, subtitle: snapshot ? `Saldos abiertos al ${demoToday} · RD$ · datos simulados` : `${label} · módulos relacionados · RD$ · datos simulados`, periodLabel: snapshot ? `Corte ${demoToday}` : "Mismo período" }, children: ["chart", "records"] },
+    chart: { type: "BarChartCard", props: { title: "Comparación entre módulos", description: snapshot ? `Saldos abiertos al ${demoToday}; consulta la base de cada medida` : `Importes de ${label.toLowerCase()}; consulta la base de cada medida antes de interpretarlos`, data, xKey: "name", series: [{ key: "value", label: "Importe", format: "dop" }], format: "dop", span: "wide" }, children: [] },
+    records: { type: "DataTable", props: { title: "Origen de cada importe", description: snapshot ? "Los saldos abiertos no representan cobros ni pagos; se distinguen de importes de órdenes" : `Todas las medidas usan ${label.toLowerCase()}; las órdenes no representan dinero cobrado o pagado`, data, columns: [{ key: "name", label: "Medida" }, { key: "value", label: "Importe", format: "dop" }, { key: "basis", label: "Base de cálculo" }, { key: "records", label: "Registros" }, { key: "module", label: "Módulo" }], currency: "DOP", span: "wide" }, children: [] },
   } };
 }
 
 export function flexibleComparisonFidelityIssue(intent: string, spec: DashboardSpec): string | null | undefined {
   const sources = requestedComparisonSources(intent);
   if (!sources.length) return undefined;
+  if (spec.state?.multiBusiness) return undefined;
   const text = normalize(intent);
-  if (/\b(?:202[0-5]|202[7-9])\b|\b(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|octubre|noviembre|diciembre)\b/.test(text)) return "La comparación demo solo cubre septiembre de 2026.";
+  const period = requestedCalendarMonth(intent);
+  if (!period) return "La solicitud requiere una comparación con granularidad temporal, no sólo el mes actual.";
   if (/\b(?:lineas?|tendencia|evolucion|tarta|pastel|pie|dona|donut)\b/.test(text)) return "La muestra no contiene series temporales alineadas ni partes de un mismo total para esa visualización entre módulos.";
   const marker = spec.state?.erp as { collection?: string; sources?: Source[]; period?: string } | undefined;
   const chart = Object.values(spec.elements).find((block) => block.type === "BarChartCard");
   const table = Object.values(spec.elements).find((block) => block.type === "DataTable");
   const chartRows = chart?.props.data as { source: Source; value: number }[] | undefined;
   const tableRows = table?.props.data as { source: Source; value: number }[] | undefined;
-  const expectedPeriod = sources.some((source) => source === "receivables" || source === "payables") ? demoToday : "2026-09";
+  const expectedPeriod = sources.some((source) => source === "receivables" || source === "payables") ? demoToday : period;
   if (marker?.collection !== "moduleComparison" || marker.period !== expectedPeriod || !chartRows || !tableRows || marker.sources?.join() !== sources.join() || chartRows.length !== sources.length || tableRows.length !== sources.length) return "La vista debe comparar todas las medidas solicitadas en un mismo gráfico y período.";
-  const expected = comparisonRows(sources, demoErpProvider);
+  const expected = comparisonRows(sources, demoErpProvider, period);
   if (expected.some((row) => !chartRows.some((actual) => actual.source === row.source && actual.value === row.value) || !tableRows.some((actual) => actual.source === row.source && actual.value === row.value))) return "Los importes de la comparación no coinciden con los registros de cada módulo.";
   return null;
 }
