@@ -32,7 +32,7 @@ const formatValue = (value: string | number, format?: string) => {
 
 const axisWidth = (format?: string) => format === "dop" ? 84 : format === "currency" ? 64 : 54;
 
-function CardFrame({ title, description, span, children, className }: BaseCardProps & { children: ReactNode; className?: string }) {
+export function CardFrame({ title, description, span, children, className }: BaseCardProps & { children: ReactNode; className?: string }) {
   return (
     <section className={cn("dashboard-card", spanClass(span), className)}>
       <header className="card-heading">

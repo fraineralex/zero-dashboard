@@ -5,6 +5,7 @@ import { Copy, MoveHorizontal, X } from "lucide-react";
 import type { DashboardElement, DashboardSpec } from "@/types/analytics";
 import { dashboardCatalog } from "@/lib/dashboard/catalog";
 import { balancedCanvasSpans } from "@/lib/dashboard/layout";
+import { MatrixCard } from "@/components/dashboard/matrix-card";
 import {
   AreaChartCard,
   BarChartCard,
@@ -48,6 +49,7 @@ const { registry } = defineRegistry(dashboardCatalog, {
     PieChartCard: ({ props }) => <PieChartCard props={props} />,
     ComparisonChart: ({ props }) => <ComparisonChart props={props} />,
     DataTable: ({ props }) => <DataTable props={props} />,
+    MatrixCard: ({ props }) => <MatrixCard props={props} />,
     EntityTrendTable: ({ props }) => <EntityTrendTable props={props} />,
     CustomerRanking: ({ props }) => <CustomerRanking props={props} />,
     BillingLedger: ({ props }) => <BillingLedger props={props} />,

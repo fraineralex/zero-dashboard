@@ -8,11 +8,14 @@ import { normalizeErpQuestion } from "@/lib/erp/question-language";
 import { businessPlanDimensions, requestedDateRange, requestedFullMonth, requestedTimeRange, type BusinessPlan } from "@/lib/erp/business-question";
 import { isMonthlyPayrollDepartmentQuestion, requestedBusinessDimensions, requestedBusinessTimeGrain } from "@/lib/erp/source-discovery";
 import type { DashboardElement, DashboardSpec } from "@/types/analytics";
+import { requestedMatrixView } from "@/lib/erp/source-discovery";
 
 const normalize = normalizeErpQuestion;
 const rows = (element: DashboardElement | undefined) => Array.isArray(element?.props.data) ? element.props.data as Record<string, unknown>[] : [];
 
 export function requestFidelityIssue(intent: string, spec: DashboardSpec): string | null {
+  const matrixView = requestedMatrixView(intent);
+  if (matrixView && !Object.values(spec.elements).some((element) => element.type === "MatrixCard" && element.props.mode === matrixView)) return "Falta la matriz o el mapa de calor solicitado.";
   const multiIssue = multiBusinessFidelityIssue(intent, spec);
   if (multiIssue !== undefined) return multiIssue;
   const value = normalize(intent);
@@ -23,7 +26,7 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
   const requestedGrain = requestedBusinessTimeGrain(intent);
   const nativeErp = spec.state?.erp as { purpose?: string; collection?: string } | undefined;
   const nativeGrain = nativeErp?.purpose === "payrollMonthly" && nativeErp.collection === "payrollRuns" ? "month" : undefined;
-  if (requestedGrain && (businessPlan?.timeGrain ?? (businessPlan?.groupBy === "period" ? "month" : businessPlan?.groupBy === "date" ? "day" : nativeGrain)) !== requestedGrain) return "La vista no agrupa los registros en la granularidad temporal solicitada.";
+  if (requestedGrain && (businessPlan?.timeGrain ?? ([businessPlan?.groupBy, businessPlan?.seriesBy].includes("period") ? "month" : [businessPlan?.groupBy, businessPlan?.seriesBy].includes("date") ? "day" : nativeGrain)) !== requestedGrain) return "La vista no agrupa los registros en la granularidad temporal solicitada.";
   const requestedDimensions = requestedBusinessDimensions(intent);
   if (requestedDimensions.length > 1 && requestedDimensions.some((field) => !businessPlan || !businessPlanDimensions(businessPlan).includes(field))) return "La vista omite una dimensión del desglose solicitado.";
   const expectedTime = requestedTimeRange(intent);

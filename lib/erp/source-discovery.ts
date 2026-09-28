@@ -31,6 +31,13 @@ export function isMonthlyPayrollDepartmentQuestion(intent: string): boolean {
 
 export type BusinessTimeGrain = "day" | "week" | "month" | "quarter" | "year";
 
+export function requestedMatrixView(intent: string): "matrix" | "heatmap" | undefined {
+  const text = normalizeErpQuestion(intent);
+  if (/mapa de calor|heat\s?map/.test(text)) return "heatmap";
+  if (/tabla dinamica|tabla cruzada|matriz|pivot/.test(text)) return "matrix";
+  return undefined;
+}
+
 export function requestedBusinessTimeGrain(intent: string): BusinessTimeGrain | undefined {
   const text = normalizeErpQuestion(intent);
   if (/crec|variacion/.test(text)) return undefined;

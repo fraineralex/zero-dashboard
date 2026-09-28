@@ -1,4 +1,5 @@
 import type { DashboardSpec } from "@/types/analytics";
+import { matrixPropsSchema } from "@/lib/dashboard/catalog";
 
 export const CANVAS_DESIGN_GUIDELINES = [
   "Compose one responsive analytical canvas, never a new page or sidebar.",
@@ -17,7 +18,7 @@ const approvedTypes = new Set([
   "OverviewGrid", "AnalysisGrid", "ComparisonLayout", "EntityDetail", "TableFocus", "InvestigationLayout", "StoryLayout",
   "MetricCard", "LineChartCard", "AreaChartCard", "BarChartCard", "PieChartCard", "ComparisonChart", "DataTable", "EntityTrendTable",
   "CustomerRanking", "BillingLedger", "SegmentTable", "InsightCard", "FindingCard", "CustomerHeader", "MovementCard", "ContributionCard",
-  "SignalList", "TimelineCard", "FunnelCard", "CohortCard", "ComparisonSummary",
+  "SignalList", "TimelineCard", "FunnelCard", "CohortCard", "ComparisonSummary", "MatrixCard",
 ]);
 const layoutTypes = new Set(["OverviewGrid", "AnalysisGrid", "ComparisonLayout", "EntityDetail", "TableFocus", "InvestigationLayout", "StoryLayout"]);
 const presentationKeys = new Set(["class", "className", "style", "css", "html", "color", "background", "backgroundColor", "fontFamily"]);
@@ -29,6 +30,10 @@ export function validateCanvasDesign(spec: DashboardSpec): string | null {
 
   for (const [id, element] of Object.entries(spec.elements)) {
     if (!approvedTypes.has(element.type)) return `unapproved-component:${id}`;
+    if (element.type === "MatrixCard") {
+      const validation = matrixPropsSchema.safeParse(element.props);
+      if (!validation.success) return `invalid-matrix:${id}:${validation.error.issues.map((issue) => `${issue.path.join(".")}:${issue.code}`).join(",")}`;
+    }
     if (id !== spec.root && layoutTypes.has(element.type)) return `nested-layout:${id}`;
     if (Object.keys(element.props ?? {}).some((key) => presentationKeys.has(key))) return `unapproved-presentation:${id}`;
     if (element.children?.some((child) => !spec.elements[child])) return `missing-child:${id}`;

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { demoErpProvider, demoToday, type ErpCollection } from "@/lib/erp/demo";
 import { businessPlanDimensions, requestedDateRange, requestedFullMonth, requestedTimeRange, validateBusinessPlan, type BusinessPlan } from "@/lib/erp/business-question";
 import { erpFields } from "@/lib/erp/query";
+import { requestedMatrixView } from "@/lib/erp/source-discovery";
 import { normalizeErpQuestion } from "@/lib/erp/question-language";
 import { businessSources, discoverBusinessSources, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, looksLikeBusinessQuestion, payrollCostDetailCategory, requestedBusinessDimensions, requestedBusinessTimeGrain, sourceDescriptions } from "@/lib/erp/source-discovery";
 
@@ -18,9 +19,9 @@ const schema = z.object({
   filters: z.array(z.object({ field: z.string(), op: z.enum(["eq", "lt", "lte", "gt", "gte"]), value: z.union([z.string(), z.number()]) })).max(3),
   groupBy: z.string().nullable(),
   seriesBy: z.string().nullable().describe("Second requested dimension, distinct from groupBy. One series per category value in bar/line charts; pie creates one pie per groupBy value with seriesBy slices. Null for one-dimensional requests."),
-  timeGrain: z.enum(["day", "week", "month", "quarter", "year"]).nullable().describe("Calendar grouping of groupBy=date or period. Dates support all grains; monthly period supports only month, quarter, year. Weeks start on Monday. Null if no temporal transformation requested."),
+  timeGrain: z.enum(["day", "week", "month", "quarter", "year"]).nullable().describe("Calendar grouping of the date/period dimension, whether groupBy or seriesBy. Dates support all grains; monthly period supports only month, quarter, year. Weeks start on Monday. Null if no temporal transformation requested."),
   comparePreviousMonth: z.boolean(),
-  view: z.enum(["summary", "bar", "pie", "line", "table"]),
+  view: z.enum(["summary", "bar", "pie", "line", "table", "matrix", "heatmap"]),
   limit: z.number().int().min(1).max(30),
   title: z.string().trim().min(3).max(80),
 });
@@ -42,10 +43,12 @@ export function validateBusinessRequest(plan: BusinessPlan, intent: string): str
   if (issue) return issue;
   const text = normal(intent);
   const expectedRange = requestedDateRange(intent);
+  const matrixView = requestedMatrixView(intent);
+  if (matrixView && plan.view !== matrixView) return "La solicitud requiere una matriz cruzada con la presentación solicitada, no una tabla de registros ni otro gráfico.";
   const fullMonth = requestedFullMonth(intent);
   const dimensions = businessPlanDimensions(plan);
   const requestedGrain = requestedBusinessTimeGrain(intent);
-  const actualGrain = plan.timeGrain ?? (plan.groupBy === "period" ? "month" : plan.groupBy === "date" ? "day" : undefined);
+  const actualGrain = plan.timeGrain ?? ([plan.groupBy, plan.seriesBy].includes("period") ? "month" : [plan.groupBy, plan.seriesBy].includes("date") ? "day" : undefined);
   if (requestedGrain && actualGrain !== requestedGrain) return "La agrupación temporal no coincide con la granularidad solicitada.";
   if (plan.timeGrain && !requestedGrain) return "El plan añadió una granularidad temporal no solicitada.";
   const requestedDimensions = requestedBusinessDimensions(intent);
@@ -73,7 +76,7 @@ export function validateBusinessRequest(plan: BusinessPlan, intent: string): str
   if (monthlyDepartment && /\bbrut[oa]\b/.test(text) && !plan.filters?.some((filter) => filter.field === "basis" && filter.value === "Remuneración bruta")) return "La nómina bruta por departamento debe excluir aportes patronales.";
   if (/\b(?:lineas?|tendencia|evolucion)\b/.test(text) && plan.view !== "line") return "Se pidió una evolución temporal.";
   if (/\b(?:barras?|bar chart)\b/.test(text) && plan.view !== "bar") return "Se pidió un gráfico de barras.";
-  if (/\b(?:tabla|lista|listado)\b/.test(text) && plan.view !== "table") return "Se pidió una tabla de registros.";
+  if (!matrixView && /\b(?:tabla|lista|listado)\b/.test(text) && plan.view !== "table") return "Se pidió una tabla de registros.";
   if (/por (?:d[ií]a|fecha)/.test(text) && !dimensions.includes("date")) return "Falta agrupar por día.";
   const count = text.match(/\b(?:top|ultimos?|primeros?)\s+(\d{1,2})\s+(?:clientes?|tickets?|facturas?|registros?|productos?|proveedores?|ordenes?)\b|\b(\d{1,2})\s+(?:clientes?|tickets?|facturas?|registros?|productos?|proveedores?|ordenes?)\b/);
   if (count && plan.limit !== Number(count[1] ?? count[2])) return "La cantidad de registros no coincide con la pregunta.";
@@ -120,6 +123,8 @@ export async function planBusinessWithLuna(intent: string, signal: AbortSignal):
       prompt: JSON.stringify({ request: intent, today: demoToday, sources: catalog,
         groupingContract: {
           requestedDimensions: requestedBusinessDimensions(intent),
+          requestedMatrixView: requestedMatrixView(intent),
+          matrixContract: "For mapa de calor/heatmap use view=heatmap. For tabla dinámica/tabla cruzada/matriz/pivot use view=matrix. groupBy names rows, seriesBy names columns, exactly one requested measure. Either axis may be date/period; timeGrain transforms that temporal dimension only. Daily attendance uses count of records, date with timeGrain=day, and department. A prepared renderer displays every cell with exact values, null for absent combinations and additive-only totals. This IS a supported visualization; never refuse merely because this form is not a table/bar/line/pie. Preserve temporal grain and both requested dimensions. Do not invent an unrequested dimension; ambiguous single-dimension matrix questions need clarification rather than invention.",
           temporalTransform: "timeGrain derives day/week/month/quarter/year buckets from a real date or period. For monthly customer invoices, groupBy=date with timeGrain=month and seriesBy=customer; do NOT require a nonexistent period column. Weekly purchases use groupBy=date,timeGrain=week,seriesBy=supplier. Quarterly departmental payroll uses groupBy=period,timeGrain=quarter,seriesBy=department. Never derive day/week from monthly payroll records. Keep date filters separate from grouping grain. Unspecified historical scope uses period=all; never fabricate missing history.",
           rules: "Retain BOTH dimensions when requested. groupBy is the main axis/group; seriesBy is the second dimension. Temporal lines MUST groupBy=date or period and use seriesBy for the categorical dimension. Bars pivot one series per seriesBy value. Pie with two dimensions produces a separate pie per groupBy value with seriesBy slices, each showing shares WITHIN that group. Table preserves both dimensions. Use one measure for two-dimensional views. Monthly payroll department/category uses payrollCostAllocations. Gross payroll filters basis=Remuneración bruta; employer cost includes all categories. A trend without a month filter uses period=all, not thisMonth. Never add unrequested dimensions.",
         }, ...(feedback ? { previousPlanRejectedBecause: feedback } : {}) }),

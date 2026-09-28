@@ -3,6 +3,7 @@ import { erpFields } from "@/lib/erp/query";
 import { normalizeErpQuestion } from "@/lib/erp/question-language";
 import { discoverBusinessSources, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, payrollCostDetailCategory, requestedBusinessDimensions, requestedBusinessTimeGrain, type BusinessTimeGrain } from "@/lib/erp/source-discovery";
 import type { DashboardElement, DashboardSpec } from "@/types/analytics";
+import { requestedMatrixView } from "@/lib/erp/source-discovery";
 
 export type BusinessPlan = {
   source: ErpCollection;
@@ -16,7 +17,7 @@ export type BusinessPlan = {
   seriesBy?: string;
   timeGrain?: BusinessTimeGrain;
   comparePreviousMonth?: boolean;
-  view: "summary" | "bar" | "pie" | "line" | "table";
+  view: "summary" | "bar" | "pie" | "line" | "table" | "matrix" | "heatmap";
   limit: number;
   title: string;
 };
@@ -32,7 +33,7 @@ const moneyFields = new Set(["amount", "appliedAmount", "remainingAmount", "subt
 const groupLabels: Record<string, string> = { customer: "cliente", supplier: "proveedor", product: "producto", category: "categoría", date: "día", period: "mes", paymentMethod: "método de pago", status: "estado", department: "departamento", cashier: "cajera" };
 const timeLabels: Record<BusinessTimeGrain, string> = { day: "día", week: "semana (inicio lunes)", month: "mes", quarter: "trimestre", year: "año" };
 const timeDimensions: Record<BusinessTimeGrain, string> = { day: "date", week: "week", month: "period", quarter: "quarter", year: "year" };
-export const businessPlanDimensions = (plan: BusinessPlan) => [plan.timeGrain ? timeDimensions[plan.timeGrain] : plan.groupBy, plan.seriesBy].filter(Boolean);
+export const businessPlanDimensions = (plan: BusinessPlan) => [plan.groupBy, plan.seriesBy].filter(Boolean).map((field) => plan.timeGrain && ["date", "period"].includes(field!) ? timeDimensions[plan.timeGrain] : field);
 
 /** Calendar buckets retain the source's precision; a monthly record cannot become a daily one. */
 function timeBucket(value: unknown, grain: BusinessTimeGrain): string {
@@ -125,6 +126,7 @@ export function requestedTimeRange(intent: string, now = new Date()): BusinessPl
 
 /** Fast plans for common wording; the executor and renderer below are shared with generated plans. */
 export function planBusinessQuestion(intent: string): BusinessPlan | null {
+  if (requestedMatrixView(intent)) return null;
   const text = normal(intent);
   const requestedGrain = requestedBusinessTimeGrain(intent);
   const sources = discoverBusinessSources(intent);
@@ -285,6 +287,8 @@ function planCompositionalQuestion(intent: string): BusinessPlan | null {
 }
 
 export function validateBusinessPlan(plan: BusinessPlan): string | null {
+  if (!["summary", "bar", "pie", "line", "table", "matrix", "heatmap"].includes(plan.view)) return "La visualización no está soportada.";
+  if (["matrix", "heatmap"].includes(plan.view) && (!plan.groupBy || !plan.seriesBy || plan.measures.length !== 1)) return "La matriz requiere dos dimensiones y una sola medida.";
   const fields = erpFields[plan.source];
   if (!fields || (plan.period !== "all" && !dateFields[plan.source])) return "El origen no tiene fechas consultables en esta muestra.";
   if (plan.dateRange && (!dateFields[plan.source] || dateFields[plan.source] === "period" || plan.period !== "all" || !/^\d{4}-\d{2}-\d{2}$/.test(plan.dateRange.from) || !/^\d{4}-\d{2}-\d{2}$/.test(plan.dateRange.to) || plan.dateRange.from > plan.dateRange.to)) return "El rango de fechas no es válido para este modelo.";
@@ -293,7 +297,8 @@ export function validateBusinessPlan(plan: BusinessPlan): string | null {
   if (!plan.measures.length || plan.measures.length > 3 || plan.measures.some((measure) => ![...fields.measures, ...fields.dimensions, "count"].includes(measure.field) || measure.label.length < 2 || measure.label.length > 45 || (measure.aggregation && !["sum", "average", "min", "max", "distinctCount"].includes(measure.aggregation)) || (measure.field === "count" && measure.aggregation && measure.aggregation !== "sum") || (fields.dimensions.includes(measure.field) && measure.aggregation !== "distinctCount"))) return "La medida no pertenece al modelo solicitado.";
   if ((plan.filters?.length ?? 0) > 3 || plan.filters?.some((filter) => (!fields.dimensions.includes(filter.field) && !fields.measures.includes(filter.field)) || ![undefined, "eq", "lt", "lte", "gt", "gte"].includes(filter.op) || String(filter.value).length > 80 || (filter.op && filter.op !== "eq" && !["date", "due", "period", ...fields.measures].includes(filter.field)))) return "El filtro no pertenece al modelo solicitado.";
   if (plan.groupBy && !fields.dimensions.includes(plan.groupBy)) return "La agrupación no pertenece al modelo solicitado.";
-  if (plan.timeGrain && (!Object.hasOwn(timeLabels, plan.timeGrain) || !["date", "period"].includes(plan.groupBy ?? "") || plan.groupBy === "period" && ["day", "week"].includes(plan.timeGrain))) return "La agrupación temporal requiere una fecha real con la precisión solicitada.";
+  const temporalFields = [plan.groupBy, plan.seriesBy].filter((field) => ["date", "period"].includes(field ?? ""));
+  if (plan.timeGrain && (!Object.hasOwn(timeLabels, plan.timeGrain) || temporalFields.length !== 1 || temporalFields.includes("period") && ["day", "week"].includes(plan.timeGrain))) return "La agrupación temporal requiere una fecha real con la precisión solicitada.";
   if (plan.seriesBy && (!plan.groupBy || !fields.dimensions.includes(plan.seriesBy) || plan.seriesBy === plan.groupBy)) return "La segunda dimensión debe pertenecer al modelo y ser distinta del eje principal.";
   if (plan.seriesBy && (plan.measures.length !== 1 || plan.view === "summary")) return "El desglose bidimensional requiere una medida y una tabla o gráfico.";
   if (plan.seriesBy && plan.measures[0].aggregation === "distinctCount" && plan.view === "pie") return "Las entidades distintas pueden repetirse entre categorías; no forman partes aditivas de una tarta.";
@@ -337,12 +342,12 @@ export function executeBusinessPlan(plan: BusinessPlan, provider: ErpReadProvide
   const previous = plan.comparePreviousMonth ? provider.list(plan.source).filter((row) => String(row[field!] ?? "").startsWith(previousMonth(today.slice(0, 7))) && matchesFilters(row)) : [];
   const previousTotal = plan.comparePreviousMonth ? aggregate(previous, plan.measures[0]) : null;
   const groups = new Map<string, ErpRecord[]>();
-  const groupValue = (row: ErpRecord) => plan.timeGrain ? timeBucket(row[plan.groupBy!], plan.timeGrain) : String(row[plan.groupBy!] ?? "");
+  const groupValue = (row: ErpRecord, field = plan.groupBy!) => plan.timeGrain && ["date", "period"].includes(field) ? timeBucket(row[field], plan.timeGrain) : String(row[field] ?? "");
   if (plan.groupBy) for (const row of rows) {
-    const key = JSON.stringify([groupValue(row), ...(plan.seriesBy ? [String(row[plan.seriesBy] ?? "")] : [])]);
+    const key = JSON.stringify([groupValue(row), ...(plan.seriesBy ? [groupValue(row, plan.seriesBy)] : [])]);
     groups.set(key, [...(groups.get(key) ?? []), row]);
   }
-  const grouped = [...groups.values()].map((records) => ({ [plan.groupBy!]: groupValue(records[0]), ...(plan.seriesBy ? { [plan.seriesBy]: String(records[0][plan.seriesBy] ?? "") } : {}), ...Object.fromEntries(plan.measures.map((measure) => [measure.field, aggregate(records, measure)])) })).sort((a, b) => plan.view === "line" ? String(a[plan.groupBy!]).localeCompare(String(b[plan.groupBy!])) : Number(b[plan.measures[0].field]) - Number(a[plan.measures[0].field]));
+  const grouped = [...groups.values()].map((records) => ({ [plan.groupBy!]: groupValue(records[0]), ...(plan.seriesBy ? { [plan.seriesBy]: groupValue(records[0], plan.seriesBy) } : {}), ...Object.fromEntries(plan.measures.map((measure) => [measure.field, aggregate(records, measure)])) })).sort((a, b) => plan.view === "line" ? String(a[plan.groupBy!]).localeCompare(String(b[plan.groupBy!])) : Number(b[plan.measures[0].field]) - Number(a[plan.measures[0].field]));
   return { rows, totals, previous, previousTotal, grouped };
 }
 
@@ -372,27 +377,34 @@ export function buildBusinessSpec(plan: BusinessPlan, provider: ErpReadProvider 
     const measure = plan.measures[0];
     const primary = plan.groupBy;
     const secondary = plan.seriesBy;
-    const groupLabel = plan.timeGrain ? timeLabels[plan.timeGrain] : groupLabels[primary] ?? primary;
-    const seriesLabel = groupLabels[secondary] ?? secondary;
+    const groupLabel = plan.timeGrain && ["date", "period"].includes(primary) ? timeLabels[plan.timeGrain] : groupLabels[primary] ?? primary;
+    const seriesLabel = plan.timeGrain && ["date", "period"].includes(secondary) ? timeLabels[plan.timeGrain] : groupLabels[secondary] ?? secondary;
     const buckets = new Map<string, ErpRecord[]>();
     for (const row of result.grouped) {
       const key = String(row[primary]);
       buckets.set(key, [...(buckets.get(key) ?? []), row]);
     }
-    const keys = [...buckets.keys()].sort((a, b) => plan.view === "line" ? a.localeCompare(b) : buckets.get(b)!.reduce((sum, row) => sum + Number(row[measure.field]), 0) - buckets.get(a)!.reduce((sum, row) => sum + Number(row[measure.field]), 0)).slice(0, plan.limit);
+    const matrixView = plan.view === "matrix" || plan.view === "heatmap";
+    const keys = [...buckets.keys()].sort((a, b) => plan.view === "line" || ["date", "period"].includes(primary) ? a.localeCompare(b) : matrixView && measure.aggregation && measure.aggregation !== "sum" ? a.localeCompare(b) : buckets.get(b)!.reduce((sum, row) => sum + Number(row[measure.field]), 0) - buckets.get(a)!.reduce((sum, row) => sum + Number(row[measure.field]), 0)).slice(0, plan.limit);
     const selected = keys.flatMap((key) => buckets.get(key)!);
     const values = [...new Set(selected.map((row) => String(row[secondary])))].sort();
     const disclosure = plan.source === "payrollCostAllocations" ? "Asignación demo proporcional al salario bruto · " : "";
-    if (plan.view !== "table" && (values.length > 12 || plan.view === "pie" && keys.length > 12)) throw new Error("El desglose contiene demasiadas series para un solo lienzo legible; reduce el intervalo o filtra grupos.");
+    if (!matrixView && plan.view !== "table" && (values.length > 12 || plan.view === "pie" && keys.length > 12)) throw new Error("El desglose contiene demasiadas series para un solo lienzo legible; reduce el intervalo o filtra grupos.");
     const selectedTotal = selected.reduce((sum, row) => sum + Number(row[measure.field]), 0);
     for (const row of selected) {
-      row.id = JSON.stringify([row[primary], row[secondary]]);
+      if (measure.field !== "id") row.id = JSON.stringify([row[primary], row[secondary]]);
       if (plan.view === "pie") {
         const groupTotal = buckets.get(String(row[primary]))!.reduce((sum, item) => sum + Number(item[measure.field]), 0);
         row.share = groupTotal ? Number(row[measure.field]) / groupTotal * 100 : 0;
       }
     }
-    if (plan.view === "pie") {
+    if (matrixView) {
+      if (values.length > 100) throw new Error("La matriz supera 100 columnas; filtra el desglose para conservar su legibilidad.");
+      const additive = !measure.aggregation || measure.aggregation === "sum";
+      const cells = new Map(selected.map((row) => [JSON.stringify([row[primary], row[secondary]]), Number(row[measure.field])]));
+      const data = keys.map((key) => ({ label: key, values: values.map((value) => cells.get(JSON.stringify([key, value])) ?? null) }));
+      add("matrix", "MatrixCard", { title: `${measure.label} por ${groupLabel} y ${seriesLabel}`, description: `${disclosure}${keys.length} de ${buckets.size} grupos de ${groupLabel} · ${values.length} grupos de ${seriesLabel} · datos simulados`, rowLabel: groupLabel, columnLabel: seriesLabel, measureLabel: measure.label, columns: values, rows: data, format, mode: plan.view, ...(additive ? { rowTotals: data.map((row) => row.values.reduce<number>((sum, value) => sum + (value ?? 0), 0)), columnTotals: values.map((_, index) => data.reduce((sum, row) => sum + (row.values[index] ?? 0), 0)), total: selectedTotal } : {}), span: "wide" });
+    } else if (plan.view === "pie") {
       for (const [index, key] of keys.entries()) add(`chart${index}`, "PieChartCard", {
         title: `${key} · ${measure.label}`, description: `${disclosure}Participación dentro de ${key}; no del total general · datos simulados`,
         data: buckets.get(key)!.map((row) => ({ name: String(row[secondary]), value: Number(row[measure.field]) })), nameKey: "name", valueKey: "value", format,
@@ -406,7 +418,7 @@ export function buildBusinessSpec(plan: BusinessPlan, provider: ErpReadProvider 
       })) }));
       add("chart", plan.view === "line" ? "LineChartCard" : "BarChartCard", { title: `${measure.label} por ${groupLabel} y ${seriesLabel}`, description: `${disclosure}Una serie por ${seriesLabel}${plan.view === "line" && keys.length === 1 ? " · solo un intervalo con registros; no permite inferir una tendencia" : ""} · datos simulados`, data: chartData, xKey: "name", series, format, ...(plan.view === "bar" ? { horizontal: true } : {}), span: "wide" });
     }
-    add("records", "DataTable", { title: `Detalle por ${groupLabel} y ${seriesLabel}`, description: `${disclosure}${keys.length} grupos y ${selected.length} combinaciones · datos simulados`, data: selected,
+    if (!matrixView) add("records", "DataTable", { title: `Detalle por ${groupLabel} y ${seriesLabel}`, description: `${disclosure}${keys.length} grupos y ${selected.length} combinaciones · datos simulados`, data: selected,
       columns: [{ key: primary, label: groupLabel[0].toUpperCase() + groupLabel.slice(1) }, { key: secondary, label: seriesLabel[0].toUpperCase() + seriesLabel.slice(1) }, { key: measure.field, label: measure.label, format }, ...(plan.view === "pie" ? [{ key: "share", label: "% dentro del grupo", format: "percent" }] : [])],
       ...(monetary ? { currency: "DOP" } : {}), ...(!measure.aggregation || measure.aggregation === "sum" ? { total: selectedTotal } : {}), span: "wide" });
   } else if (plan.groupBy) {
