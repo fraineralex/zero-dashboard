@@ -407,6 +407,28 @@ describe("business questions preserve measures, scope and supporting records", (
     expect(businessFidelityIssue(overdueIntent, buildBusinessSpec(overduePlan))).toBeNull();
   });
 
+  it("shows real overdue supplier and customer invoices with due-date evidence", () => {
+    const supplierIntent = "Cuánto debemos a proveedores por facturas vencidas? Muéstrame proveedor, vencimiento y monto";
+    const supplierPlan = planBusinessQuestion(supplierIntent)!;
+    expect(supplierPlan.source).toBe("vendorBills");
+    const supplierRows = executeBusinessPlan(supplierPlan).rows;
+    expect(supplierRows.length).toBeGreaterThan(0);
+    expect(supplierRows.every((row) => row.status === "Pendiente" && String(row.due) < demoToday && row.supplier && row.id && Number(row.amount) > 0)).toBe(true);
+    expect(demoErpProvider.list("vendorBills").some((row) => row.status === "Pendiente" && String(row.due) >= demoToday)).toBe(true);
+    const supplierSpec = buildBusinessSpec(supplierPlan);
+    const supplierColumns = supplierSpec.elements.records.props.columns as { key: string; label: string }[];
+    expect(supplierColumns.map((column) => column.label)).toContain("Proveedor");
+    expect(supplierColumns.map((column) => column.label)).toContain("Vencimiento");
+    expect(supplierColumns.map((column) => column.label)).toContain("Importe");
+    expect(supplierSpec.elements.metric0.props.label).toBe("Importe vencido");
+    expect(requestFidelityIssue(supplierIntent, supplierSpec)).toBeNull();
+
+    const customerIntent = "Muéstrame las facturas de clientes vencidas";
+    const customerRows = executeBusinessPlan(planBusinessQuestion(customerIntent)!).rows;
+    expect(customerRows.length).toBeGreaterThan(0);
+    expect(customerRows.every((row) => row.status === "Por cobrar" && String(row.due) < demoToday)).toBe(true);
+  });
+
   it("uses expense entries for expenses by category", () => {
     const intent = "Gráfico de barras de gastos por categoría";
     const plan = planBusinessQuestion(intent)!;

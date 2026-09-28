@@ -109,9 +109,19 @@ const data: Record<ErpCollection, ErpRecord[]> = {
   purchaseOrders: suppliers.map((supplier, index) => ({ id: `PO-${demoYear}-${String(147 - index).padStart(4, "0")}`, date: date(index), supplier, items: 3 + index % 6, amount: 45800 + (11 - index) * 7190, status: ["Por aprobar", "Confirmada", "Recibida", "En tránsito"][index % 4] })),
   salesOrders,
   salesLines,
-  vendorBills: suppliers.map((supplier, index) => ({ id: `BILL-${demoYear}-${String(88 - index).padStart(4, "0")}`, date: date(index), supplier, due: shiftDate(date(index), 19 + 2 * index), amount: 29400 + (11 - index) * 6410, status: index % 3 === 0 ? "Pagada" : "Pendiente" })),
+  vendorBills: suppliers.map((supplier, index) => {
+    const status = index % 3 === 0 ? "Pagada" : "Pendiente";
+    const overdue = status === "Pendiente" && index % 3 === 1;
+    const due = overdue ? shiftDate(demoToday, -(index + 1)) : status === "Pagada" ? shiftDate(demoToday, -(index + 2)) : shiftDate(demoToday, 9 + index);
+    return { id: `BILL-${demoYear}-${String(88 - index).padStart(4, "0")}`, date: overdue ? shiftDate(due, -1) : date(index), supplier, due, amount: 29400 + (11 - index) * 6410, status };
+  }),
   customerInvoices: [
-    ...customers.map((customer, index) => ({ id: `INV-${demoYear}-${String(327 - index).padStart(4, "0")}`, date: date(index), customer, due: shiftDate(date(index), 17 + 2 * index), amount: 36500 + (11 - index) * 8840, status: index % 4 === 0 ? "Pagada" : "Por cobrar" })),
+    ...customers.map((customer, index) => {
+      const status = index % 4 === 0 ? "Pagada" : "Por cobrar";
+      const overdue = status === "Por cobrar" && index % 4 === 1;
+      const due = overdue ? shiftDate(demoToday, -(index + 1)) : status === "Pagada" ? shiftDate(demoToday, -(index + 2)) : shiftDate(demoToday, 9 + index);
+      return { id: `INV-${demoYear}-${String(327 - index).padStart(4, "0")}`, date: overdue ? shiftDate(due, -1) : date(index), customer, due, amount: 36500 + (11 - index) * 8840, status };
+    }),
     ...customers.slice(0, 5).map((customer, index) => ({ id: `INV-DEMO-TODAY-${index + 1}`, date: demoToday, customer, due: demoToday, amount: 18450 + index * 7120, status: "Por cobrar" })),
   ],
   creditNotes: [

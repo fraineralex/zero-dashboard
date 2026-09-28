@@ -79,6 +79,24 @@ const scenarios = [
     },
   },
   {
+    name: "overdue supplier bills with supplier, due date, and amount",
+    intent: "Cuánto debemos a proveedores por facturas vencidas? Muéstrame proveedor, vencimiento y monto",
+    verify(spec) {
+      const plan = spec.state?.business?.plan;
+      assert(plan?.source === "vendorBills", "overdue payables must use supplier bills, not purchase orders or customer invoices");
+      assert((plan.filters ?? []).some((filter) => filter.field === "status" && filter.value === "Pendiente"), "overdue payables must exclude paid bills");
+      assert((plan.filters ?? []).some((filter) => filter.field === "due" && filter.op === "lt"), "overdue payables must filter by due date before today");
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      const columns = table?.props.columns;
+      assert(Array.isArray(rows) && rows.length > 0, "expected identifiable overdue supplier bills");
+      assert(rows.every((row) => row.supplier && row.id && Number(row.amount) > 0 && row.status === "Pendiente" && row.due < today), "every row must be an unpaid bill already due, with supplier, reference, and amount");
+      assert(Array.isArray(columns) && columns.some((column) => /proveedor/i.test(String(column.label))) && columns.some((column) => /vencimiento/i.test(String(column.label))) && columns.some((column) => /importe|monto/i.test(String(column.label))), "the table must visibly identify supplier, due date, and amount");
+      const total = Object.values(spec.elements).find((block) => block.type === "MetricCard" && /vencid|por pagar|proveedor/i.test(String(block.props.label)));
+      assert(total, "expected a total that summarizes the overdue payables");
+    },
+  },
+  {
     name: "top-selling products as a pie by units",
     intent: "Muéstrame un gráfico de tarta de los productos más vendidos",
     verify(spec) {
