@@ -485,7 +485,7 @@ function buildRatioSpec(plan: BusinessPlan, result: ReturnType<typeof executeBus
   const order = plan.orderBy ?? { field: plan.view === "line" ? plan.groupBy! : "ratioPercent", direction: plan.view === "line" ? "asc" as const : "desc" as const };
   const groupName = (field: string) => plan.timeGrain && ["date", "period"].includes(field) ? timeLabels[plan.timeGrain] : groupLabels[field] ?? field;
   type RatioRow = Record<string, string | number | null>;
-  let data: RatioRow[] = (plan.groupBy ? result.grouped : plan.view === "table" ? [...result.rows].sort((a, b) => plan.orderBy ? compareBusinessRows(a, b, plan.orderBy) : String(b.date ?? b.period ?? b.id).localeCompare(String(a.date ?? a.period ?? a.id))).slice(0, plan.limit) : [result.totals]).map((row, index) => ({ ...row, id: String(row.id ?? index), ratioPercent: percentage(row) }));
+  let data: RatioRow[] = (plan.groupBy ? result.grouped : plan.view === "table" ? [...result.rows].sort((a, b) => plan.orderBy ? compareBusinessRows(a, b, plan.orderBy) : String(b.date ?? b.period ?? b.id).localeCompare(String(a.date ?? a.period ?? a.id))).slice(0, plan.limit) : [result.totals]).map((row, index) => ({ ...row, id: String(row.id ?? (plan.groupBy ? [row[plan.groupBy], ...(plan.seriesBy ? [row[plan.seriesBy]] : [])].join(" · ") : plan.view === "summary" ? "Total del período" : index + 1)), ratioPercent: percentage(row) }));
   if (plan.groupBy) {
     const groups = new Map<string, RatioRow[]>();
     for (const row of data) { const key = String(row[plan.groupBy]); groups.set(key, [...(groups.get(key) ?? []), row]); }
@@ -509,7 +509,7 @@ function buildRatioSpec(plan: BusinessPlan, result: ReturnType<typeof executeBus
   const dimensionFields = plan.groupBy ? [plan.groupBy, ...(plan.seriesBy ? [plan.seriesBy] : [])] : plan.view === "table" ? erpFields[plan.source].dimensions.filter((field) => ["id", "customer", "employee", "department", "date", "period", "product", "supplier"].includes(field)) : [];
   add("records", "DataTable", { title: plan.groupBy ? `Base del cálculo por ${dimensionFields.map(groupName).join(" y ")}` : "Base del cálculo", description: `${formula} · ${result.rows.length} registros coincidentes · cero en la base = —, nunca 0%`, data,
     columns: [...dimensionFields.map((key) => ({ key, label: key === "id" ? "Referencia" : key === "employee" ? "Empleado" : groupName(key) })), ...plan.measures.map((measure) => ({ key: measure.field, label: measure.label, format: moneyFields.has(measure.field) ? "dop" : "number" })), { key: "ratioPercent", label: derived.label, format: "percent" }], ...(moneyFields.has(derived.numerator) ? { currency: "DOP" } : {}), span: "wide" });
-  elements.root = { type: plan.groupBy ? "TableFocus" : "AnalysisGrid", props: { title: plan.title, subtitle: scope }, children };
+  elements.root = { type: plan.groupBy ? "TableFocus" : "AnalysisGrid", props: { title: plan.title, subtitle: scope, periodLabel: plan.source === "payroll" ? "Sin período asignado" : plan.dateRange ? `${plan.dateRange.from} – ${plan.dateRange.to}` : plan.month ?? periodLabel(plan.period, today) }, children };
   return { root: "root", state: { business: { plan, today, source: "demo" } }, elements };
 }
 

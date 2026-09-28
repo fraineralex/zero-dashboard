@@ -35,6 +35,7 @@ describe("safe generated same-source ratios", () => {
     const plan: BusinessPlan = { ...base, groupBy: "customer", view: "bar", orderBy: { field: "ratioPercent", direction: "desc" }, limit: 1 };
     const spec = buildBusinessSpec(plan, provider, "2026-09-26");
     expect(spec.elements.chart.props.data).toEqual([{ name: "Cliente B", ratioPercent: 50 }]);
+    expect((spec.elements.records.props.data as Record<string, unknown>[])[0].id).toBe("Cliente B");
     expect(spec.elements.records.props.total).toBeUndefined();
     expect(buildBusinessSpec({ ...plan, limit: 30 }, provider).elements.records.props.data).toEqual(expect.arrayContaining([expect.objectContaining({ customer: "Sin base", ratioPercent: null }), expect.objectContaining({ customer: "Cliente A", ratioPercent: 10 })]));
   });
@@ -48,6 +49,7 @@ describe("safe generated same-source ratios", () => {
   it("validates payroll numerator and gross denominator, not a generic gross-salary view", () => {
     const plan: BusinessPlan = { ...base, source: "payroll", period: "all", groupBy: "department", view: "bar", measures: [{ field: "deductions", label: "Descuentos" }, { field: "gross", label: "Bruto" }], derived: { kind: "ratioPercent", numerator: "deductions", denominator: "gross", label: "% descuentos" } };
     expect(validateBusinessRequest(plan, "Gráfico de barras de descuentos como porcentaje del sueldo bruto por departamento")).toBeNull();
+    expect(buildBusinessSpec(plan).elements.root.props.periodLabel).toBe("Sin período asignado");
     expect(validateBusinessRequest({ ...base, derived: { ...base.derived!, numerator: "amount", denominator: "appliedAmount" } }, "Qué porcentaje de las notas de crédito ha sido consumido")).toContain("dividido");
     const taxes: BusinessPlan = { ...base, source: "payrollRuns", measures: [{ field: "employerTaxes", label: "Aportes patronales" }, { field: "gross", label: "Bruto" }], derived: { kind: "ratioPercent", numerator: "employerTaxes", denominator: "gross", label: "% aportes" } };
     expect(validateBusinessRequest(taxes, "Porcentaje de aportes patronales respecto al sueldo bruto de nómina este mes")).toBeNull();
