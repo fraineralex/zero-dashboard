@@ -3,7 +3,7 @@ vi.mock("server-only", () => ({}));
 import { accountingPieRequestIssue, accountingRatioPartition, requestedAccountingPie } from "./ratio-partition";
 import { isMeasureRatioQuestion } from "./measure-ratio";
 import { buildBusinessSpec, validateBusinessPlan, type BusinessPlan } from "./business-question";
-import { validateBusinessRequest } from "./luna-business-planner";
+import { shouldPlanBusinessWithLuna, validateBusinessRequest } from "./luna-business-planner";
 import { resolveSalesProfitabilityPlan } from "./sales-financials";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
 import { dashboardCatalog } from "@/lib/dashboard/catalog";
@@ -30,6 +30,7 @@ describe("reusable verified part-and-complement UI composition", () => {
     const intent = "Tarta de notas de crédito consumidas y disponibles";
     expect(requestedAccountingPie(intent)?.family).toBe("creditNotes");
     expect(isMeasureRatioQuestion(intent)).toBe(true);
+    expect(shouldPlanBusinessWithLuna(intent)).toBe(true);
     expect(validateBusinessRequest(credit, intent)).toBeNull();
     expect(accountingPieRequestIssue({ ...credit, groupBy: "customer", measures: [{ field: "amount", label: "Emitido" }], derived: undefined }, intent)).toContain("complemento");
     expect(requestedAccountingPie("Tarta de nómina neta y descuentos")?.part).toBe("net");

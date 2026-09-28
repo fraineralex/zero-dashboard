@@ -122,5 +122,8 @@ export function discoverBusinessSources(intent: string): ErpCollection[] {
 export function looksLikeBusinessQuestion(intent: string): boolean {
   const text = normalizeErpQuestion(intent);
   if (/\b(?:mrr|churn|cohort|retention|retencion|lifetime value|l[t]?v)\b|clientes?.*riesgo|riesgo.*clientes?/.test(text)) return false;
+  // Visualization names and direct catalog-domain phrases must reach semantic planning,
+  // even when users omit an introductory verb such as "muéstrame" or "gráfico".
+  if (/\b(?:tarta|torta|pastel|circular|pie|donut|dona|matriz|pivot|heatmap)\b|notas? de credito|asientos?|libro diario|ponches?|marcaciones?/.test(text)) return true;
   return /\b(?:muestr\w*|ensen\w*|dame|quiero|necesito|grafic\w*|tabla|lista|top|cuanto\w*|cual\w*|quien\w*|como|que|compar\w*|analiz\w*|distribucion|porcentaje|participacion|tendencia|evolucion|total|promedio|ultim\w*|ventas?|compras?|nomina|inventario|facturas?|clientes?|proveedores?|suplidores?|productos?|gastos?|contabilidad|asistencia|stock|tardanzas?|tss|infotep|cajer[oa]s?)\b/.test(text);
 }

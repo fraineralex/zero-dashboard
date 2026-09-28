@@ -27,6 +27,16 @@ describe("semantic ERP source discovery", () => {
     expect(looksLikeBusinessQuestion("Analyze churn and cohort retention")).toBe(false);
   });
 
+  it.each([
+    "Tarta de notas de crédito consumidas y disponibles este mes",
+    "Notas de crédito consumidas y disponibles",
+    "Donut del crédito disponible",
+    "Matriz de asientos por cuenta",
+    "Ponches de la última semana",
+  ])("does not bypass semantic planning for the direct request %s", (intent) => {
+    expect(looksLikeBusinessQuestion(intent)).toBe(true);
+  });
+
   it("discovers a monthly cost-center source without changing undated employee payroll", () => {
     expect(isMonthlyPayrollDepartmentQuestion("Gráfico de tarta del costo de nómina por departamento este mes")).toBe(true);
     expect(discoverBusinessSources("Gráfico de tarta del costo de nómina por departamento este mes")).toEqual(["payrollCostAllocations"]);
