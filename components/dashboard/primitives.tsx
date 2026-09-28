@@ -7,6 +7,7 @@ import { ChartContainer, ChartLegend, ChartTooltip, ChartTooltipContent, type Ch
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { analyticalSeriesColor } from "@/lib/dashboard/chart-palette";
+import { formatValue } from "@/lib/dashboard/value-format";
 import { useDashboardStore } from "@/store/dashboard-store";
 
 type BaseCardProps = { title: string; description?: string; span?: string };
@@ -16,19 +17,6 @@ type BillingProfile = { id: string; name: string; segment: string; status: strin
 const exactUsd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
 const spanClass = (span?: string) => span ? `span-${span}` : undefined;
-
-const formatValue = (value: string | number, format?: string) => {
-  if (typeof value !== "number") return String(value);
-  if (format === "dop") {
-    const magnitude = Math.abs(value);
-    const divisor = magnitude >= 1_000_000 ? 1_000_000 : magnitude >= 1_000 ? 1_000 : 1;
-    const suffix = divisor === 1_000_000 ? "M" : divisor === 1_000 ? "K" : "";
-    return `RD$${new Intl.NumberFormat("en-US", { maximumFractionDigits: divisor === 1_000_000 ? 2 : 1 }).format(value / divisor)}${suffix}`;
-  }
-  if (format === "currency") return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1 }).format(value);
-  if (format === "percent") return `${value.toFixed(1)}%`;
-  return new Intl.NumberFormat("en-US", { notation: value > 9999 ? "compact" : "standard", maximumFractionDigits: 1 }).format(value);
-};
 
 const axisWidth = (format?: string) => format === "dop" ? 84 : format === "currency" ? 64 : 54;
 
@@ -236,7 +224,7 @@ export function DataTable({ props }: { props: BaseCardProps & { data: Record<str
     <CardFrame {...props} className="table-card">
       {props.currency === "DOP" ? <div className="erp-table-toolbar"><span><span className="erp-source-dot" />{visibleRows.length} de {props.data.length} registros · ERP demo</span><label><Search size={14} /><span className="sr-only">Filtrar registros</span><input value={query} onChange={(event) => { setQuery(event.target.value); setPage(0); }} placeholder="Filtrar esta vista…" /></label><select className="erp-mobile-sort" aria-label="Ordenar registros" value={sort ? `${sort.key}:${sort.descending ? "desc" : "asc"}` : "default"} onChange={(event) => { const [key, direction] = event.target.value.split(":"); setSort(key === "default" ? null : { key, descending: direction === "desc" }); setPage(0); }}><option value="default">Orden original</option>{props.columns.flatMap((column) => [<option key={`${column.key}:asc`} value={`${column.key}:asc`}>{column.label} ↑</option>, <option key={`${column.key}:desc`} value={`${column.key}:desc`}>{column.label} ↓</option>])}</select></div> : null}
       <div className="table-scroll"><Table className={props.currency === "DOP" ? "erp-table" : undefined}><TableHeader><TableRow>{props.columns.map((column) => <TableHead key={column.key} aria-sort={props.currency === "DOP" && sort?.key === column.key ? sort.descending ? "descending" : "ascending" : "none"}>{props.currency === "DOP" ? <button type="button" className="erp-sort-button" onClick={() => toggleSort(column.key)} aria-label={`Ordenar por ${column.label}`}>{column.label}<ArrowUpDown size={11} /></button> : column.label}</TableHead>)}</TableRow></TableHeader><TableBody>{displayedRows.map((row, index) => <TableRow key={String(row.id ?? row.customer ?? index)} className={props.rowAction ? "clickable-row" : undefined} onClick={props.rowAction && String(row.id ?? "").includes("acme") ? () => openCustomer("acme") : undefined}>{props.columns.map((column) => <TableCell key={column.key} className={cn(column.format === "dop" && "erp-amount", column.key === "status" && "erp-status-cell")}>{column.key === "status" && props.currency === "DOP" ? <span className="erp-status">{String(row[column.key])}</span> : column.format === "dop" ? dop.format(Number(row[column.key])) : formatValue(row[column.key] as string | number, column.format)}{column.key === "customer" && String(row.id ?? "").includes("acme") ? <ChevronRight size={13} /> : null}</TableCell>)}</TableRow>)}{visibleRows.length === 0 ? <TableRow><TableCell colSpan={props.columns.length}>No hay coincidencias en esta vista.</TableCell></TableRow> : null}</TableBody></Table></div>
-      {props.currency === "DOP" ? <div className="erp-mobile-records">{displayedRows.map((row, index) => <article key={String(row.id ?? index)} className="erp-mobile-record"><div className="erp-mobile-record-head"><strong>{String(row.name ?? row.id ?? row.employee ?? row.product ?? index + 1)}</strong>{typeof row.amount === "number" || typeof row.net === "number" ? <b>{dop.format(Number(row.amount ?? row.net))}</b> : null}</div><div className="erp-mobile-fields">{props.columns.filter((column) => column.key !== "id" && column.key !== "amount" && column.key !== "net").map((column) => <div key={column.key}><span>{column.label}</span><strong>{column.format === "dop" ? dop.format(Number(row[column.key])) : String(row[column.key] ?? "—")}</strong></div>)}</div></article>)}{visibleRows.length === 0 ? <p className="erp-mobile-empty">No hay coincidencias en esta vista.</p> : null}</div> : null}
+      {props.currency === "DOP" ? <div className="erp-mobile-records">{displayedRows.map((row, index) => <article key={String(row.id ?? index)} className="erp-mobile-record"><div className="erp-mobile-record-head"><strong>{String(row.name ?? row.id ?? row.employee ?? row.product ?? index + 1)}</strong>{typeof row.amount === "number" || typeof row.net === "number" ? <b>{dop.format(Number(row.amount ?? row.net))}</b> : null}</div><div className="erp-mobile-fields">{props.columns.filter((column) => column.key !== "id" && column.key !== "amount" && column.key !== "net").map((column) => <div key={column.key}><span>{column.label}</span><strong>{column.format === "dop" ? dop.format(Number(row[column.key])) : formatValue(row[column.key], column.format)}</strong></div>)}</div></article>)}{visibleRows.length === 0 ? <p className="erp-mobile-empty">No hay coincidencias en esta vista.</p> : null}</div> : null}
       {props.currency === "DOP" && pageCount > 1 ? <div className="erp-table-pagination"><span>Página {activePage + 1} de {pageCount}</span><div><button type="button" onClick={() => setPage(Math.max(0, activePage - 1))} disabled={activePage === 0}>Anterior</button><button type="button" onClick={() => setPage(Math.min(pageCount - 1, activePage + 1))} disabled={activePage >= pageCount - 1}>Siguiente</button></div></div> : null}
       {typeof props.total === "number" && !query ? <div className="erp-table-total"><span>Total de los {props.data.length} registros mostrados</span><strong>{dop.format(props.total)}</strong></div> : null}
     </CardFrame>
