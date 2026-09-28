@@ -151,13 +151,15 @@ const scenarios = [
       const table = findBlock(spec, "DataTable");
       const rows = table?.props.data;
       const columns = table?.props.columns;
-      assert(Array.isArray(rows) && rows.length > 1, "expected supplier-level comparison rows and a total");
+      assert(Array.isArray(rows) && rows.length > 1, "expected supplier-level comparison rows");
       const normalizedLabels = (columns ?? []).map((column) => String(column.label).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase());
       assert(Array.isArray(columns) && columns.some((column) => column.key === "supplier") && normalizedLabels.some((label) => /ordenes de compra/.test(label)) && normalizedLabels.some((label) => /facturas pendientes/.test(label)), "the table must visibly expose supplier identity and both requested amounts");
-      const suppliers = rows.filter((row) => row.supplier !== "Total visible");
-      const total = rows.find((row) => row.supplier === "Total visible");
+      const suppliers = rows;
       assert(suppliers.every((row) => row.supplier && (Number.isFinite(Number(row.metric0)) || Number.isFinite(Number(row.metric1)))), "each result must retain supplier identity and source-backed data");
-      assert(total && Number(total.metric0) > 0 && Number(total.metric1) > 0, "both measures need separately reconciled visible totals");
+      const purchaseTotal = findBlock(spec, "MetricCard", (block) => /órdenes de compra/i.test(String(block.props.label)));
+      const payableTotal = findBlock(spec, "MetricCard", (block) => /facturas pendientes/i.test(String(block.props.label)));
+      assert(purchaseTotal && payableTotal, "both totals must remain visible above the paginated supplier rows");
+      assert(/RD\$/.test(String(purchaseTotal.props.value)) && /RD\$/.test(String(payableTotal.props.value)), "both visible metric cards must use Dominican pesos");
       assert(/movimientos de/.test(String(spec.elements.root.props.subtitle)) && /saldo abierto vigente al/.test(String(spec.elements.root.props.subtitle)), "the UI must distinguish period purchases from current payable balance");
       assert(/no son una conciliación uno-a-uno/i.test(String(table.props.description)), "the UI must not imply purchase orders reconcile one-to-one with bills");
     },
@@ -344,8 +346,8 @@ function assertClose(actual, expected, message, tolerance = 0.02) {
   assert(Number.isFinite(actual) && Math.abs(actual - expected) <= tolerance, `${message}: got ${actual}, expected ${expected}`);
 }
 
-function findBlock(spec, type) {
-  return Object.values(spec?.elements ?? {}).find((block) => block.type === type);
+function findBlock(spec, type, predicate = () => true) {
+  return Object.values(spec?.elements ?? {}).find((block) => block.type === type && predicate(block));
 }
 
 async function runScenario(scenario) {

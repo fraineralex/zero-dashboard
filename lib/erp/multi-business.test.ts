@@ -181,7 +181,7 @@ describe("shared-entity comparisons", () => {
     const rows = table.props.data as Record<string, unknown>[];
     const columns = table.props.columns as { key: string; label: string }[];
     const suppliers = rows.filter((row) => row.supplier !== "Total visible");
-    expect(spec.elements.root.children).toEqual(["records"]);
+    expect(spec.elements.root.children).toEqual(["metric0", "metric1", "records"]);
     expect(spec.elements.chart).toBeUndefined();
     expect(columns.map((column) => column.key)).toEqual(["supplier", "metric0", "metric1"]);
     expect(columns.map((column) => column.label)).toEqual(["Proveedor", "Monto de órdenes de compra", "Saldo de facturas pendientes"]);
@@ -190,9 +190,9 @@ describe("shared-entity comparisons", () => {
 
     const purchaseTotal = demoErpProvider.list("purchaseOrders").filter((row) => String(row.date).startsWith(plan.month)).reduce((sum, row) => sum + Number(row.amount), 0);
     const payableTotal = demoErpProvider.list("vendorBills").filter((row) => row.status === "Pendiente").reduce((sum, row) => sum + Number(row.amount), 0);
-    const totalRow = rows.find((row) => row.supplier === "Total visible");
-    expect(totalRow?.metric0).toBe(purchaseTotal);
-    expect(totalRow?.metric1).toBe(payableTotal);
+    expect(rows.every((row) => row.supplier !== "Total visible")).toBe(true);
+    expect(spec.elements.metric0.props.value).toBe(new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(purchaseTotal));
+    expect(spec.elements.metric1.props.value).toBe(new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(payableTotal));
     expect(suppliers.some((row) => row.metric0 === null || row.metric1 === null)).toBe(true);
     expect(String(table.props.description)).toContain("no son una conciliación uno-a-uno");
     expect(String(spec.elements.root.props.subtitle)).toContain("saldo abierto vigente al");

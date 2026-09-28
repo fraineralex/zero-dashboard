@@ -383,13 +383,9 @@ function buildSharedDimensionSpec(plan: MultiBusinessPlan, provider: ErpReadProv
       return [metricKeys[index], group ? Number(group[plan.metrics[index].field]) : null];
     })),
   }));
-  const totalRow = {
-    id: "total",
-    [dimension]: "Total visible",
-    ...Object.fromEntries(results.map((result, index) => [metricKeys[index], Number(result.totals[plan.metrics[index].field])])),
-  };
   const dimensionLabel: Record<string, string> = { supplier: "Proveedor", customer: "Cliente", product: "Producto", department: "Departamento" };
   const basisDisclosure = plan.metrics.map((metric) => `${sharedLabel(metric)}: ${metric.period === "snapshot" ? `saldo abierto vigente al ${today}` : `movimientos de ${plan.month}`}`).join(" · ");
+  const currency = new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 });
   const columns = [
     { key: dimension, label: dimensionLabel[dimension] ?? dimension },
     ...plan.metrics.map((metric, index) => ({ key: metricKeys[index], label: sharedLabel(metric), format: "dop" })),
@@ -400,7 +396,14 @@ function buildSharedDimensionSpec(plan: MultiBusinessPlan, provider: ErpReadProv
     root: "root",
     state: { multiBusiness: { plan, source: "demo", today } },
     elements: {
-      root: { type: "AnalysisGrid", props: { title: plan.title, subtitle: `${basisDisclosure} · RD$ · datos simulados`, periodLabel: plan.month }, children: [...(plan.view === "table" ? [] : ["chart"]), "records"] },
+      root: { type: "AnalysisGrid", props: { title: plan.title, subtitle: `${basisDisclosure} · RD$ · datos simulados`, periodLabel: plan.month }, children: [...metricKeys, ...(plan.view === "table" ? [] : ["chart"]), "records"] },
+      ...Object.fromEntries(plan.metrics.map((metric, index) => [metricKeys[index], element("MetricCard", {
+        label: sharedLabel(metric),
+        value: currency.format(Number(results[index].totals[metric.field])),
+        helper: metric.period === "snapshot" ? `Saldo abierto al ${today}` : `Órdenes registradas en ${plan.month}`,
+        tone: "neutral",
+        span: "half",
+      })])),
       ...(plan.view === "table" ? {} : { chart: element("BarChartCard", {
         title: `${plan.title} por ${dimensionLabel[dimension]?.toLowerCase() ?? dimension}`,
         description: `${basisDisclosure}. Cada serie mantiene su base; una orden de compra no se presenta como pago ni se concilia automáticamente con una factura.`,
@@ -413,7 +416,7 @@ function buildSharedDimensionSpec(plan: MultiBusinessPlan, provider: ErpReadProv
       records: element("DataTable", {
         title: `Comparación por ${dimensionLabel[dimension]?.toLowerCase() ?? dimension}`,
         description: `${basisDisclosure}. Los espacios vacíos indican que no hay registros para esa entidad y medida. Las órdenes y los saldos pendientes no son una conciliación uno-a-uno.`,
-        data: [...rows, totalRow],
+        data: rows,
         columns,
         currency: "DOP",
         span: "wide",
