@@ -5,8 +5,8 @@ import { crossModuleFidelityIssue, dynamicFidelityIssue, semanticFidelityIssue }
 import { flexibleComparisonFidelityIssue } from "@/lib/erp/comparison";
 import { multiBusinessFidelityIssue } from "@/lib/erp/multi-business";
 import { normalizeErpQuestion } from "@/lib/erp/question-language";
-import { requestedDateRange, requestedFullMonth, requestedTimeRange, type BusinessPlan } from "@/lib/erp/business-question";
-import { isMonthlyPayrollDepartmentQuestion, requestedBusinessDimensions } from "@/lib/erp/source-discovery";
+import { businessPlanDimensions, requestedDateRange, requestedFullMonth, requestedTimeRange, type BusinessPlan } from "@/lib/erp/business-question";
+import { isMonthlyPayrollDepartmentQuestion, requestedBusinessDimensions, requestedBusinessTimeGrain } from "@/lib/erp/source-discovery";
 import type { DashboardElement, DashboardSpec } from "@/types/analytics";
 
 const normalize = normalizeErpQuestion;
@@ -20,8 +20,12 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
   const expectedRange = requestedDateRange(intent);
   const fullMonth = requestedFullMonth(intent);
   const businessPlan = (spec.state?.business as { plan?: BusinessPlan } | undefined)?.plan;
+  const requestedGrain = requestedBusinessTimeGrain(intent);
+  const nativeErp = spec.state?.erp as { purpose?: string; collection?: string } | undefined;
+  const nativeGrain = nativeErp?.purpose === "payrollMonthly" && nativeErp.collection === "payrollRuns" ? "month" : undefined;
+  if (requestedGrain && (businessPlan?.timeGrain ?? (businessPlan?.groupBy === "period" ? "month" : businessPlan?.groupBy === "date" ? "day" : nativeGrain)) !== requestedGrain) return "La vista no agrupa los registros en la granularidad temporal solicitada.";
   const requestedDimensions = requestedBusinessDimensions(intent);
-  if (requestedDimensions.length > 1 && requestedDimensions.some((field) => ![businessPlan?.groupBy, businessPlan?.seriesBy].includes(field))) return "La vista omite una dimensión del desglose solicitado.";
+  if (requestedDimensions.length > 1 && requestedDimensions.some((field) => !businessPlan || !businessPlanDimensions(businessPlan).includes(field))) return "La vista omite una dimensión del desglose solicitado.";
   const expectedTime = requestedTimeRange(intent);
   if (isMonthlyPayrollDepartmentQuestion(intent) && (businessPlan?.source !== "payrollCostAllocations" || ![businessPlan.groupBy, businessPlan.seriesBy].includes("department") || businessPlan.measures[0]?.field !== "amount")) return "La vista no distribuye el costo de nómina del período entre departamentos.";
   if (erpScoped && expectedTime && (businessPlan?.source !== "posTickets" || businessPlan.timeRange?.from !== expectedTime.from || businessPlan.timeRange?.to !== expectedTime.to)) return "La vista no filtra tickets POS por la hora exacta solicitada.";

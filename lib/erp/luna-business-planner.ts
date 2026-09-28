@@ -3,10 +3,10 @@ import "server-only";
 import { generateText, Output } from "ai";
 import { z } from "zod";
 import { demoErpProvider, demoToday, type ErpCollection } from "@/lib/erp/demo";
-import { requestedDateRange, requestedFullMonth, requestedTimeRange, validateBusinessPlan, type BusinessPlan } from "@/lib/erp/business-question";
+import { businessPlanDimensions, requestedDateRange, requestedFullMonth, requestedTimeRange, validateBusinessPlan, type BusinessPlan } from "@/lib/erp/business-question";
 import { erpFields } from "@/lib/erp/query";
 import { normalizeErpQuestion } from "@/lib/erp/question-language";
-import { businessSources, discoverBusinessSources, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, looksLikeBusinessQuestion, payrollCostDetailCategory, requestedBusinessDimensions, sourceDescriptions } from "@/lib/erp/source-discovery";
+import { businessSources, discoverBusinessSources, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, looksLikeBusinessQuestion, payrollCostDetailCategory, requestedBusinessDimensions, requestedBusinessTimeGrain, sourceDescriptions } from "@/lib/erp/source-discovery";
 
 const sourceNames = businessSources;
 const schema = z.object({
@@ -18,6 +18,7 @@ const schema = z.object({
   filters: z.array(z.object({ field: z.string(), op: z.enum(["eq", "lt", "lte", "gt", "gte"]), value: z.union([z.string(), z.number()]) })).max(3),
   groupBy: z.string().nullable(),
   seriesBy: z.string().nullable().describe("Second requested dimension, distinct from groupBy. One series per category value in bar/line charts; pie creates one pie per groupBy value with seriesBy slices. Null for one-dimensional requests."),
+  timeGrain: z.enum(["day", "week", "month", "quarter", "year"]).nullable().describe("Calendar grouping of groupBy=date or period. Dates support all grains; monthly period supports only month, quarter, year. Weeks start on Monday. Null if no temporal transformation requested."),
   comparePreviousMonth: z.boolean(),
   view: z.enum(["summary", "bar", "pie", "line", "table"]),
   limit: z.number().int().min(1).max(30),
@@ -42,7 +43,11 @@ export function validateBusinessRequest(plan: BusinessPlan, intent: string): str
   const text = normal(intent);
   const expectedRange = requestedDateRange(intent);
   const fullMonth = requestedFullMonth(intent);
-  const dimensions = [plan.groupBy, plan.seriesBy].filter(Boolean);
+  const dimensions = businessPlanDimensions(plan);
+  const requestedGrain = requestedBusinessTimeGrain(intent);
+  const actualGrain = plan.timeGrain ?? (plan.groupBy === "period" ? "month" : plan.groupBy === "date" ? "day" : undefined);
+  if (requestedGrain && actualGrain !== requestedGrain) return "La agrupación temporal no coincide con la granularidad solicitada.";
+  if (plan.timeGrain && !requestedGrain) return "El plan añadió una granularidad temporal no solicitada.";
   const requestedDimensions = requestedBusinessDimensions(intent);
   if (requestedDimensions.some((field) => !dimensions.includes(field))) return "Falta una dimensión de desglose explícitamente solicitada.";
   if (plan.seriesBy && requestedDimensions.length < 2) return "La segunda dimensión no fue solicitada.";
@@ -56,7 +61,7 @@ export function validateBusinessRequest(plan: BusinessPlan, intent: string): str
   if (expectedTime && (plan.source !== "posTickets" || plan.timeRange?.from !== expectedTime.from || plan.timeRange?.to !== expectedTime.to)) return "La consulta requiere tickets POS filtrados por hora exacta.";
   if (/cajer[oa]s?/.test(text) && (plan.source !== "posTickets" || !dimensions.includes("cashier"))) return "La comparación requiere nombres de cajera y total cobrado por cada una.";
   if (!expectedRange && plan.dateRange) return "El plan añadió un rango de fechas no solicitado.";
-  if (!expectedRange && /esta semana|semana pasada|ultimos? \d+ dias|ano (?:actual|pasado)|trimestre/.test(text)) return "Ese intervalo no puede calcularse con fidelidad.";
+  if (!expectedRange && /esta semana|semana pasada|ultimos? \d+ dias|ano (?:actual|pasado)|(?:este|el) trimestre/.test(text)) return "Ese intervalo no puede calcularse con fidelidad.";
   if (/mes anterior|mes pasado/.test(text) && /crec|variacion/.test(text) && !plan.comparePreviousMonth) return "Falta comparar el mes actual con el anterior.";
   if (/\b(?:tarta|torta|pastel|circular|pie|donut)\b/.test(text) && plan.view !== "pie") return "Se pidió un gráfico de tarta.";
   const monthlyDepartment = isMonthlyPayrollDepartmentQuestion(intent);
@@ -69,8 +74,7 @@ export function validateBusinessRequest(plan: BusinessPlan, intent: string): str
   if (/\b(?:lineas?|tendencia|evolucion)\b/.test(text) && plan.view !== "line") return "Se pidió una evolución temporal.";
   if (/\b(?:barras?|bar chart)\b/.test(text) && plan.view !== "bar") return "Se pidió un gráfico de barras.";
   if (/\b(?:tabla|lista|listado)\b/.test(text) && plan.view !== "table") return "Se pidió una tabla de registros.";
-  if (/por (?:d[ií]a|fecha)/.test(text) && plan.groupBy !== "date") return "Falta agrupar por día.";
-  if (/por (?:mes|meses)|mensual(?:es)?/.test(text) && plan.view === "line" && plan.groupBy !== "period") return "Falta una serie mensual real para esta comparación.";
+  if (/por (?:d[ií]a|fecha)/.test(text) && !dimensions.includes("date")) return "Falta agrupar por día.";
   const count = text.match(/\b(?:top|ultimos?|primeros?)\s+(\d{1,2})\s+(?:clientes?|tickets?|facturas?|registros?|productos?|proveedores?|ordenes?)\b|\b(\d{1,2})\s+(?:clientes?|tickets?|facturas?|registros?|productos?|proveedores?|ordenes?)\b/);
   if (count && plan.limit !== Number(count[1] ?? count[2])) return "La cantidad de registros no coincide con la pregunta.";
   if (/\b(?:promedio|media|average)\b/.test(text) && plan.measures[0].aggregation !== "average") return "La solicitud pide un promedio, no la suma de los importes.";
@@ -116,6 +120,7 @@ export async function planBusinessWithLuna(intent: string, signal: AbortSignal):
       prompt: JSON.stringify({ request: intent, today: demoToday, sources: catalog,
         groupingContract: {
           requestedDimensions: requestedBusinessDimensions(intent),
+          temporalTransform: "timeGrain derives day/week/month/quarter/year buckets from a real date or period. For monthly customer invoices, groupBy=date with timeGrain=month and seriesBy=customer; do NOT require a nonexistent period column. Weekly purchases use groupBy=date,timeGrain=week,seriesBy=supplier. Quarterly departmental payroll uses groupBy=period,timeGrain=quarter,seriesBy=department. Never derive day/week from monthly payroll records. Keep date filters separate from grouping grain. Unspecified historical scope uses period=all; never fabricate missing history.",
           rules: "Retain BOTH dimensions when requested. groupBy is the main axis/group; seriesBy is the second dimension. Temporal lines MUST groupBy=date or period and use seriesBy for the categorical dimension. Bars pivot one series per seriesBy value. Pie with two dimensions produces a separate pie per groupBy value with seriesBy slices, each showing shares WITHIN that group. Table preserves both dimensions. Use one measure for two-dimensional views. Monthly payroll department/category uses payrollCostAllocations. Gross payroll filters basis=Remuneración bruta; employer cost includes all categories. A trend without a month filter uses period=all, not thisMonth. Never add unrequested dimensions.",
         }, ...(feedback ? { previousPlanRejectedBecause: feedback } : {}) }),
     });
@@ -123,7 +128,7 @@ export async function planBusinessWithLuna(intent: string, signal: AbortSignal):
     const raw = result.output.plan;
     const fullMonth = requestedFullMonth(intent);
     const monthlySource = ["payrollRuns", "payrollCostLines", "payrollCostAllocations"].includes(raw.source);
-    const plan: BusinessPlan = { ...raw, measures: raw.measures.map((measure) => ({ ...measure, aggregation: measure.aggregation ?? undefined })), groupBy: raw.groupBy ?? undefined, seriesBy: raw.seriesBy ?? undefined, dateRange: fullMonth && monthlySource ? undefined : requestedDateRange(intent) ?? raw.dateRange ?? undefined, timeRange: requestedTimeRange(intent) ?? raw.timeRange ?? undefined, ...(fullMonth && monthlySource ? { month: fullMonth, period: "all" as const } : {}) };
+    const plan: BusinessPlan = { ...raw, measures: raw.measures.map((measure) => ({ ...measure, aggregation: measure.aggregation ?? undefined })), groupBy: raw.groupBy ?? undefined, seriesBy: raw.seriesBy ?? undefined, timeGrain: raw.timeGrain ?? undefined, dateRange: fullMonth && monthlySource ? undefined : requestedDateRange(intent) ?? raw.dateRange ?? undefined, timeRange: requestedTimeRange(intent) ?? raw.timeRange ?? undefined, ...(fullMonth && monthlySource ? { month: fullMonth, period: "all" as const } : {}) };
     if (plan.dateRange) plan.period = "all";
     const issue = validateBusinessRequest(plan, intent);
     if (!issue) return plan;

@@ -7,6 +7,44 @@ import { dashboardCatalog } from "@/lib/dashboard/catalog";
 import { validateCanvasDesign } from "@/lib/dashboard/design-system";
 
 describe("business questions preserve measures, scope and supporting records", () => {
+  it("derives monthly customer invoice series from dates without inventing missing months", () => {
+    const plan: BusinessPlan = { source: "customerInvoices", period: "all", groupBy: "date", timeGrain: "month", seriesBy: "customer", measures: [{ field: "amount", label: "Facturado" }], view: "line", limit: 30, title: "Facturación mensual por cliente" };
+    const spec = buildBusinessSpec(plan);
+    const rows = spec.elements.chart.props.data as { name: string }[];
+    const months = [...new Set(demoErpProvider.list("customerInvoices").map((row) => String(row.date).slice(0, 7)))].sort();
+    expect(rows.map((row) => row.name)).toEqual(months);
+    expect(spec.elements.chart.props.description).toContain("solo un intervalo");
+    expect(executeBusinessPlan(plan).grouped.reduce((sum, row) => sum + Number(row.amount), 0)).toBe(executeBusinessPlan(plan).totals.amount);
+    expect(requestFidelityIssue("Gráfico de líneas de la facturación mensual por cliente", spec)).toBeNull();
+    expect(requestFidelityIssue("Gráfico de líneas de la facturación mensual por cliente", buildBusinessSpec({ ...plan, timeGrain: undefined }))).toContain("granularidad");
+    expect(dashboardCatalog.validate(spec).success).toBe(true);
+  });
+
+  it("uses Monday calendar weeks across month/year boundaries and does not split repeated suppliers", () => {
+    const provider = { list: () => [
+      { date: "2026-12-31", supplier: "Proveedor A", amount: 100 },
+      { date: "2027-01-01", supplier: "Proveedor A", amount: 200 },
+      { date: "2027-01-04", supplier: "Proveedor A", amount: 300 },
+    ] };
+    const plan: BusinessPlan = { source: "purchaseOrders", period: "all", groupBy: "date", timeGrain: "week", seriesBy: "supplier", measures: [{ field: "amount", label: "Compras" }], view: "line", limit: 30, title: "Compras semanales" };
+    const result = executeBusinessPlan(plan, provider);
+    expect(result.grouped).toEqual([{ date: "2026-12-28", supplier: "Proveedor A", amount: 300 }, { date: "2027-01-04", supplier: "Proveedor A", amount: 300 }]);
+    expect(result.rows.map((row) => row.date)).toEqual(["2026-12-31", "2027-01-01", "2027-01-04"]);
+  });
+
+  it("rolls monthly payroll into quarter/year buckets but refuses fictitious daily precision", () => {
+    const plan: BusinessPlan = { source: "payrollCostAllocations", period: "all", groupBy: "period", timeGrain: "quarter", seriesBy: "department", measures: [{ field: "amount", label: "Costo de nómina" }], view: "line", limit: 30, title: "Nómina trimestral por departamento" };
+    const result = executeBusinessPlan(plan);
+    expect([...new Set(result.grouped.map((row) => row.period))]).toEqual(["2025-T4", "2026-T1", "2026-T2", "2026-T3"]);
+    expect(result.grouped.reduce((sum, row) => sum + Number(row.amount), 0)).toBe(result.totals.amount);
+    expect(requestFidelityIssue("Gráfico de líneas de nómina por trimestre y departamento", buildBusinessSpec(plan))).toBeNull();
+    const yearly = executeBusinessPlan({ ...plan, timeGrain: "year" });
+    expect([...new Set(yearly.grouped.map((row) => row.period))]).toEqual(["2025", "2026"]);
+    expect(validateBusinessPlan({ ...plan, timeGrain: "day" })).toContain("precisión");
+    expect(validateBusinessPlan({ ...plan, timeGrain: "week" })).toContain("precisión");
+    expect(validateBusinessPlan({ ...plan, groupBy: "department" })).toContain("fecha real");
+  });
+
   const departmentCategoryPlan: BusinessPlan = { source: "payrollCostAllocations", period: "thisMonth", measures: [{ field: "amount", label: "Costo de nómina" }], groupBy: "department", seriesBy: "category", view: "bar", limit: 30, title: "Nómina por departamento y categoría" };
 
   it("pivots two requested dimensions into identified category series with reconciled evidence", () => {

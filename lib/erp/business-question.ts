@@ -1,7 +1,7 @@
 import { demoErpProvider, demoToday, type ErpCollection, type ErpReadProvider, type ErpRecord } from "@/lib/erp/demo";
 import { erpFields } from "@/lib/erp/query";
 import { normalizeErpQuestion } from "@/lib/erp/question-language";
-import { discoverBusinessSources, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, payrollCostDetailCategory, requestedBusinessDimensions } from "@/lib/erp/source-discovery";
+import { discoverBusinessSources, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, payrollCostDetailCategory, requestedBusinessDimensions, requestedBusinessTimeGrain, type BusinessTimeGrain } from "@/lib/erp/source-discovery";
 import type { DashboardElement, DashboardSpec } from "@/types/analytics";
 
 export type BusinessPlan = {
@@ -14,6 +14,7 @@ export type BusinessPlan = {
   filters?: { field: string; op?: "eq" | "lt" | "lte" | "gt" | "gte"; value: string | number }[];
   groupBy?: string;
   seriesBy?: string;
+  timeGrain?: BusinessTimeGrain;
   comparePreviousMonth?: boolean;
   view: "summary" | "bar" | "pie" | "line" | "table";
   limit: number;
@@ -29,6 +30,24 @@ const money = (value: number) => new Intl.NumberFormat("es-DO", { style: "curren
 const number = (value: number) => new Intl.NumberFormat("es-DO", { maximumFractionDigits: 2 }).format(value);
 const moneyFields = new Set(["amount", "appliedAmount", "remainingAmount", "subtotal", "gross", "net", "employerCost", "employerTaxes", "tssEmployer", "infotepEmployer", "debit", "credit"]);
 const groupLabels: Record<string, string> = { customer: "cliente", supplier: "proveedor", product: "producto", category: "categoría", date: "día", period: "mes", paymentMethod: "método de pago", status: "estado", department: "departamento", cashier: "cajera" };
+const timeLabels: Record<BusinessTimeGrain, string> = { day: "día", week: "semana (inicio lunes)", month: "mes", quarter: "trimestre", year: "año" };
+const timeDimensions: Record<BusinessTimeGrain, string> = { day: "date", week: "week", month: "period", quarter: "quarter", year: "year" };
+export const businessPlanDimensions = (plan: BusinessPlan) => [plan.timeGrain ? timeDimensions[plan.timeGrain] : plan.groupBy, plan.seriesBy].filter(Boolean);
+
+/** Calendar buckets retain the source's precision; a monthly record cannot become a daily one. */
+function timeBucket(value: unknown, grain: BusinessTimeGrain): string {
+  const text = String(value ?? "");
+  if (!/^\d{4}-(?:0[1-9]|1[0-2])(?:-\d{2})?$/.test(text)) throw new Error("El registro no contiene una fecha válida para la agrupación temporal.");
+  const [year, month] = text.split("-").map(Number);
+  if (grain === "year") return String(year);
+  if (grain === "quarter") return `${year}-T${Math.ceil(month / 3)}`;
+  if (grain === "month") return text.slice(0, 7);
+  if (text.length !== 10 || !Number.isFinite(Date.parse(`${text}T12:00:00Z`)) || new Date(`${text}T12:00:00Z`).toISOString().slice(0, 10) !== text) throw new Error("La fecha no tiene precisión diaria válida.");
+  if (grain === "day") return text;
+  const date = new Date(`${text}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
+  return date.toISOString().slice(0, 10);
+}
 const sourceLabels: Partial<Record<ErpCollection, string>> = { customerInvoices: "facturas emitidas", creditNotes: "notas de crédito", posTickets: "tickets POS", expenseEntries: "gastos registrados", salesOrders: "órdenes de venta", purchaseOrders: "órdenes de compra", salesLines: "líneas de venta", payroll: "empleados de la nómina", payrollRuns: "nóminas cerradas", payrollCostLines: "componentes del costo de nómina", payrollCostAllocations: "asignaciones departamentales simuladas de nómina", attendance: "marcaciones de asistencia", stock: "productos en inventario" };
 const node = (type: string, props: Record<string, unknown>): DashboardElement => ({ type, props, children: [] });
 const previousMonth = (month: string) => {
@@ -107,6 +126,9 @@ export function requestedTimeRange(intent: string, now = new Date()): BusinessPl
 /** Fast plans for common wording; the executor and renderer below are shared with generated plans. */
 export function planBusinessQuestion(intent: string): BusinessPlan | null {
   const text = normal(intent);
+  const requestedGrain = requestedBusinessTimeGrain(intent);
+  const sources = discoverBusinessSources(intent);
+  if (requestedGrain && requestedGrain !== "day" && !(requestedGrain === "month" && sources.length === 1 && dateFields[sources[0]] === "period")) return null;
   if (requestedBusinessDimensions(intent).length > 1) return null;
   if (isMonthlyPayrollDepartmentQuestion(intent)) return null;
   if (isPayrollCostBreakdownQuestion(intent)) return {
@@ -271,6 +293,7 @@ export function validateBusinessPlan(plan: BusinessPlan): string | null {
   if (!plan.measures.length || plan.measures.length > 3 || plan.measures.some((measure) => ![...fields.measures, ...fields.dimensions, "count"].includes(measure.field) || measure.label.length < 2 || measure.label.length > 45 || (measure.aggregation && !["sum", "average", "min", "max", "distinctCount"].includes(measure.aggregation)) || (measure.field === "count" && measure.aggregation && measure.aggregation !== "sum") || (fields.dimensions.includes(measure.field) && measure.aggregation !== "distinctCount"))) return "La medida no pertenece al modelo solicitado.";
   if ((plan.filters?.length ?? 0) > 3 || plan.filters?.some((filter) => (!fields.dimensions.includes(filter.field) && !fields.measures.includes(filter.field)) || ![undefined, "eq", "lt", "lte", "gt", "gte"].includes(filter.op) || String(filter.value).length > 80 || (filter.op && filter.op !== "eq" && !["date", "due", "period", ...fields.measures].includes(filter.field)))) return "El filtro no pertenece al modelo solicitado.";
   if (plan.groupBy && !fields.dimensions.includes(plan.groupBy)) return "La agrupación no pertenece al modelo solicitado.";
+  if (plan.timeGrain && (!Object.hasOwn(timeLabels, plan.timeGrain) || !["date", "period"].includes(plan.groupBy ?? "") || plan.groupBy === "period" && ["day", "week"].includes(plan.timeGrain))) return "La agrupación temporal requiere una fecha real con la precisión solicitada.";
   if (plan.seriesBy && (!plan.groupBy || !fields.dimensions.includes(plan.seriesBy) || plan.seriesBy === plan.groupBy)) return "La segunda dimensión debe pertenecer al modelo y ser distinta del eje principal.";
   if (plan.seriesBy && (plan.measures.length !== 1 || plan.view === "summary")) return "El desglose bidimensional requiere una medida y una tabla o gráfico.";
   if (plan.seriesBy && plan.measures[0].aggregation === "distinctCount" && plan.view === "pie") return "Las entidades distintas pueden repetirse entre categorías; no forman partes aditivas de una tarta.";
@@ -314,11 +337,12 @@ export function executeBusinessPlan(plan: BusinessPlan, provider: ErpReadProvide
   const previous = plan.comparePreviousMonth ? provider.list(plan.source).filter((row) => String(row[field!] ?? "").startsWith(previousMonth(today.slice(0, 7))) && matchesFilters(row)) : [];
   const previousTotal = plan.comparePreviousMonth ? aggregate(previous, plan.measures[0]) : null;
   const groups = new Map<string, ErpRecord[]>();
+  const groupValue = (row: ErpRecord) => plan.timeGrain ? timeBucket(row[plan.groupBy!], plan.timeGrain) : String(row[plan.groupBy!] ?? "");
   if (plan.groupBy) for (const row of rows) {
-    const key = JSON.stringify([String(row[plan.groupBy] ?? ""), ...(plan.seriesBy ? [String(row[plan.seriesBy] ?? "")] : [])]);
+    const key = JSON.stringify([groupValue(row), ...(plan.seriesBy ? [String(row[plan.seriesBy] ?? "")] : [])]);
     groups.set(key, [...(groups.get(key) ?? []), row]);
   }
-  const grouped = [...groups.values()].map((records) => ({ [plan.groupBy!]: String(records[0][plan.groupBy!] ?? ""), ...(plan.seriesBy ? { [plan.seriesBy]: String(records[0][plan.seriesBy] ?? "") } : {}), ...Object.fromEntries(plan.measures.map((measure) => [measure.field, aggregate(records, measure)])) })).sort((a, b) => plan.view === "line" ? String(a[plan.groupBy!]).localeCompare(String(b[plan.groupBy!])) : Number(b[plan.measures[0].field]) - Number(a[plan.measures[0].field]));
+  const grouped = [...groups.values()].map((records) => ({ [plan.groupBy!]: groupValue(records[0]), ...(plan.seriesBy ? { [plan.seriesBy]: String(records[0][plan.seriesBy] ?? "") } : {}), ...Object.fromEntries(plan.measures.map((measure) => [measure.field, aggregate(records, measure)])) })).sort((a, b) => plan.view === "line" ? String(a[plan.groupBy!]).localeCompare(String(b[plan.groupBy!])) : Number(b[plan.measures[0].field]) - Number(a[plan.measures[0].field]));
   return { rows, totals, previous, previousTotal, grouped };
 }
 
@@ -348,7 +372,7 @@ export function buildBusinessSpec(plan: BusinessPlan, provider: ErpReadProvider 
     const measure = plan.measures[0];
     const primary = plan.groupBy;
     const secondary = plan.seriesBy;
-    const groupLabel = groupLabels[primary] ?? primary;
+    const groupLabel = plan.timeGrain ? timeLabels[plan.timeGrain] : groupLabels[primary] ?? primary;
     const seriesLabel = groupLabels[secondary] ?? secondary;
     const buckets = new Map<string, ErpRecord[]>();
     for (const row of result.grouped) {
@@ -380,7 +404,7 @@ export function buildBusinessSpec(plan: BusinessPlan, provider: ErpReadProvider 
         const row = buckets.get(key)!.find((item) => String(item[secondary]) === value);
         return [`series${index}`, row ? Number(row[measure.field]) : !measure.aggregation || measure.aggregation === "sum" ? 0 : null];
       })) }));
-      add("chart", plan.view === "line" ? "LineChartCard" : "BarChartCard", { title: `${measure.label} por ${groupLabel} y ${seriesLabel}`, description: `${disclosure}Una serie por ${seriesLabel} · datos simulados`, data: chartData, xKey: "name", series, format, ...(plan.view === "bar" ? { horizontal: true } : {}), span: "wide" });
+      add("chart", plan.view === "line" ? "LineChartCard" : "BarChartCard", { title: `${measure.label} por ${groupLabel} y ${seriesLabel}`, description: `${disclosure}Una serie por ${seriesLabel}${plan.view === "line" && keys.length === 1 ? " · solo un intervalo con registros; no permite inferir una tendencia" : ""} · datos simulados`, data: chartData, xKey: "name", series, format, ...(plan.view === "bar" ? { horizontal: true } : {}), span: "wide" });
     }
     add("records", "DataTable", { title: `Detalle por ${groupLabel} y ${seriesLabel}`, description: `${disclosure}${keys.length} grupos y ${selected.length} combinaciones · datos simulados`, data: selected,
       columns: [{ key: primary, label: groupLabel[0].toUpperCase() + groupLabel.slice(1) }, { key: secondary, label: seriesLabel[0].toUpperCase() + seriesLabel.slice(1) }, { key: measure.field, label: measure.label, format }, ...(plan.view === "pie" ? [{ key: "share", label: "% dentro del grupo", format: "percent" }] : [])],
@@ -391,10 +415,10 @@ export function buildBusinessSpec(plan: BusinessPlan, provider: ErpReadProvider 
     const selectedTotal = selected.reduce((sum, row) => sum + Number(row[measure.field] ?? 0), 0);
     if (plan.view === "pie" || plan.groupBy === "cashier") for (const row of selected) row.share = selectedTotal ? Number(row[measure.field] ?? 0) / selectedTotal * 100 : 0;
     const chartData = selected.map((row) => ({ name: String(row[plan.groupBy!] ?? ""), ...Object.fromEntries(plan.measures.map((series) => [series.field, Number(row[series.field] ?? 0)])), value: Number(row[measure.field] ?? 0) }));
-    const groupLabel = groupLabels[plan.groupBy] ?? plan.groupBy;
+    const groupLabel = plan.timeGrain ? timeLabels[plan.timeGrain] : groupLabels[plan.groupBy] ?? plan.groupBy;
     if (plan.view !== "table") add("chart", plan.view === "pie" ? "PieChartCard" : plan.view === "line" ? "LineChartCard" : "BarChartCard", plan.view === "pie"
       ? { title: `${measure.label} por ${groupLabel}`, description: plan.source === "payrollCostLines" ? "Salario + comisiones + horas extra = bruto; TSS e INFOTEP son aportes patronales, no ISR retenido · datos simulados" : plan.source === "payrollCostAllocations" ? "Asignación demo proporcional al salario bruto; suma igual al costo empresarial mensual · datos simulados" : `Cada porción muestra su porcentaje del total · ${plan.source === "payroll" ? "bruto o neto según la medida · " : ""}datos simulados`, data: chartData, nameKey: "name", valueKey: "value", format, unitLabel: `Total de ${measure.label.toLowerCase()}`, span: "wide" }
-      : { title: `${plan.measures.map((series) => series.label).join(" vs ")} por ${groupLabel}`, description: plan.view === "line" ? "Evolución cronológica de las medidas" : "Mayor valor de la primera medida primero · detalle exacto en la tabla", data: chartData, xKey: "name", series: plan.measures.map((series) => ({ key: series.field, label: series.label, format: moneyFields.has(series.field) && series.aggregation !== "distinctCount" ? "dop" : "number" })), format, ...(plan.view === "bar" ? { horizontal: true } : {}), span: "wide" });
+      : { title: `${plan.measures.map((series) => series.label).join(" vs ")} por ${groupLabel}`, description: plan.view === "line" ? selected.length === 1 ? "Solo un intervalo con registros; no permite inferir una tendencia" : "Evolución cronológica de las medidas" : "Mayor valor de la primera medida primero · detalle exacto en la tabla", data: chartData, xKey: "name", series: plan.measures.map((series) => ({ key: series.field, label: series.label, format: moneyFields.has(series.field) && series.aggregation !== "distinctCount" ? "dop" : "number" })), format, ...(plan.view === "bar" ? { horizontal: true } : {}), span: "wide" });
     add("records", "DataTable", { title: `Detalle por ${groupLabel}`, description: `${selected.length} grupos · ${sourceLabels[plan.source] ?? "registros ERP"} · datos simulados`, data: selected, columns: [{ key: "rank", label: "#" }, { key: plan.groupBy, label: groupLabel[0].toUpperCase() + groupLabel.slice(1) }, ...plan.measures.map((series) => ({ key: series.field, label: series.label, ...(moneyFields.has(series.field) && series.aggregation !== "distinctCount" ? { format: "dop" } : {}) })), ...(plan.view === "pie" || plan.groupBy === "cashier" ? [{ key: "share", label: "% del total", format: "percent" }] : [])], ...(monetary && plan.measures.length === 1 && (!measure.aggregation || measure.aggregation === "sum") ? { currency: "DOP", total: selectedTotal } : monetary ? { currency: "DOP" } : {}), span: "wide" });
   } else {
     const rows = [...result.rows].sort((a, b) => String(b.soldAt ?? b.date ?? b.period).localeCompare(String(a.soldAt ?? a.date ?? a.period))).slice(0, plan.limit);

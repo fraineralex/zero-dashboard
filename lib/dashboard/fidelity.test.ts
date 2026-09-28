@@ -63,11 +63,16 @@ describe("request fidelity", () => {
   });
 
   it.each([
-    ["Muestrame un grafico de tarta de ventas mensuales", "PieChartCard"],
     ["Quiero ver la entrada de dinero dia a dia", "LineChartCard"],
   ])("preserves requested visual form in %s", (intent, type) => {
     expect(block(intent, type)).toBeTruthy();
     expect(requestFidelityIssue(intent, compose(intent))).toBeNull();
+  });
+
+  it("rejects the legacy MRR pie as a substitute for monthly ERP sales", () => {
+    const intent = "Muestrame un grafico de tarta de ventas mensuales";
+    expect(block(intent, "PieChartCard")).toBeTruthy();
+    expect(requestFidelityIssue(intent, compose(intent))).toContain("granularidad temporal");
   });
 
   it.each([

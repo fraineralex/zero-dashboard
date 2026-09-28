@@ -26,24 +26,39 @@ export const sourceDescriptions: Record<ErpCollection, string> = {
 export function isMonthlyPayrollDepartmentQuestion(intent: string): boolean {
   const text = normalizeErpQuestion(intent);
   return /nomina|planilla|salarios?|sueldos?|remuneracion|costo de personal/.test(text) && /departamentos?/.test(text)
-    && /este mes|mes actual|mes anterior|mes pasado|por mes|mes a mes|mensual|evolucion|tendencia|categorias?|componentes?|20\d{2}-(?:0[1-9]|1[0-2])|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre/.test(text);
+    && /este mes|mes actual|mes anterior|mes pasado|por mes|mes a mes|mensual|trimestre|trimestral|por ano|anual|evolucion|tendencia|categorias?|componentes?|20\d{2}-(?:0[1-9]|1[0-2])|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre/.test(text);
+}
+
+export type BusinessTimeGrain = "day" | "week" | "month" | "quarter" | "year";
+
+export function requestedBusinessTimeGrain(intent: string): BusinessTimeGrain | undefined {
+  const text = normalizeErpQuestion(intent);
+  if (/crec|variacion/.test(text)) return undefined;
+  if (/por trimestre|cada trimestre|trimestral/.test(text)) return "quarter";
+  if (/por semana|cada semana|semanal/.test(text)) return "week";
+  if (/por ano|cada ano|anual/.test(text)) return "year";
+  if (/por mes|cada mes|mes a mes|mensual/.test(text)) return "month";
+  if (/por dia|cada dia|diari[oa]/.test(text)) return "day";
+  return undefined;
 }
 
 /** Only explicit breakdown dimensions, not entities merely mentioned in a request. */
 export function requestedBusinessDimensions(intent: string): string[] {
   const text = normalizeErpQuestion(intent);
   const marker = text.match(/\bpor\b|cada|segun|desglos|distribu|repart|composicion/);
-  if (!marker) return [];
-  const breakdown = text.slice(marker.index);
+  const breakdown = marker ? text.slice(marker.index) : "";
   const aliases: [string, RegExp][] = [
     ["department", /departamentos?/], ["category", /categorias?|rubros?|componentes?/],
     ["cashier", /cajer[oa]s?/], ["paymentMethod", /metodos? de pago|formas? de pago/],
     ["warehouse", /almacenes|almacen/], ["product", /productos?|articulos?/],
-    ["customer", /clientes?/], ["supplier", /proveedores?|suplidores?/],
+    ["customer", /clientes?/], ["supplier", /proveedor(?:es)?|suplidor(?:es)?/],
     ["status", /estados?/], ["date", /por (?:dia|fecha)|cada dia|diari[oa]/],
     ["period", /por mes|cada mes|mes a mes|mensual/],
+    ["week", /por semana|cada semana|semanal/], ["quarter", /por trimestre|cada trimestre|trimestral/],
+    ["year", /por ano|cada ano|anual/],
   ];
-  return aliases.filter(([field, pattern]) => pattern.test(field === "date" || field === "period" ? text : breakdown)).map(([field]) => field);
+  const grain = requestedBusinessTimeGrain(intent);
+  return aliases.filter(([field, pattern]) => (!["period", "week", "quarter", "year"].includes(field) || Boolean(grain)) && pattern.test(["date", "period", "week", "quarter", "year"].includes(field) ? text : breakdown)).map(([field]) => field);
 }
 
 export function isPayrollCostBreakdownQuestion(intent: string): boolean {

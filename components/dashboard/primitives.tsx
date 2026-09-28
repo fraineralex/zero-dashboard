@@ -6,6 +6,7 @@ import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, Line, L
 import { ChartContainer, ChartLegend, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import { analyticalSeriesColor } from "@/lib/dashboard/chart-palette";
 import { useDashboardStore } from "@/store/dashboard-store";
 
 type BaseCardProps = { title: string; description?: string; span?: string };
@@ -70,8 +71,7 @@ export function MetricCard({ props }: { props: { label: string; value: string; d
 }
 
 function chartConfig(series: Series[]): ChartConfig {
-  const colors = ["hsl(var(--chart-1))", "hsl(var(--chart-2))", "hsl(var(--chart-3))", "#d07a42", "#3b8c88"];
-  return Object.fromEntries(series.map((item, index) => [item.key, { label: item.label, color: colors[index] }]));
+  return Object.fromEntries(series.map((item, index) => [item.key, { label: item.label, color: analyticalSeriesColor(index) }]));
 }
 
 export function LineChartCard({ props }: { props: BaseCardProps & { data: ChartRow[]; xKey: string; series: Series[]; format?: string; action?: string } }) {
@@ -93,7 +93,7 @@ export function LineChartCard({ props }: { props: BaseCardProps & { data: ChartR
     })),
   })) : props.data;
   const displaySeries = props.series.map((item) => ({ ...item, displayKey: normalized ? normalizedKeys.get(item.key)! : item.key }));
-  const displayConfig = Object.fromEntries(displaySeries.map((item, index) => [item.displayKey, { label: item.label, color: ["hsl(var(--chart-1))", "hsl(var(--chart-2))", "hsl(var(--chart-3))", "#d07a42", "#3b8c88"][index] }]));
+  const displayConfig = Object.fromEntries(displaySeries.map((item, index) => [item.displayKey, { label: item.label, color: analyticalSeriesColor(index) }]));
   const leftSeries = props.series.find((item) => item.axis !== "right") ?? props.series[0];
   const rightSeries = props.series.find((item) => item.axis === "right");
   return (
@@ -106,8 +106,8 @@ export function LineChartCard({ props }: { props: BaseCardProps & { data: ChartR
             <YAxis yAxisId="left" domain={normalized ? [0, 100] : undefined} tickLine={false} axisLine={false} width={normalized ? 42 : axisWidth(leftSeries?.format ?? props.format)} tickFormatter={(value) => normalized ? `${Math.round(value)}` : formatValue(value, leftSeries?.format ?? props.format)} />
             {!normalized && rightSeries ? <YAxis yAxisId="right" orientation="right" tickLine={false} axisLine={false} width={axisWidth(rightSeries.format)} tickFormatter={(value) => formatValue(value, rightSeries.format)} /> : null}
             <ChartTooltip cursor={{ stroke: "var(--border-strong)", strokeDasharray: "3 3" }} content={<ChartTooltipContent formatter={(value, name, item) => { const source = props.series.find((series) => series.label === name); const actual = normalized && source ? item.payload?.[source.key] : value; return formatValue(actual as string | number, source?.format ?? props.format); }} />} />
-            {displaySeries.map((series, index) => <Line key={series.key} name={series.label} yAxisId={normalized ? "left" : series.axis ?? "left"} dataKey={series.displayKey} type="monotone" stroke={`var(--color-${series.displayKey})`} strokeWidth={index === 0 ? 2.2 : 1.8} strokeDasharray={index > 2 ? "4 3" : undefined} dot={false} activeDot={{ r: 3 }} isAnimationActive={false} />)}
-            {props.series.length > 1 ? <ChartLegend verticalAlign="top" height={24} /> : null}
+            {displaySeries.map((series, index) => <Line key={series.key} name={series.label} yAxisId={normalized ? "left" : series.axis ?? "left"} dataKey={series.displayKey} type="monotone" stroke={`var(--color-${series.displayKey})`} strokeWidth={index === 0 ? 2.2 : 1.8} strokeDasharray={index > 2 ? "4 3" : undefined} dot={chartData.filter((row) => row[series.displayKey] != null).length <= 2 ? { r: 3.5, strokeWidth: 1 } : false} activeDot={{ r: 3 }} isAnimationActive={false} />)}
+            {props.series.length > 1 ? <ChartLegend verticalAlign="top" /> : null}
           </LineChart>
         </ChartContainer>
       </button>

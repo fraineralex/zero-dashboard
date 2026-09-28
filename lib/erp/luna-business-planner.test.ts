@@ -6,6 +6,25 @@ import type { BusinessPlan } from "@/lib/erp/business-question";
 const plan: BusinessPlan = { source: "payrollCostAllocations", period: "thisMonth", groupBy: "department", seriesBy: "category", measures: [{ field: "amount", label: "Costo de nómina" }], view: "bar", limit: 30, title: "Costo de nómina por departamento y categoría" };
 
 describe("generated plans retain all requested grouping dimensions", () => {
+  it("accepts derived monthly invoices and requires the requested grain rather than a daily chart", () => {
+    const monthly: BusinessPlan = { ...plan, source: "customerInvoices", period: "all", groupBy: "date", timeGrain: "month", seriesBy: "customer", view: "line" };
+    const intent = "Gráfico de líneas de la facturación mensual por cliente";
+    expect(validateBusinessRequest(monthly, intent)).toBeNull();
+    expect(validateBusinessRequest({ ...monthly, timeGrain: undefined }, intent)).toContain("granularidad");
+    expect(validateBusinessRequest({ ...monthly, timeGrain: "week" }, intent)).toContain("granularidad");
+  });
+
+  it("distinguishes a quarterly grouping from an unsupported quarter date filter", () => {
+    const quarterly: BusinessPlan = { ...plan, period: "all", groupBy: "period", timeGrain: "quarter", seriesBy: "department", view: "line" };
+    expect(validateBusinessRequest(quarterly, "Gráfico de líneas de nómina por trimestre y departamento")).toBeNull();
+    expect(validateBusinessRequest({ ...quarterly, timeGrain: undefined }, "Gráfico de líneas de nómina por trimestre y departamento")).toContain("granularidad");
+  });
+
+  it("accepts weekly purchase series with singular proveedor and plural proveedores", () => {
+    const weekly: BusinessPlan = { ...plan, source: "purchaseOrders", period: "all", groupBy: "date", timeGrain: "week", seriesBy: "supplier", view: "line" };
+    for (const name of ["proveedor", "proveedores"]) expect(validateBusinessRequest(weekly, `Gráfico de líneas de compras por semana y ${name}`)).toBeNull();
+  });
+
   it("accepts both dimensions and rejects the same request with one silently dropped", () => {
     const request = "Gráfico de barras del costo de nómina por departamento y categoría este mes";
     expect(validateBusinessRequest(plan, request)).toBeNull();
