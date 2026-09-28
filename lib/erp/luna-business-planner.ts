@@ -79,7 +79,8 @@ export function validateBusinessRequest(plan: BusinessPlan, intent: string): str
   if (/mes anterior|mes pasado/.test(text) && !/crec|porcent|variacion|compar/.test(text) && plan.period !== "previousMonth") return "La consulta pidió solo el mes anterior.";
   if (expectedRange && (fullMonth && ["payrollRuns", "payrollCostLines", "payrollCostAllocations"].includes(plan.source) ? plan.month !== fullMonth || plan.period !== "all" : plan.dateRange?.from !== expectedRange.from || plan.dateRange?.to !== expectedRange.to || plan.period !== "all")) return "El rango de fechas no coincide con el intervalo solicitado.";
   if (expectedTime && (plan.source !== "posTickets" || plan.timeRange?.from !== expectedTime.from || plan.timeRange?.to !== expectedTime.to)) return "La consulta requiere tickets POS filtrados por hora exacta.";
-  if (/cajer[oa]s?/.test(text) && (plan.source !== "posTickets" || !dimensions.includes("cashier"))) return "La comparación requiere nombres de cajera y total cobrado por cada una.";
+  const cashierBreakdown = /por cajer[oa]s?|cada cajer[oa]|cajer[oa].*(?:mas|menos|mejor|peor)|compar.*cajer[oa]/.test(text);
+  if (/cajer[oa]s?/.test(text) && (plan.source !== "posTickets" || (cashierBreakdown || plan.view !== "table" || Boolean(plan.groupBy)) && !dimensions.includes("cashier"))) return "La comparación requiere nombres de cajera y total cobrado por cada una.";
   if (!expectedRange && plan.dateRange) return "El plan añadió un rango de fechas no solicitado.";
   if (!expectedRange && /esta semana|semana pasada|ultimos? \d+ dias|ano (?:actual|pasado)|(?:este|el) trimestre/.test(text)) return "Ese intervalo no puede calcularse con fidelidad.";
   if (/mes anterior|mes pasado/.test(text) && /crec|variacion/.test(text) && !plan.comparePreviousMonth) return "Falta comparar el mes actual con el anterior.";

@@ -15,6 +15,7 @@ import { planMultiBusinessWithLuna } from "@/lib/erp/luna-multi-planner";
 import { deterministicCapabilityDecision, evaluateCapabilityDecision } from "@/lib/ui-memory/decision";
 import { findUiRecipe } from "@/lib/ui-memory/registry";
 import type { AnalyticsContext, DashboardSpec } from "@/types/analytics";
+import { combineAnalyticalViews, splitAnalyticalRequest } from "@/lib/dashboard/compound";
 
 export const runtime = "nodejs";
 export const maxDuration = 45;
@@ -102,6 +103,50 @@ export async function POST(request: Request) {
       const focusedBilling = memoryRecipe?.id === "customer-billing-ranking" || memoryRecipe?.id === "recent-customer-billing";
       const explicitPie = Object.values(fallback.elements).some((element) => element.type === "PieChartCard");
       const comparison = (prepared.state?.erp as { collection?: string } | undefined)?.collection === "moduleComparison";
+      const sections = payload.source === "navigation" ? [] : splitAnalyticalRequest(payload.intent);
+      if (sections.length > 1) {
+        try {
+          if (sections.length > 4) throw new Error("Máximo cuatro análisis por consulta.");
+          const signal = AbortSignal.timeout(30_000);
+          let planned = false;
+          const partsPromise = Promise.all(sections.map(async (intent) => {
+            let spec = buildIntentSpec(intent, context);
+            if (requestFidelityIssue(intent, spec)) {
+              if (!apiKey) throw new Error("Falta el modelo semántico para esta sección.");
+              planned = true;
+              spec = isMultiBusinessQuestion(intent)
+                ? buildMultiBusinessSpec(await planMultiBusinessWithLuna(intent, signal), intent)
+                : buildBusinessSpec(await planBusinessWithLuna(intent, signal));
+            }
+            const issue = validateCanvasDesign(spec) ?? requestFidelityIssue(intent, spec);
+            if (issue || !dashboardCatalog.validate(spec).success) throw new Error(issue ?? "Sección inválida.");
+            return { intent, spec };
+          }));
+          const decisionPromise = (async () => {
+            const fallbackDecision = deterministicCapabilityDecision(memoryRecipe);
+            if (!apiKey) return fallbackDecision;
+            try {
+              const evaluate = experimental_createEvaluator({ model: "typesafe-ai/jev", apiKey, timeoutMs: 10_000 });
+              return await evaluateCapabilityDecision(payload.intent, memoryRecipe, evaluate, AbortSignal.timeout(4_500));
+            } catch (error) {
+              logCompositionFailure("jev-compound-preflight", error);
+              return fallbackDecision;
+            }
+          })();
+          const [parts, uiMemory] = await Promise.all([partsPromise, decisionPromise]);
+          const generated = combineAnalyticalViews(payload.intent, parts);
+          const issue = validateCanvasDesign(generated) ?? requestFidelityIssue(payload.intent, generated);
+          if (issue || !dashboardCatalog.validate(generated).success) throw new Error(issue ?? "Composición inválida.");
+          send({ type: "step", spec: generated, diagnostics: { mode: planned ? "luna" : "deterministic", stopReason: "validated-compound-analysis", sections: parts.length, uiMemory } });
+          send({ type: "complete", spec: generated });
+        } catch (error) {
+          logCompositionFailure("compound-analysis", error);
+          const unavailable = unavailableSpec("No pude conservar y verificar todas las vistas solicitadas. No se omitió ninguna silenciosamente.");
+          send({ type: "step", spec: unavailable, diagnostics: { mode: "deterministic", stopReason: "compound-analysis-rejected" } });
+          send({ type: "complete", spec: unavailable });
+        } finally { controller.close(); }
+        return;
+      }
       if (multiBusiness) {
         let uiMemory = deterministicCapabilityDecision(memoryRecipe);
         if (!apiKey) {

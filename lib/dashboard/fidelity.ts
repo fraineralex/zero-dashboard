@@ -11,11 +11,21 @@ import type { DashboardElement, DashboardSpec } from "@/types/analytics";
 import { requestedMatrixView } from "@/lib/erp/source-discovery";
 import { requestedOrderMode, requestedBusinessOrder, requestedRankingDimension } from "@/lib/erp/business-order";
 import { measureRatioRequestIssue } from "@/lib/erp/measure-ratio";
+import { extractAnalyticalViews, splitAnalyticalRequest } from "@/lib/dashboard/compound";
 
 const normalize = normalizeErpQuestion;
 const rows = (element: DashboardElement | undefined) => Array.isArray(element?.props.data) ? element.props.data as Record<string, unknown>[] : [];
 
 export function requestFidelityIssue(intent: string, spec: DashboardSpec): string | null {
+  if (splitAnalyticalRequest(intent).length > 1) {
+    const parts = extractAnalyticalViews(intent, spec);
+    if (!parts) return "Falta conservar cada una de las vistas solicitadas como un análisis independiente.";
+    for (const part of parts) {
+      const issue = requestFidelityIssue(part.intent, part.spec);
+      if (issue) return issue;
+    }
+    return null;
+  }
   const matrixView = requestedMatrixView(intent);
   if (matrixView && !Object.values(spec.elements).some((element) => element.type === "MatrixCard" && element.props.mode === matrixView)) return "Falta la matriz o el mapa de calor solicitado.";
   const multiIssue = multiBusinessFidelityIssue(intent, spec);
@@ -45,7 +55,11 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
   const expectedTime = requestedTimeRange(intent);
   if (isMonthlyPayrollDepartmentQuestion(intent) && (businessPlan?.source !== "payrollCostAllocations" || ![businessPlan.groupBy, businessPlan.seriesBy].includes("department") || businessPlan.measures[0]?.field !== "amount")) return "La vista no distribuye el costo de nómina del período entre departamentos.";
   if (erpScoped && expectedTime && (businessPlan?.source !== "posTickets" || businessPlan.timeRange?.from !== expectedTime.from || businessPlan.timeRange?.to !== expectedTime.to)) return "La vista no filtra tickets POS por la hora exacta solicitada.";
-  if (erpScoped && /cajer[oa]s?/.test(value) && (businessPlan?.source !== "posTickets" || ![businessPlan.groupBy, businessPlan.seriesBy].includes("cashier"))) return "La vista no identifica ni compara a las cajeras.";
+  if (erpScoped && /cajer[oa]s?/.test(value)) {
+    const cashierBreakdown = /por cajer[oa]s?|cada cajer[oa]|cajer[oa].*(?:mas|menos|mejor|peor)|compar.*cajer[oa]/.test(value);
+    const identifiedTickets = !cashierBreakdown && businessPlan?.source === "posTickets" && businessPlan.view === "table" && !businessPlan.groupBy && Object.values(spec.elements).some((element) => element.type === "DataTable" && rows(element).length > 0 && rows(element).every((row) => Boolean(row.cashier)));
+    if (!identifiedTickets && (businessPlan?.source !== "posTickets" || ![businessPlan.groupBy, businessPlan.seriesBy].includes("cashier"))) return "La vista no identifica ni compara a las cajeras.";
+  }
   if (erpScoped && expectedRange && (fullMonth && businessPlan?.month === fullMonth && businessPlan?.period === "all" ? false : businessPlan?.dateRange?.from !== expectedRange.from || businessPlan?.dateRange?.to !== expectedRange.to)) return "La vista no aplica el rango de fechas solicitado a los registros.";
   if (erpScoped && /\b(?:promedio|media|average)\b/.test(value) && businessPlan?.measures[0]?.aggregation !== "average") return "La vista no calcula el promedio de los registros solicitados.";
   if (erpScoped && /\b(?:unicos?|distintos?|diferentes?|unique)\b/.test(value) && businessPlan?.measures[0]?.aggregation !== "distinctCount") return "La vista no cuenta las entidades distintas solicitadas.";
