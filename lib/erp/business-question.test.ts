@@ -229,9 +229,15 @@ describe("business questions preserve measures, scope and supporting records", (
     expect(plan).toMatchObject({ source: "attendance", period: "today", filters: [{ field: "status", value: "Tardanza" }], groupBy: "employee", seriesBy: "department", view: "table" });
     const spec = buildBusinessSpec(plan);
     const table = Object.values(spec.elements).find((element) => element.type === "DataTable")!;
-    const rows = table.props.data as { employee: string; department: string; count: number }[];
+    const rows = table.props.data as { date: string; employee: string; department: string; checkIn: string; status: string }[];
     expect(rows.length).toBeGreaterThan(0);
-    expect(rows.every((row) => row.employee && row.department && row.count > 0)).toBe(true);
+    expect(rows.every((row) => row.date === demoToday && row.employee && row.department && row.checkIn && row.status === "Tardanza")).toBe(true);
+    expect(table.props.columns).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: "date", label: "Fecha" }),
+      expect.objectContaining({ key: "employee", label: "Empleado" }),
+      expect.objectContaining({ key: "department", label: "Departamento" }),
+      expect.objectContaining({ key: "status", label: "Estado" }),
+    ]));
     expect(requestFidelityIssue(intent, spec)).toBeNull();
   });
   it.each([

@@ -465,6 +465,21 @@ function buildBusinessView(plan: BusinessPlan, provider: ErpReadProvider, today:
     const data = selected.map((row) => ({ id: String(row.id), name: String(row.id), rank: Number(row.rank), x: Number(row[businessMeasureKey(x)]), y: Number(row[businessMeasureKey(y)]) }));
     add("chart", "ScatterChartCard", { title: plan.title, description: `${data.length} de ${result.grouped.length} entidades · ejes independientes · datos simulados`, data, xLabel: x.label, yLabel: y.label, xFormat: axisFormat(x), yFormat: axisFormat(y), span: "wide" });
     add("records", "DataTable", { title: "Identidad y valores de cada punto", description: "Los números de los puntos corresponden a esta tabla; no se normalizan los valores", data: selected, columns: [{ key: "rank", label: "Punto" }, { key: plan.groupBy!, label: identityLabel }, ...plan.measures.map((measure) => ({ key: businessMeasureKey(measure), label: measure.label, format: axisFormat(measure) }))], identityKey: plan.groupBy!, span: "wide" });
+  } else if (plan.source === "attendance" && plan.view === "table" && plan.groupBy === "employee" && plan.seriesBy === "department" && plan.filters?.some((filter) => filter.field === "status" && filter.value === "Tardanza")) {
+    const records = result.rows.slice(0, plan.limit);
+    add("records", "DataTable", {
+      title: plan.title,
+      description: `${records.length} marcaciones · fecha, empleado, departamento y estado verificables · datos simulados`,
+      data: records,
+      columns: [
+        { key: "date", label: "Fecha" },
+        { key: "employee", label: "Empleado" },
+        { key: "department", label: "Departamento" },
+        { key: "checkIn", label: "Entrada" },
+        { key: "status", label: "Estado" },
+      ],
+      span: "wide",
+    });
   } else if (plan.groupBy && plan.seriesBy) {
     const measure = plan.measures[0];
     const measureKey = businessMeasureKey(measure);
