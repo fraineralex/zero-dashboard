@@ -20,7 +20,9 @@ const scenarios = [
   {
     name: "mixed expense and payroll category pie",
     intent: "grafico de tarta que distribuya las categorias de gastos e nominas. sario, comisiones, horas extra, impuestos, etc",
-    verify(spec) {
+    verify(spec, events) {
+      const diagnostics = events.find((event) => event.diagnostics)?.diagnostics;
+      assert(diagnostics?.stopReason === "validated-deterministic-cost-composition", "the explicit two-source category pie should use a deterministic source and grouping plan");
       const chart = findBlock(spec, "PieChartCard");
       const data = chart?.props.data;
       assert(Array.isArray(data) && data.length === 10, "expected all 10 expense/payroll categories in the pie");

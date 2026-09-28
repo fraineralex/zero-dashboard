@@ -66,7 +66,7 @@ export function calculateBusinessResult(derived: NonNullable<MultiBusinessPlan["
 
 function familyInPhrase(phrase: string): BusinessFamily | null {
   if (/punto de venta|\bpos\b|tickets?/.test(phrase)) return "pos";
-  if (/nomina|planilla|salarios?|sueldos?|comisiones?|horas? extras?/.test(phrase)) return "payroll";
+  if (/nomina|planilla|salarios?|sueldos?|remuneraciones?|costos? de personal|comisiones?|horas? extras?/.test(phrase)) return "payroll";
   if (/gastos?|egresos?/.test(phrase)) return "expenses";
   if (/facturaci[oó]n|facturas? de clientes?/.test(phrase)) return "billing";
   if (/compras?|adquisiciones?/.test(phrase)) return "purchases";
@@ -165,7 +165,7 @@ function canonicalLabel(metric: MultiBusinessMetric): string {
 }
 
 const patterns = [
-  /nomina|planilla|salarios?|sueldos?|comisiones?|horas? extras?/,
+  /nomina|planilla|salarios?|sueldos?|remuneraciones?|costos? de personal|comisiones?|horas? extras?/,
   /gastos?(?!\s+(?:de|en)\s+(?:la\s+)?nomina)|logistica|marketing|alquiler/,
   /facturaci[oó]n|facturas? de clientes?/,
   /compras?|proveedores?|suplidores?/,
@@ -175,7 +175,7 @@ const patterns = [
   /cuentas? por pagar|\bcxp\b|saldo de facturas?|facturas? (?:pendientes?|por pagar)/,
 ];
 
-const independentExpenses = (intent: string) => /gastos? generales|gastos? operativos|gastos? de operacion|gastos?\s+(?:y|e)\s+(?:la\s+)?nominas?|nominas?\s+(?:y|e)\s+(?:los\s+)?gastos?/.test(normalizeErpQuestion(intent));
+const independentExpenses = (intent: string) => /gastos? generales|gastos? operativos|gastos? administrativos?|gastos? de administracion|gastos? de operacion|gastos?\s+(?:y|e)\s+(?:la\s+)?(?:nominas?|remuneraciones?)|(?:nominas?|remuneraciones?)\s+(?:y|e)\s+(?:los\s+)?gastos?/.test(normalizeErpQuestion(intent));
 
 export function isMultiBusinessQuestion(intent: string): boolean {
   if (isPosSubsetQuestion(intent)) return false;
@@ -183,7 +183,7 @@ export function isMultiBusinessQuestion(intent: string): boolean {
   if (requestedBusinessRatio(intent)) return true;
   const text = normalizeErpQuestion(intent);
   // Independent operating expenses and payroll costs are different sources even without "vs".
-  if (independentExpenses(intent) && /nomina|planilla|salarios?|sueldos?/.test(text)) return true;
+  if (independentExpenses(intent) && /nomina|planilla|salarios?|sueldos?|remuneraciones?|costos? de personal/.test(text)) return true;
   // A temporal comparison must not be consumed by a prepared single-month layout.
   if ((isMonthlyEvolution(intent) || requestedComparisonRange(intent) || requestedComparisonCalendar(intent)) && patterns.filter((pattern) => pattern.test(text.replace(/punto de venta|ventas? pos/g, "pos"))).length >= 2) return true;
   if (requestedComparisonSources(intent).length || isCrossModuleComparison(intent)) return false;
@@ -254,7 +254,34 @@ export function requestedComparisonRange(intent: string, today = demoToday): Mul
   return range;
 }
 
-export const wantsCategories = (intent: string) => /categorias?|componentes?|rubros?|desglos|salarios?.*comisiones?|comisiones?.*horas? extras?/.test(normalizeErpQuestion(intent));
+export const wantsCategories = (intent: string) => /categorias?|componentes?|rubros?|partidas?|desglos|salarios?.*comisiones?|comisiones?.*horas? extras?/.test(normalizeErpQuestion(intent));
+
+/** Fully specified cost composition can be planned without asking a model to guess its sources or grouping. */
+export function deterministicCostCompositionPlan(intent: string): MultiBusinessPlan | null {
+  const text = normalizeErpQuestion(intent);
+  const payroll = /nomina|planilla|salarios?|sueldos?|remuneraciones?|costos? de personal/.test(text);
+  const operatingExpense = /gastos?|egresos?/.test(text);
+  const view = requestedMultiView(intent);
+  if (!isMultiBusinessQuestion(intent) || !payroll || !operatingExpense || !wantsCategories(intent) || !["pie", "table"].includes(view ?? "")) return null;
+  if (requestedComparisonCalendar(intent)) return null;
+  const fullMonth = /\b20\d{2}-(?:0[1-9]|1[0-2])\b/.test(text)
+    || /\b(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\s+(?:de\s+)?20\d{2}\b/.test(text);
+  if (/\b20\d{2}\b/.test(text) && !fullMonth) return null;
+  const range = requestedComparisonRange(intent);
+  if (range && range.from !== range.to) return null;
+  const month = requestedComparisonMonth(intent);
+  if (!month) return null;
+  const plan: MultiBusinessPlan = {
+    month,
+    view,
+    title: view === "pie" ? "Distribución de gastos y nómina por categoría" : "Gastos y nómina por categoría",
+    metrics: [
+      { source: "expenseEntries", field: "amount", label: "Gastos operativos", filters: [], groupBy: "category" },
+      { source: "payrollCostLines", field: "amount", label: "Componentes de nómina", filters: [], groupBy: "category" },
+    ],
+  };
+  return validateMultiBusinessPlan(plan, intent) ? null : plan;
+}
 
 /** Recognized additive cost components. Shared atoms reveal overlaps across physical models. */
 function costAtoms(metric: MultiBusinessMetric, provider: ErpReadProvider): Set<string> | null {

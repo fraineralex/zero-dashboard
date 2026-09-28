@@ -10,7 +10,7 @@ import { resolveCandidates } from "@/lib/dashboard/candidates";
 import { buildIntentSpec } from "@/lib/dashboard/specs";
 import { buildBusinessSpec } from "@/lib/erp/business-question";
 import { planBusinessWithLuna, shouldPlanBusinessWithLuna } from "@/lib/erp/luna-business-planner";
-import { buildMultiBusinessSpec, deterministicBusinessRatioPlan, isMultiBusinessQuestion } from "@/lib/erp/multi-business";
+import { buildMultiBusinessSpec, deterministicBusinessRatioPlan, deterministicCostCompositionPlan, isMultiBusinessQuestion } from "@/lib/erp/multi-business";
 import { planMultiBusinessWithLuna } from "@/lib/erp/luna-multi-planner";
 import { deterministicCapabilityDecision, evaluateCapabilityDecision } from "@/lib/ui-memory/decision";
 import { findUiRecipe } from "@/lib/ui-memory/registry";
@@ -151,7 +151,9 @@ export async function POST(request: Request) {
       }
       if (multiBusiness) {
         let uiMemory = deterministicCapabilityDecision(memoryRecipe);
-        const deterministicPlan = deterministicBusinessRatioPlan(payload.intent);
+        const deterministicCompositionPlan = deterministicCostCompositionPlan(payload.intent);
+        const deterministicPlan = deterministicCompositionPlan
+          ?? deterministicBusinessRatioPlan(payload.intent);
         if (!apiKey && !deterministicPlan) {
           const unavailable = unavailableSpec("Esta comparación necesita planificación semántica y el modelo no está configurado en este entorno.");
           send({ type: "step", spec: unavailable, diagnostics: { mode: "development-fallback", stopReason: "multi-business-planner-unavailable", uiMemory } });
@@ -177,10 +179,13 @@ export async function POST(request: Request) {
           const generated = buildMultiBusinessSpec(plan, payload.intent);
           const issue = validateCanvasDesign(generated) ?? requestFidelityIssue(payload.intent, generated);
           if (issue || !dashboardCatalog.validate(generated).success) throw new Error(issue ?? "Generated multi-business view failed catalog validation.");
-          send({ type: "step", spec: generated, diagnostics: { mode: deterministicPlan ? "deterministic" : "luna", stopReason: deterministicPlan ? "validated-deterministic-ratio" : "validated-multi-business-plan", uiMemory } });
+          const deterministicReason = deterministicCompositionPlan
+            ? "validated-deterministic-cost-composition"
+            : "validated-deterministic-ratio";
+          send({ type: "step", spec: generated, diagnostics: { mode: deterministicPlan ? "deterministic" : "luna", stopReason: deterministicPlan ? deterministicReason : "validated-multi-business-plan", uiMemory } });
           send({ type: "complete", spec: generated });
         } catch (error) {
-          logCompositionFailure("luna-multi-business-planning", error);
+          logCompositionFailure("multi-business-planning", error);
           const unavailable = unavailableSpec("No pude alinear todas las medidas solicitadas al mismo mes con registros verificables.");
           send({ type: "step", spec: unavailable, diagnostics: { mode: "deterministic", stopReason: "multi-business-plan-rejected", uiMemory } });
           send({ type: "complete", spec: unavailable });

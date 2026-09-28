@@ -14,6 +14,11 @@ describe("semantic ERP source discovery", () => {
     expect(isPayrollCostBreakdownQuestion(intent)).toBe(true);
     expect(discoverBusinessSources(intent)).toContain("payrollCostLines");
   });
+  it("treats remuneration and partidas as payroll cost-category language", () => {
+    const intent = "Gráfico circular con el reparto por partidas de remuneraciones: salario, comisiones, horas extra e impuestos patronales";
+    expect(isPayrollCostBreakdownQuestion(intent)).toBe(true);
+    expect(discoverBusinessSources(intent)).toContain("payrollCostLines");
+  });
   it.each([
     ["grafico de torta con el porcentage que se lleva cada deparmento en nomina", "payroll"],
     ["¿Qué suplidores concentran más cuentas por pagar?", "vendorBills"],

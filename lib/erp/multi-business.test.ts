@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
 import { buildBusinessSpec } from "@/lib/erp/business-question";
 import { demoErpProvider, demoToday } from "@/lib/erp/demo";
-import { buildMultiBusinessSpec, deterministicBusinessRatioPlan, isMultiBusinessQuestion, requestedBusinessRatio, requestedComparisonMonth, requestedSharedDimension, validateMultiBusinessPlan, type MultiBusinessPlan } from "@/lib/erp/multi-business";
+import { buildMultiBusinessSpec, deterministicBusinessRatioPlan, deterministicCostCompositionPlan, isMultiBusinessQuestion, requestedBusinessRatio, requestedComparisonMonth, requestedSharedDimension, validateMultiBusinessPlan, type MultiBusinessPlan } from "@/lib/erp/multi-business";
 import { validateCanvasDesign } from "@/lib/dashboard/design-system";
 import { dashboardCatalog } from "@/lib/dashboard/catalog";
 
@@ -39,8 +39,38 @@ describe("cross-module business plan", () => {
     expect(isMultiBusinessQuestion(original)).toBe(true);
     expect(validateMultiBusinessPlan(selected, original)).toBeNull();
     expect(requestFidelityIssue(original, buildMultiBusinessSpec(selected, original))).toBeNull();
+    const deterministic = deterministicCostCompositionPlan(original)!;
+    expect(deterministic.view).toBe("pie");
+    expect(deterministic.metrics.map(({ source, groupBy }) => [source, groupBy])).toEqual([
+      ["expenseEntries", "category"], ["payrollCostLines", "category"],
+    ]);
+    expect(validateMultiBusinessPlan(deterministic, original)).toBeNull();
+    const deterministicSpec = buildMultiBusinessSpec(deterministic, original);
+    expect(deterministicSpec.elements.chart.type).toBe("PieChartCard");
+    expect(requestFidelityIssue(original, deterministicSpec)).toBeNull();
     expect(validateMultiBusinessPlan({ ...selected, metrics: selected.metrics.map((metric) => ({ ...metric, groupBy: undefined })) }, question)).toContain("desglose");
     expect(requestFidelityIssue(question, buildBusinessSpec({ source: "payrollCostLines", period: "thisMonth", groupBy: "category", measures: [{ field: "amount", label: "Nómina" }], view: "pie", limit: 20, title: "Solo nómina" }))).toContain("módulos");
+  });
+
+  it.each([
+    "Gráfico circular con el reparto por partidas de gastos administrativos y remuneraciones este mes",
+    "Pastel porcentual por rubro de gastos generales y nómina mensual",
+  ])("deterministically plans clear cost compositions despite alternate wording: %s", (question) => {
+    const selected = deterministicCostCompositionPlan(question);
+    expect(selected).not.toBeNull();
+    expect(selected?.view).toBe("pie");
+    expect(selected?.metrics.map(({ source, groupBy }) => [source, groupBy])).toEqual([
+      ["expenseEntries", "category"], ["payrollCostLines", "category"],
+    ]);
+    expect(validateMultiBusinessPlan(selected!, question)).toBeNull();
+    expect(requestFidelityIssue(question, buildMultiBusinessSpec(selected!, question))).toBeNull();
+  });
+
+  it.each([
+    "Pastel por partidas de gastos generales y remuneraciones durante 2025",
+    "Tendencia de gastos operativos y nómina por categorías en los últimos 6 meses",
+  ])("does not force a single-month composition onto a broader period: %s", (question) => {
+    expect(deterministicCostCompositionPlan(question)).toBeNull();
   });
 
   it("honors an explicit table even when both modules have prepared chart views", () => {
