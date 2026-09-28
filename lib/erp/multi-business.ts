@@ -3,6 +3,7 @@ import { executeBusinessPlan, validateBusinessPlan, type BusinessPlan } from "@/
 import { requestedComparisonSources } from "@/lib/erp/comparison";
 import { isCrossModuleComparison } from "@/lib/erp/query";
 import { normalizeErpQuestion } from "@/lib/erp/question-language";
+import { compileSignedExpression, withoutCalendarAnnotations, type BusinessFamily } from "@/lib/erp/signed-expression";
 import type { DashboardElement, DashboardSpec } from "@/types/analytics";
 
 export type MultiBusinessMetric = {
@@ -22,8 +23,6 @@ export type MultiBusinessPlan = {
   title: string;
 };
 
-type BusinessFamily = "payroll" | "expenses" | "sales" | "purchases" | "billing" | "pos";
-
 type CalculationContract = { terms: { family: BusinessFamily; coefficient: 1 | -1 }[]; percentageOf?: BusinessFamily };
 
 function familiesInPhrase(phrase: string): BusinessFamily[] {
@@ -33,26 +32,18 @@ function familiesInPhrase(phrase: string): BusinessFamily[] {
 }
 
 const hasBusinessArithmetic = (intent: string) => {
-  const text = normalizeErpQuestion(intent);
-  return familiesInPhrase(text).length >= 2 && /\bmenos\b|restando|descontando|\bsuma(?:me)?\b|\bdivide\b|dividido|\bmas\b/.test(text) && !/mas (?:alt[oa]s?|baj[oa]s?|grandes?|pequenas?)/.test(text);
+  const text = withoutCalendarAnnotations(intent);
+  return familiesInPhrase(text).length >= 2 && /\bmenos\b|restando|descontando|\bsuma(?:me)?\b|\bdivide\b|dividido|\bmas\b|[+−-]/.test(text) && !/mas (?:alt[oa]s?|baj[oa]s?|grandes?|pequenas?)/.test(text);
 };
 
 export function requestedBusinessCalculation(intent: string): CalculationContract | null {
   const text = normalizeErpQuestion(intent);
-  if (/[()]/.test(text) || /mas (?:alt[oa]s?|baj[oa]s?|grandes?|pequenas?)/.test(text)) return null;
-  if (!/\bmenos\b|\bmas\b|restando|descontando|\bsuma(?:me)?\b/.test(text)) return null;
+  if (!hasBusinessArithmetic(intent)) return null;
   const percent = text.match(/\bcomo porcentaje (?:de|del) (.+)$/);
   const expression = percent ? text.slice(0, percent.index) : text;
-  const fragments = expression.split(/\b(menos|mas|restando|descontando)\b/);
-  let coefficient: 1 | -1 = 1;
-  const terms: CalculationContract["terms"] = [];
-  for (const fragment of fragments) {
-    if (/^(menos|restando|descontando)$/.test(fragment)) { coefficient = -1; continue; }
-    if (fragment === "mas") { coefficient = 1; continue; }
-    for (const family of familiesInPhrase(fragment)) terms.push({ family, coefficient });
-  }
+  const terms = compileSignedExpression(expression);
   const percentageOf = percent ? familiesInPhrase(percent[1]) : [];
-  if (terms.length < 2 || terms.length > 5 || new Set(terms.map((term) => term.family)).size !== terms.length || percent && percentageOf.length !== 1) return null;
+  if (!terms || percent && percentageOf.length !== 1) return null;
   return { terms, ...(percent ? { percentageOf: percentageOf[0] } : {}) };
 }
 

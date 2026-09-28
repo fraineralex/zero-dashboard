@@ -15,7 +15,7 @@ const plan: MultiBusinessPlan = { month: demoToday.slice(0, 7), title: "Ventas m
 describe("source-backed business formulas", () => {
   it("treats the requested subtraction as a calculation, not a comparison", () => {
     expect(isMultiBusinessQuestion(intent)).toBe(true);
-    expect(requestedBusinessCalculation(intent)?.terms).toEqual([{ family: "sales", coefficient: 1 }, { family: "payroll", coefficient: -1 }, { family: "purchases", coefficient: -1 }]);
+    expect(requestedBusinessCalculation(intent)?.terms).toEqual([{ family: "sales", coefficient: 1 }, { family: "purchases", coefficient: -1 }, { family: "payroll", coefficient: -1 }]);
     expect(validateMultiBusinessPlan({ ...plan, derived: undefined }, intent)).toContain("Falta la fórmula");
     const spec = buildMultiBusinessSpec(plan, intent);
     const values = [demoErpProvider.list("salesOrders").reduce((sum, row) => sum + Number(row.amount), 0), demoErpProvider.list("purchaseOrders").reduce((sum, row) => sum + Number(row.amount), 0), Number(demoErpProvider.list("payrollRuns").find((row) => row.period === plan.month)!.employerCost)];
@@ -100,9 +100,20 @@ describe("source-backed business formulas", () => {
     expect(requestFidelityIssue(intent, spec)).toContain("no coinciden");
   });
 
-  it("does not silently approve a comparison for an uncompiled expression", () => {
+  it("compiles grouping without silently approving a comparison instead", () => {
     const question = "Gráfico de ventas menos (compras más costo de nómina) este mes";
     expect(isMultiBusinessQuestion(question)).toBe(true);
-    expect(validateMultiBusinessPlan({ ...plan, derived: undefined, view: "bar" }, question)).toContain("no se sustituyó");
+    expect(validateMultiBusinessPlan({ ...plan, derived: undefined, view: "bar" }, question)).toContain("Falta la fórmula");
+    expect(validateMultiBusinessPlan({ ...plan, view: "bar" }, question)).toBeNull();
+    expect(requestFidelityIssue(question, buildMultiBusinessSpec({ ...plan, view: "bar" }, question))).toBeNull();
+  });
+
+  it("rejects a model that drops the sign reversal inside a subtracted group", () => {
+    const question = "Ventas menos (compras menos costo de nómina) este mes";
+    expect(validateMultiBusinessPlan(plan, question)).toContain("signos");
+    const selected: MultiBusinessPlan = { ...plan, derived: { kind: "formula", terms: [{ metric: 0, coefficient: 1 }, { metric: 1, coefficient: -1 }, { metric: 2, coefficient: 1 }] } };
+    expect(validateMultiBusinessPlan(selected, question)).toBeNull();
+    expect(calculateBusinessResult(selected.derived!, [1107300, 1024140, 775420]).value).toBe(858580);
+    expect(requestFidelityIssue(question, buildMultiBusinessSpec(selected, question))).toBeNull();
   });
 });
