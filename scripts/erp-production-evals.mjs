@@ -207,7 +207,14 @@ const scenarios = [
       assert(plan.measures?.map((measure) => measure.label).join(",") === categories.join(","), "salary, variable pay, overtime and both employer-tax components must each be separate measures");
       assert(plan.measures.every((measure) => measure.filters?.some((filter) => filter.field === "category" && filter.value === measure.label)), "each measure must use only its matching payroll component");
       const table = findBlock(spec, "DataTable");
-      assert(table?.props.columns?.length === 7 && table.props.data?.length === 4, "expected department identity plus five component columns for all four departments");
+      const rows = table?.props.data;
+      assert(table?.props.columns?.length === 7 && Array.isArray(rows) && rows.length === 4, "expected department identity plus five component columns for all four departments");
+      const expectedTotals = { "Salario base": 595206, "Comisiones": 69210, "Horas extra": 27684, "TSS patronal": 76250, "INFOTEP patronal": 7070 };
+      for (const [category, expected] of Object.entries(expectedTotals)) {
+        const key = `payroll_${category.toLowerCase().replaceAll(" ", "_")}`;
+        assertClose(rows.reduce((sum, row) => sum + Number(row[key]), 0), expected, `${category} allocations must reconcile to their payroll ledger total`);
+      }
+      assertClose(rows.reduce((sum, row) => sum + categories.reduce((total, category) => total + Number(row[`payroll_${category.toLowerCase().replaceAll(" ", "_")}`]), 0), 0), 775420, "all five components must reconcile to total employer cost");
       assert(/no es un costo real por centro contable/i.test(String(table.props.description)), "the simulated departmental allocation must be disclosed");
     },
   },

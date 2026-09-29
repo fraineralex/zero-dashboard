@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildBusinessSpec, businessFidelityIssue, executeBusinessPlan, planBusinessQuestion, requestedDateRange, requestedFullMonth, requestedTimeRange, validateBusinessPlan, type BusinessPlan } from "@/lib/erp/business-question";
+import { buildBusinessSpec, businessFidelityIssue, businessMeasureKey, executeBusinessPlan, planBusinessQuestion, requestedDateRange, requestedFullMonth, requestedTimeRange, validateBusinessPlan, type BusinessPlan } from "@/lib/erp/business-question";
 import { demoErpProvider, demoToday } from "@/lib/erp/demo";
 import { buildErpSpec } from "@/lib/erp/intent";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
@@ -46,7 +46,16 @@ describe("business questions preserve measures, scope and supporting records", (
     expect(validateBusinessPlan(plan!)).toBeNull();
     const table = buildBusinessSpec(plan!).elements.records;
     expect(table.props.columns).toHaveLength(7);
-    expect(table.props.data).toHaveLength(4);
+    const rows = table.props.data as Record<string, number | string>[];
+    expect(rows).toHaveLength(4);
+    for (const category of plan!.measures.map((measure) => measure.label)) {
+      const key = `payroll_${category.toLowerCase().replaceAll(" ", "_")}`;
+      const allocated = rows.reduce((sum, row) => sum + Number(row[key]), 0);
+      const sourceTotal = demoErpProvider.list("payrollCostLines").filter((row) => row.period === "2026-09" && row.category === category).reduce((sum, row) => sum + Number(row.amount), 0);
+      expect(allocated).toBe(sourceTotal);
+    }
+    const employerCost = Number(demoErpProvider.list("payrollRuns").find((row) => row.period === "2026-09")?.employerCost);
+    expect(rows.reduce((sum, row) => sum + plan!.measures.reduce((measureSum, measure) => measureSum + Number(row[businessMeasureKey(measure)]), 0), 0)).toBe(employerCost);
   });
   it("derives monthly customer invoice series from dates without inventing missing months", () => {
     const plan: BusinessPlan = { source: "customerInvoices", period: "all", groupBy: "date", timeGrain: "month", seriesBy: "customer", measures: [{ field: "amount", label: "Facturado" }], view: "line", limit: 30, title: "Facturación mensual por cliente" };
