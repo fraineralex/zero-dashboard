@@ -185,7 +185,7 @@ export function validateBusinessRequest(plan: BusinessPlan, intent: string): str
   return null;
 }
 
-export async function planBusinessWithLuna(intent: string, signal: AbortSignal): Promise<BusinessPlan> {
+export async function planBusinessWithLuna(intent: string, signal: AbortSignal, previousPlanRejection?: string): Promise<BusinessPlan> {
   const sources = allowedBusinessSources(intent);
   const catalog = sources.map((source) => ({
     source,
@@ -199,7 +199,7 @@ export async function planBusinessWithLuna(intent: string, signal: AbortSignal):
       .filter((field) => erpFields[source].dimensions.includes(field))
       .map((field) => [field, [...new Set(demoErpProvider.list(source).map((row) => String(row[field] ?? "")))].slice(0, 12)])),
   }));
-  let feedback = "";
+  let feedback = previousPlanRejection?.slice(0, 500) ?? "";
   for (let attempt = 0; attempt < 2; attempt++) {
     const result = await generateText({
       model: "openai/gpt-6-luna",

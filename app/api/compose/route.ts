@@ -219,8 +219,9 @@ export async function POST(request: Request) {
           return;
         }
         try {
-          const [plan, decision] = await Promise.all([
-            planBusinessWithLuna(payload.intent, AbortSignal.timeout(24_000)),
+          const signal = AbortSignal.timeout(24_000);
+          const [firstPlan, decision] = await Promise.all([
+            planBusinessWithLuna(payload.intent, signal),
             (async () => {
               try {
                 const evaluate = experimental_createEvaluator({ model: "typesafe-ai/jev", apiKey, timeoutMs: 10_000 });
@@ -232,10 +233,30 @@ export async function POST(request: Request) {
             })(),
           ]);
           uiMemory = decision;
-          const generated = buildContextualBusinessSpec(plan, payload.intent, context.period);
-          const issue = validateCanvasDesign(generated) ?? requestFidelityIssue(payload.intent, generated);
-          const catalogResult = dashboardCatalog.validate(generated);
-          if (issue || !catalogResult.success) throw new Error(issue ?? "Generated business view failed catalog validation.");
+          let plan = firstPlan;
+          let generated: DashboardSpec | undefined;
+          let rejection: unknown;
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+              const candidate = buildContextualBusinessSpec(plan, payload.intent, context.period);
+              const issue = validateCanvasDesign(candidate) ?? requestFidelityIssue(payload.intent, candidate);
+              const catalogResult = dashboardCatalog.validate(candidate);
+              if (issue || !catalogResult.success) throw new Error(issue ?? "Generated business view failed catalog validation.");
+              generated = candidate;
+              rejection = undefined;
+              break;
+            } catch (error) {
+              rejection = error;
+              if (attempt > 0 || signal.aborted) throw error;
+              const reason = error instanceof Error ? error.message : "the generated view failed server validation";
+              plan = await planBusinessWithLuna(
+                payload.intent,
+                signal,
+                `The previous candidate was rejected after rendering: ${reason}. Preserve the user's request exactly and correct the source, measures, period, filters, grouping, order, and visualization that caused rejection.`,
+              );
+            }
+          }
+          if (!generated) throw rejection ?? new Error("Business query did not produce a verified view.");
           send({ type: "step", spec: generated, diagnostics: { mode: "luna", stopReason: "validated-business-query-plan", uiMemory } });
           send({ type: "complete", spec: generated });
         } catch (error) {

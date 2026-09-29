@@ -1,12 +1,24 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+const { planBusinessWithLunaMock } = vi.hoisted(() => ({ planBusinessWithLunaMock: vi.fn() }));
+vi.mock("@/lib/erp/luna-business-planner", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/erp/luna-business-planner")>()),
+  planBusinessWithLuna: planBusinessWithLunaMock,
+}));
+vi.mock("@/lib/ui-memory/decision", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ui-memory/decision")>()),
+  evaluateCapabilityDecision: vi.fn().mockResolvedValue({ decision: "compose_existing", source: "jev" }),
+}));
 
 import { POST } from "@/app/api/compose/route";
 import { demoToday } from "@/lib/erp/demo";
 import { requestedDateRange } from "@/lib/erp/business-question";
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.clearAllMocks();
+});
 
 async function compose(intent: string, period: { from: string; to: string; label: string }) {
   const request = new Request("http://localhost/api/compose", {
@@ -20,6 +32,23 @@ async function compose(intent: string, period: { from: string; to: string; label
 }
 
 describe("POST /api/compose", () => {
+  it("replans once when a generated business view fails its rendered fidelity check", async () => {
+    vi.stubEnv("AI_GATEWAY_API_KEY", "test-gateway-key");
+    vi.stubEnv("VERCEL_OIDC_TOKEN", "");
+    const intent = "Muestra el margen bruto por producto de este mes, ordenado de mayor a menor, en una tabla";
+    planBusinessWithLunaMock
+      .mockResolvedValueOnce({ source: "salesLines", period: "thisMonth", groupBy: "product", measures: [{ field: "subtotal", label: "Ventas", aggregation: "sum" }], view: "table", limit: 30, title: "Ventas por producto" })
+      .mockResolvedValueOnce({ source: "salesLines", period: "thisMonth", groupBy: "product", measures: [{ field: "grossProfit", label: "Utilidad bruta", aggregation: "sum" }, { field: "subtotal", label: "Ventas", aggregation: "sum" }], derived: { kind: "ratioPercent", numerator: "grossProfit", denominator: "subtotal", label: "Margen bruto (%)" }, orderBy: { field: "ratioPercent", direction: "desc" }, view: "table", limit: 30, title: "Margen bruto por producto" });
+    const { response, completed, events } = await compose(intent, { from: "2026-09-01", to: "2026-09-30", label: "Mes actual" });
+    const plan = completed?.spec?.state?.business?.plan;
+
+    expect(response.status).toBe(200);
+    expect(planBusinessWithLunaMock).toHaveBeenCalledTimes(2);
+    expect(planBusinessWithLunaMock.mock.calls[1][2]).toContain("rejected after rendering");
+    expect(plan).toMatchObject({ source: "salesLines", groupBy: "product", view: "table", orderBy: { field: "ratioPercent", direction: "desc" } });
+    expect(events.some((event) => event.diagnostics?.stopReason === "validated-business-query-plan")).toBe(true);
+  });
+
   it("carries the canvas range into a prepared ERP chart without overriding explicit dates", async () => {
     vi.stubEnv("AI_GATEWAY_API_KEY", "");
     vi.stubEnv("VERCEL_OIDC_TOKEN", "");
