@@ -1,5 +1,5 @@
 import { demoErpProvider, demoToday, type ErpCollection, type ErpReadProvider } from "@/lib/erp/demo";
-import { executeBusinessPlan, validateBusinessPlan, type BusinessPlan } from "@/lib/erp/business-question";
+import { executeBusinessPlan, fullCalendarMonthFromContext, hasExplicitBusinessTimeScope, validateBusinessPlan, type BusinessContextPeriod, type BusinessPlan } from "@/lib/erp/business-question";
 import { requestedComparisonSources } from "@/lib/erp/comparison";
 import { erpFields, isCrossModuleComparison } from "@/lib/erp/query";
 import { isPieChartQuestion, normalizeErpQuestion, requestedPieChartStyle } from "@/lib/erp/question-language";
@@ -601,6 +601,25 @@ export function buildMultiBusinessSpec(plan: MultiBusinessPlan, intent: string, 
     ...(showChart ? { chart: composition ? element("PieChartCard", { title: "Composición de los costos solicitados", description: "Gastos operativos y nómina del mismo mes · categorías sin duplicar · datos simulados", data: rows, nameKey: "name", valueKey: "value", chartStyle: plan.chartStyle, format: "dop", unitLabel: "Total de costos seleccionados", span: "wide" }) : element("BarChartCard", { title: "Comparación entre áreas", description: "Mismo mes y moneda; cada barra conserva su definición contable. No son partes de un único total.", data: rows, xKey: "name", series: [{ key: "value", label: "Importe", format: "dop" }], format: "dop", horizontal: true, span: "wide" }) } : {}),
     records: element("DataTable", { title: "Base de cada medida", description: "Origen, definición y número de registros usados para cada importe", data: composition ? evidence.map((row) => ({ ...row, share: row.value / total * 100 })) : evidence, columns: [...(plan.derived ? [{ key: "role", label: "Fórmula" }] : []), { key: "name", label: "Medida" }, { key: "value", label: "Importe", format: "dop" }, ...(composition ? [{ key: "share", label: "% del total seleccionado", format: "percent" }] : []), { key: "basis", label: "Base de cálculo" }, { key: "records", label: "Registros" }, { key: "module", label: "Módulo" }], currency: "DOP", ...(composition ? { total } : {}), span: "wide" }),
   } };
+}
+
+/** Apply the canvas month to a single-month cross-module plan only when its dates align exactly. */
+export function applyMultiBusinessContextPeriod(plan: MultiBusinessPlan, intent: string, context?: BusinessContextPeriod): MultiBusinessPlan {
+  if (!context || hasExplicitBusinessTimeScope(intent) || plan.range || plan.calendar) return plan;
+  const month = fullCalendarMonthFromContext(context);
+  return month ? { ...plan, month } : plan;
+}
+
+export function multiBusinessContextPeriodIssue(plan: MultiBusinessPlan, intent: string, context?: BusinessContextPeriod): string | null {
+  if (!context || hasExplicitBusinessTimeScope(intent) || plan.range || plan.calendar || fullCalendarMonthFromContext(context)) return null;
+  const monthlySources = new Set<ErpCollection>(["payrollRuns", "payrollCostLines", "payrollCostAllocations", "payrollTaxPayments"]);
+  return plan.metrics.some((metric) => monthlySources.has(metric.source))
+    ? "La nómina de muestra solo tiene detalle mensual y no se puede prorratear honestamente a esos días. Elige un mes calendario completo o pide por separado los gastos del rango y la nómina mensual."
+    : null;
+}
+
+export function buildContextualMultiBusinessSpec(plan: MultiBusinessPlan, intent: string, context?: BusinessContextPeriod, provider: ErpReadProvider = demoErpProvider, today = demoToday): DashboardSpec {
+  return buildMultiBusinessSpec(applyMultiBusinessContextPeriod(plan, intent, context), intent, provider, today);
 }
 
 export function multiBusinessFidelityIssue(intent: string, spec: DashboardSpec): string | null | undefined {

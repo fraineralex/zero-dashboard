@@ -158,11 +158,19 @@ function isIsoDay(value: string): boolean {
     && new Date(`${value}T12:00:00Z`).toISOString().slice(0, 10) === value;
 }
 
-function hasExplicitTimeScope(intent: string): boolean {
+export function hasExplicitBusinessTimeScope(intent: string): boolean {
   const text = normal(intent);
   return Boolean(requestedDateRange(intent) || requestedTimeRange(intent)
     || /\b(?:hoy|ayer|este mes|mes actual|mes anterior|mes pasado|esta semana|semana pasada|este trimestre|trimestre actual|este ano|ano actual|todos? los registros|todo el historico|historico completo)\b/.test(text)
     || /\b(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/.test(text));
+}
+
+export function fullCalendarMonthFromContext(context?: BusinessContextPeriod): string | undefined {
+  if (!context || !isIsoDay(context.from) || !isIsoDay(context.to) || context.from > context.to) return undefined;
+  const month = context.from.slice(0, 7);
+  const [year, monthNumber] = month.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  return context.from === `${month}-01` && context.to === `${month}-${String(lastDay).padStart(2, "0")}` ? month : undefined;
 }
 
 /**
@@ -171,16 +179,14 @@ function hasExplicitTimeScope(intent: string): boolean {
  * exact calendar month so we never imply day-level precision for monthly aggregates.
  */
 export function applyBusinessContextPeriod(plan: BusinessPlan, intent: string, context?: BusinessContextPeriod): BusinessPlan {
-  if (!context || hasExplicitTimeScope(intent) || !isIsoDay(context.from) || !isIsoDay(context.to) || context.from > context.to) return plan;
+  if (!context || hasExplicitBusinessTimeScope(intent) || !isIsoDay(context.from) || !isIsoDay(context.to) || context.from > context.to) return plan;
   const dateField = dateFields[plan.source];
   if (dateField === "date") {
     return { ...plan, period: "all", dateRange: { from: context.from, to: context.to }, month: undefined, timeRange: undefined };
   }
   if (dateField === "period") {
-    const month = context.from.slice(0, 7);
-    const [year, monthNumber] = month.split("-").map(Number);
-    const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
-    if (context.from !== `${month}-01` || context.to !== `${month}-${String(lastDay).padStart(2, "0")}`) return plan;
+    const month = fullCalendarMonthFromContext(context);
+    if (!month) return plan;
     return { ...plan, period: "all", month, dateRange: undefined, timeRange: undefined };
   }
   return plan;

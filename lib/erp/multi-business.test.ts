@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
 import { buildBusinessSpec } from "@/lib/erp/business-question";
 import { demoErpProvider, demoToday } from "@/lib/erp/demo";
-import { buildMultiBusinessSpec, deterministicBusinessRatioPlan, deterministicCostCompositionPlan, isMultiBusinessQuestion, requestedBusinessRatio, requestedComparisonMonth, requestedSharedDimension, validateMultiBusinessPlan, type MultiBusinessPlan } from "@/lib/erp/multi-business";
+import { applyMultiBusinessContextPeriod, buildMultiBusinessSpec, deterministicBusinessRatioPlan, deterministicCostCompositionPlan, isMultiBusinessQuestion, multiBusinessContextPeriodIssue, requestedBusinessRatio, requestedComparisonMonth, requestedSharedDimension, validateMultiBusinessPlan, type MultiBusinessPlan } from "@/lib/erp/multi-business";
 import { validateCanvasDesign } from "@/lib/dashboard/design-system";
 import { dashboardCatalog } from "@/lib/dashboard/catalog";
 
@@ -47,9 +47,25 @@ describe("cross-module business plan", () => {
     expect(validateMultiBusinessPlan(deterministic, original)).toBeNull();
     const deterministicSpec = buildMultiBusinessSpec(deterministic, original);
     expect(deterministicSpec.elements.chart.type).toBe("PieChartCard");
+    const costRows = deterministicSpec.elements.records.props.data as { name: string; value: number; share: number; module: string }[];
+    expect(costRows.map((row) => row.name)).toEqual(expect.arrayContaining([
+      "Salario base · Nómina", "Comisiones · Nómina", "Horas extra · Nómina", "TSS patronal · Nómina", "INFOTEP patronal · Nómina",
+    ]));
+    expect(costRows.filter((row) => row.module === "Nómina").reduce((sum, row) => sum + row.value, 0)).toBe(Number(demoErpProvider.list("payrollRuns").find((row) => row.period === deterministic.month)?.employerCost));
+    expect(costRows.reduce((sum, row) => sum + row.share, 0)).toBeCloseTo(100);
     expect(requestFidelityIssue(original, deterministicSpec)).toBeNull();
     expect(validateMultiBusinessPlan({ ...selected, metrics: selected.metrics.map((metric) => ({ ...metric, groupBy: undefined })) }, question)).toContain("desglose");
     expect(requestFidelityIssue(question, buildBusinessSpec({ source: "payrollCostLines", period: "thisMonth", groupBy: "category", measures: [{ field: "amount", label: "Nómina" }], view: "pie", limit: 20, title: "Solo nómina" }))).toContain("módulos");
+  });
+
+  it("uses a selected full month for combined payroll and expenses, but rejects unsupported partial-month payroll context", () => {
+    const question = "Gráfico de tarta que distribuya las categorías de gastos y nóminas: salario, comisiones, horas extra e impuestos";
+    const plan = deterministicCostCompositionPlan(question)!;
+    const august = { from: "2026-08-01", to: "2026-08-31", label: "Agosto 2026" };
+    expect(applyMultiBusinessContextPeriod(plan, question, august).month).toBe("2026-08");
+    expect(multiBusinessContextPeriodIssue(plan, question, august)).toBeNull();
+    expect(applyMultiBusinessContextPeriod(plan, `${question} este mes`, august).month).toBe(demoToday.slice(0, 7));
+    expect(multiBusinessContextPeriodIssue(plan, question, { from: "2026-09-22", to: "2026-09-29" })).toContain("detalle mensual");
   });
 
   it.each([

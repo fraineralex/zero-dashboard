@@ -10,7 +10,7 @@ import { resolveCandidates } from "@/lib/dashboard/candidates";
 import { buildIntentSpec } from "@/lib/dashboard/specs";
 import { buildContextualBusinessSpec, businessSourceAvailabilityIssue } from "@/lib/erp/business-question";
 import { planBusinessWithLuna, shouldPlanBusinessWithLuna } from "@/lib/erp/luna-business-planner";
-import { buildMultiBusinessSpec, deterministicBusinessRatioPlan, deterministicCostCompositionPlan, isMultiBusinessQuestion } from "@/lib/erp/multi-business";
+import { buildContextualMultiBusinessSpec, deterministicBusinessRatioPlan, deterministicCostCompositionPlan, isMultiBusinessQuestion, multiBusinessContextPeriodIssue } from "@/lib/erp/multi-business";
 import { planMultiBusinessWithLuna } from "@/lib/erp/luna-multi-planner";
 import { deterministicCapabilityDecision, evaluateCapabilityDecision } from "@/lib/ui-memory/decision";
 import { uiCompositionStrategy } from "@/lib/ui-memory/strategy";
@@ -119,9 +119,14 @@ export async function POST(request: Request) {
             if (requestFidelityIssue(intent, spec)) {
               if (!apiKey) throw new Error("Falta el modelo semántico para esta sección.");
               planned = true;
-              spec = isMultiBusinessQuestion(intent)
-                ? buildMultiBusinessSpec(await planMultiBusinessWithLuna(intent, signal), intent)
-                : buildContextualBusinessSpec(await planBusinessWithLuna(intent, signal), intent, context.period);
+              if (isMultiBusinessQuestion(intent)) {
+                const plan = await planMultiBusinessWithLuna(intent, signal);
+                const contextIssue = multiBusinessContextPeriodIssue(plan, intent, context.period);
+                if (contextIssue) throw new Error(contextIssue);
+                spec = buildContextualMultiBusinessSpec(plan, intent, context.period);
+              } else {
+                spec = buildContextualBusinessSpec(await planBusinessWithLuna(intent, signal), intent, context.period);
+              }
             }
             const issue = validateCanvasDesign(spec) ?? requestFidelityIssue(intent, spec);
             if (issue || !dashboardCatalog.validate(spec).success) throw new Error(issue ?? "Sección inválida.");
@@ -179,7 +184,14 @@ export async function POST(request: Request) {
             })(),
           ]);
           uiMemory = decision;
-          const generated = buildMultiBusinessSpec(plan, payload.intent);
+          const contextIssue = multiBusinessContextPeriodIssue(plan, payload.intent, context.period);
+          if (contextIssue) {
+            const unavailable = unavailableSpec(contextIssue);
+            send({ type: "step", spec: unavailable, diagnostics: { mode: "deterministic", stopReason: "context-granularity-mismatch", uiMemory } });
+            send({ type: "complete", spec: unavailable });
+            return;
+          }
+          const generated = buildContextualMultiBusinessSpec(plan, payload.intent, context.period);
           const issue = validateCanvasDesign(generated) ?? requestFidelityIssue(payload.intent, generated);
           if (issue || !dashboardCatalog.validate(generated).success) throw new Error(issue ?? "Generated multi-business view failed catalog validation.");
           const deterministicReason = deterministicCompositionPlan
