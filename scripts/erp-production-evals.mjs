@@ -430,6 +430,30 @@ const scenarios = [
     },
   },
   {
+    name: "two-dimensional POS pie preserves register and payment method",
+    intent: "Gráfico de tarta por caja registradora con el porcentaje de cada método de pago en las ventas POS de este mes",
+    verify(spec) {
+      const plan = spec.state?.business?.plan;
+      assert(plan?.source === "posTickets" && plan.period === "thisMonth" && plan.view === "pie", "the request must remain a current-month POS pie");
+      assert(plan.groupBy === "register" && plan.seriesBy === "paymentMethod", "each register must own a pie and payment methods must form its slices");
+      const pies = Object.values(spec.elements).filter((element) => element.type === "PieChartCard");
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      assert(Array.isArray(rows) && rows.length > 0 && rows.every((row) => row.register && row.paymentMethod && Number(row.amount) > 0), "each evidence row must preserve both requested POS dimensions and amount");
+      const registers = [...new Set(rows.map((row) => row.register))];
+      assert(pies.length === registers.length, "the canvas must render one pie per register");
+      for (const register of registers) {
+        const registerRows = rows.filter((row) => row.register === register);
+        const pie = pies.find((element) => String(element.props.title).startsWith(`${register} ·`));
+        assert(pie, `missing pie for ${register}`);
+        assert(new Set(registerRows.map((row) => row.paymentMethod)).size > 1, `${register} needs more than one payment method to make a meaningful share chart`);
+        assert(pie.props.data.length > 1, `${register} needs multiple payment slices, not a meaningless 100% pie`);
+        assertClose(registerRows.reduce((sum, row) => sum + Number(row.share), 0), 100, `payment shares within ${register} must sum to 100%`);
+        assertClose(pie.props.data.reduce((sum, slice) => sum + Number(slice.value), 0), registerRows.reduce((sum, row) => sum + Number(row.amount), 0), `pie for ${register} must reconcile to its table rows`);
+      }
+    },
+  },
+  {
     name: "only products with zero available stock",
     intent: "Productos sin stock",
     verify(spec) {

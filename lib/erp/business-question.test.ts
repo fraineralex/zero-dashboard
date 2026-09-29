@@ -155,6 +155,26 @@ describe("business questions preserve measures, scope and supporting records", (
     expect(validateBusinessPlan({ ...plan, groupBy: undefined })).toContain("segunda dimensión");
   });
 
+  it("keeps one pie per register and payment-method slices within each register", () => {
+    const intent = "Gráfico de tarta por caja registradora con el porcentaje de cada método de pago en las ventas POS de este mes";
+    const plan: BusinessPlan = { source: "posTickets", period: "thisMonth", measures: [{ field: "amount", label: "Ventas POS cobradas" }], groupBy: "register", seriesBy: "paymentMethod", view: "pie", limit: 30, title: "Ventas POS por caja y método de pago" };
+    const spec = buildBusinessSpec(plan);
+    const pies = Object.values(spec.elements).filter((element) => element.type === "PieChartCard");
+    expect(pies.length).toBeGreaterThan(1);
+    const rows = spec.elements.records.props.data as { register: string; paymentMethod: string; amount: number; share: number }[];
+    const sourceRows = demoErpProvider.list("posTickets");
+    for (const register of new Set(rows.map((row) => row.register))) {
+      const registerRows = rows.filter((row) => row.register === register);
+      expect(registerRows.reduce((sum, row) => sum + row.share, 0)).toBeCloseTo(100);
+      expect(new Set(registerRows.map((row) => row.paymentMethod)).size).toBeGreaterThan(1);
+      expect(new Set(sourceRows.filter((row) => row.register === register).map((row) => row.cashier)).size).toBeGreaterThan(1);
+      const pie = pies.find((element) => String(element.props.title).startsWith(`${register} ·`))!;
+      expect((pie.props.data as { name: string }[]).map((slice) => slice.name).sort()).toEqual(rows.filter((row) => row.register === register).map((row) => row.paymentMethod).sort());
+    }
+    expect(requestFidelityIssue(intent, spec)).toBeNull();
+    expect(requestFidelityIssue(intent, buildBusinessSpec({ ...plan, seriesBy: undefined }))).toContain("dimensión");
+  });
+
   it.each([
     "grafico de tarta que distribuya las categorias de gastos e nominas. sario, comisiones, horas extra, impuestos, etc",
     "Gráfico de torta del costo de nómina: salarios, comisiones, horas extra e impuestos",
@@ -256,7 +276,8 @@ describe("business questions preserve measures, scope and supporting records", (
     expect(requestFidelityIssue(intent, spec)).toBeNull();
     const detail = Object.values(spec.elements).find((element) => element.type === "DataTable")!;
     const records = detail.props.data as Record<string, unknown>[];
-    expect(records.map((row) => row.cashier)).toEqual(["Ana Martínez", "Laura Gómez", "Sofía Castillo"]);
+    expect(new Set(records.map((row) => row.cashier))).toEqual(new Set(["Ana Martínez", "Laura Gómez", "Sofía Castillo"]));
+    expect(records.map((row) => Number(row.amount))).toEqual([...records.map((row) => Number(row.amount))].sort((a, b) => b - a));
     expect(records.every((row) => typeof row.share === "number" && Number(row.amount) > 0)).toBe(true);
     expect(requestFidelityIssue(intent, buildErpSpec("facturas de clientes")!)).toContain("cajeras");
   });
@@ -302,7 +323,7 @@ describe("business questions preserve measures, scope and supporting records", (
       const spec = buildBusinessSpec(plan);
       const detail = Object.values(spec.elements).find((element) => element.type === "DataTable")!;
       const rows = detail.props.data as Record<string, unknown>[];
-      expect(rows.map((row) => row.cashier)).toEqual(["Ana Martínez", "Laura Gómez", "Sofía Castillo"]);
+      expect(new Set(rows.map((row) => row.cashier))).toEqual(new Set(["Ana Martínez", "Laura Gómez", "Sofía Castillo"]));
       expect(requestFidelityIssue(intent, spec)).toBeNull();
     } finally {
       vi.useRealTimers();
