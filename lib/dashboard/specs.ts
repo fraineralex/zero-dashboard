@@ -2,7 +2,7 @@ import { analytics } from "@/lib/analytics/engine";
 import { generateDataset, MONTHS } from "@/lib/dataset/seed";
 import { buildUiMemorySpec } from "@/lib/ui-memory/registry";
 import { buildErpSpec } from "@/lib/erp/intent";
-import { buildBusinessSpec, planBusinessQuestion } from "@/lib/erp/business-question";
+import { buildContextualBusinessSpec, planBusinessQuestion } from "@/lib/erp/business-question";
 import { demoErpProvider } from "@/lib/erp/demo";
 import type { AnalyticsContext, DashboardElement, DashboardSpec } from "@/types/analytics";
 
@@ -322,7 +322,7 @@ export function buildIntentSpec(intent: string, context: AnalyticsContext, initi
   const retentionExplorer = customerRetentionExplorerSpec(intent);
   if (retentionExplorer) return retentionExplorer;
   const businessPlan = planBusinessQuestion(intent);
-  if (businessPlan) return buildBusinessSpec(businessPlan);
+  if (businessPlan) return buildContextualBusinessSpec(businessPlan, intent, context.period);
   const erpSpec = buildErpSpec(intent);
   if (erpSpec) return erpSpec;
   const normalized = normalizeIntent(intent);

@@ -150,6 +150,42 @@ export function requestedTimeRange(intent: string, now = new Date()): BusinessPl
   return { from: new Date(end - hours * 3_600_000).toISOString(), to: new Date(end).toISOString() };
 }
 
+export type BusinessContextPeriod = { from: string; to: string; label?: string };
+
+function isIsoDay(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value)
+    && Number.isFinite(Date.parse(`${value}T12:00:00Z`))
+    && new Date(`${value}T12:00:00Z`).toISOString().slice(0, 10) === value;
+}
+
+function hasExplicitTimeScope(intent: string): boolean {
+  const text = normal(intent);
+  return Boolean(requestedDateRange(intent) || requestedTimeRange(intent)
+    || /\b(?:hoy|ayer|este mes|mes actual|mes anterior|mes pasado|esta semana|semana pasada|este trimestre|trimestre actual|este ano|ano actual|todos? los registros|todo el historico|historico completo)\b/.test(text)
+    || /\b(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/.test(text));
+}
+
+/**
+ * Inherit the canvas date selection only when the request itself has no time scope.
+ * Day-level ERP sources can honor arbitrary ranges; monthly sources only accept an
+ * exact calendar month so we never imply day-level precision for monthly aggregates.
+ */
+export function applyBusinessContextPeriod(plan: BusinessPlan, intent: string, context?: BusinessContextPeriod): BusinessPlan {
+  if (!context || hasExplicitTimeScope(intent) || !isIsoDay(context.from) || !isIsoDay(context.to) || context.from > context.to) return plan;
+  const dateField = dateFields[plan.source];
+  if (dateField === "date") {
+    return { ...plan, period: "all", dateRange: { from: context.from, to: context.to }, month: undefined, timeRange: undefined };
+  }
+  if (dateField === "period") {
+    const month = context.from.slice(0, 7);
+    const [year, monthNumber] = month.split("-").map(Number);
+    const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+    if (context.from !== `${month}-01` || context.to !== `${month}-${String(lastDay).padStart(2, "0")}`) return plan;
+    return { ...plan, period: "all", month, dateRange: undefined, timeRange: undefined };
+  }
+  return plan;
+}
+
 /** Fast plans for common wording; the executor and renderer below are shared with generated plans. */
 export function planBusinessQuestion(intent: string): BusinessPlan | null {
   if (requestedRelationships(intent).length) return null;
@@ -489,6 +525,20 @@ export function buildBusinessSpec(plan: BusinessPlan, provider: ErpReadProvider 
   return spec;
 }
 
+export function buildContextualBusinessSpec(plan: BusinessPlan, intent: string, context?: BusinessContextPeriod, provider: ErpReadProvider = demoErpProvider, today = demoToday): DashboardSpec {
+  const contextualPlan = applyBusinessContextPeriod(plan, intent, context);
+  const spec = buildBusinessSpec(contextualPlan, provider, today);
+  spec.state = {
+    ...spec.state,
+    business: {
+      ...(spec.state?.business as Record<string, unknown> | undefined),
+      plan: contextualPlan,
+      ...(context ? { contextPeriod: context } : {}),
+    },
+  };
+  return spec;
+}
+
 function buildBusinessView(plan: BusinessPlan, provider: ErpReadProvider, today: string): DashboardSpec {
   const result = executeBusinessPlan(plan, provider, today);
   if (plan.source === "salesLines" && plan.view === "pie" && plan.measures.some((measure) => measure.field === "grossProfit") && result.grouped.some((row) => Number(row[businessMeasureKey(plan.measures.find((measure) => measure.field === "grossProfit")!)]) < 0)) throw new Error("La utilidad negativa no forma partes de una tarta; se debe conservar su signo en una tabla o gráfico de barras.");
@@ -749,7 +799,7 @@ function emptySpec(plan: BusinessPlan, reason: string, scope: string): Dashboard
 
 export function businessFidelityIssue(intent: string, spec: DashboardSpec): string | null | undefined {
   const plan = planBusinessQuestion(intent);
-  const marker = spec.state?.business as { plan?: BusinessPlan; today?: string } | undefined;
+  const marker = spec.state?.business as { plan?: BusinessPlan; today?: string; contextPeriod?: BusinessContextPeriod } | undefined;
   const availabilityIssue = businessSourceAvailabilityIssue(intent);
   if (availabilityIssue) return availabilityIssue;
   const partitionIssue = accountingPieRequestIssue(marker?.plan, intent);
@@ -764,7 +814,8 @@ export function businessFidelityIssue(intent: string, spec: DashboardSpec): stri
   if (productIssue) return productIssue;
   if (!plan && !marker?.plan) return undefined;
   const requested = normal(intent);
-  const selected = plan ?? marker?.plan;
+  const contextualPlan = plan && marker?.contextPeriod ? applyBusinessContextPeriod(plan, intent, marker.contextPeriod) : plan;
+  const selected = contextualPlan ?? marker?.plan;
   if (selected && (isPieChartQuestion(intent) && selected.view !== "pie" || requestedPieChartStyle(intent) && selected.chartStyle !== requestedPieChartStyle(intent) || /grafic[oa].*barras?|barras?.*grafic[oa]/.test(requested) && selected.view !== "bar" || /grafic[oa].*lineas?|lineas?.*grafic[oa]/.test(requested) && selected.view !== "line")) return "La visualización no coincide con el gráfico solicitado.";
   if (!plan && marker?.plan) {
     const issue = validateBusinessPlan(marker.plan);
@@ -772,7 +823,7 @@ export function businessFidelityIssue(intent: string, spec: DashboardSpec): stri
     const expected = buildBusinessSpec(marker.plan, demoErpProvider, marker.today ?? demoToday);
     return JSON.stringify(spec.elements) === JSON.stringify(expected.elements) ? null : "Las cifras o la visualización no coinciden con los registros consultados.";
   }
-  if (!marker?.plan || !businessPlansPreserveRequest(plan!, marker.plan)) return "La respuesta no conserva la consulta de negocio solicitada.";
+  if (!marker?.plan || !contextualPlan || !businessPlansPreserveRequest(contextualPlan, marker.plan)) return "La respuesta no conserva la consulta de negocio solicitada.";
   const expected = buildBusinessSpec(marker.plan, demoErpProvider, marker.today ?? demoToday);
   if (JSON.stringify(withoutPresentationCopy(spec.elements)) !== JSON.stringify(withoutPresentationCopy(expected.elements))) return "Las cifras, filtros o visualizaciones no coinciden con los registros del período.";
   return null;

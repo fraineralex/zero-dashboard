@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildBusinessSpec, businessFidelityIssue, businessMeasureKey, businessSourceAvailabilityIssue, executeBusinessPlan, planBusinessQuestion, requestedDateRange, requestedFullMonth, requestedTimeRange, validateBusinessPlan, type BusinessPlan } from "@/lib/erp/business-question";
+import { applyBusinessContextPeriod, buildBusinessSpec, businessFidelityIssue, businessMeasureKey, businessSourceAvailabilityIssue, executeBusinessPlan, planBusinessQuestion, requestedDateRange, requestedFullMonth, requestedTimeRange, validateBusinessPlan, type BusinessPlan } from "@/lib/erp/business-question";
 import { demoErpProvider, demoToday } from "@/lib/erp/demo";
 import { buildErpSpec } from "@/lib/erp/intent";
 import { requestFidelityIssue, unavailableSpec } from "@/lib/dashboard/fidelity";
@@ -8,6 +8,22 @@ import { validateCanvasDesign } from "@/lib/dashboard/design-system";
 import { requestedBusinessDimensions } from "@/lib/erp/source-discovery";
 
 describe("business questions preserve measures, scope and supporting records", () => {
+  it("maps the selected full calendar month to monthly payroll sources without inventing daily precision", () => {
+    const payroll: BusinessPlan = { source: "payrollCostAllocations", period: "all", measures: [{ field: "amount", label: "Costo" }], groupBy: "department", view: "pie", limit: 20, title: "Costo por departamento" };
+    const intent = "Gráfico de tarta del costo de nómina por departamento";
+    expect(applyBusinessContextPeriod(payroll, intent, { from: "2026-09-01", to: "2026-09-30" })).toMatchObject({ period: "all", month: "2026-09" });
+    expect(applyBusinessContextPeriod(payroll, intent, { from: "2026-09-05", to: "2026-09-20" })).toEqual(payroll);
+    expect(applyBusinessContextPeriod(payroll, `${intent} de agosto de 2026`, { from: "2026-09-01", to: "2026-09-30" })).toEqual(payroll);
+  });
+
+  it("does not apply a date range to snapshot inventory or undated employee records", () => {
+    const stock: BusinessPlan = { source: "stock", period: "all", measures: [{ field: "count", label: "Productos" }], view: "table", limit: 20, title: "Inventario" };
+    const payroll: BusinessPlan = { source: "payroll", period: "all", measures: [{ field: "gross", label: "Nómina" }], view: "table", limit: 20, title: "Empleados" };
+    const context = { from: "2026-09-01", to: "2026-09-30" };
+    expect(applyBusinessContextPeriod(stock, "Productos en inventario", context)).toEqual(stock);
+    expect(applyBusinessContextPeriod(payroll, "Empleados de nómina", context)).toEqual(payroll);
+  });
+
   it("keeps responsive primary keys valid for raw rows, aliases and distinct counts", () => {
     for (const aggregation of ["sum", "distinctCount"] as const) {
       const spec = buildBusinessSpec({ source: "customerInvoices", period: "all", measures: [{ field: "amount", label: "Facturación", as: "requestedValue", aggregation }], view: "table", limit: 10, title: "Registros solicitados" });

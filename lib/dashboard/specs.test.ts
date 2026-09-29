@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { createContext } from "@/lib/dashboard/context";
 import { buildIntentSpec } from "@/lib/dashboard/specs";
 import { dashboardCatalog } from "@/lib/dashboard/catalog";
+import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
+import { demoToday } from "@/lib/erp/demo";
+import { executeBusinessPlan, type BusinessPlan } from "@/lib/erp/business-question";
 
 function chartFrom(spec: ReturnType<typeof buildIntentSpec>) {
   return Object.values(spec.elements).find((element) =>
@@ -20,6 +23,35 @@ describe("intent-driven canvas composition", () => {
     expect(chart?.props.series).toEqual([
       expect.objectContaining({ key: "cashIn", label: "Cash in" }),
     ]);
+  });
+
+  it("inherits the selected canvas range for a business request without dates", () => {
+    const intent = "Muestra ventas de punto de venta por método de pago en gráfico de tarta";
+    const context = createContext("overview");
+    const to = demoToday;
+    const from = new Date(Date.parse(`${to}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    context.period = { from, to, label: "Últimos dos días" };
+    const spec = buildIntentSpec(intent, context);
+    const business = spec.state?.business as { plan?: { dateRange?: { from: string; to: string }; period?: string } };
+    const records = executeBusinessPlan(business.plan as BusinessPlan).rows as Array<{ date: string }>;
+
+    expect(business.plan).toMatchObject({ period: "all", dateRange: { from, to } });
+    expect(records.length).toBeGreaterThan(0);
+    expect(records.every((row) => row.date >= from && row.date <= to)).toBe(true);
+    expect(spec.elements.root.props.subtitle).toContain(`${from} – ${to}`);
+    expect(requestFidelityIssue(intent, spec)).toBeNull();
+  });
+
+  it("keeps an explicit period in the question ahead of the selected canvas period", () => {
+    const intent = "Muestra ventas de punto de venta por método de pago este mes en gráfico de tarta";
+    const context = createContext("overview");
+    context.period = { from: "2026-08-01", to: "2026-08-31", label: "August 2026" };
+    const spec = buildIntentSpec(intent, context);
+    const business = spec.state?.business as { plan?: { month?: string; period?: string; dateRange?: unknown } };
+
+    expect(business.plan).toMatchObject({ period: "thisMonth" });
+    expect(business.plan?.dateRange).toBeUndefined();
+    expect(requestFidelityIssue(intent, spec)).toBeNull();
   });
 
   it("combines heterogeneous measures as separate lines", () => {

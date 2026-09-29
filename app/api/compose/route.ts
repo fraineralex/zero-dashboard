@@ -8,7 +8,7 @@ import { requestFidelityIssue, unavailableSpec } from "@/lib/dashboard/fidelity"
 import { composeWithLuna } from "@/lib/dashboard/luna-composer";
 import { resolveCandidates } from "@/lib/dashboard/candidates";
 import { buildIntentSpec } from "@/lib/dashboard/specs";
-import { buildBusinessSpec, businessSourceAvailabilityIssue } from "@/lib/erp/business-question";
+import { buildContextualBusinessSpec, businessSourceAvailabilityIssue } from "@/lib/erp/business-question";
 import { planBusinessWithLuna, shouldPlanBusinessWithLuna } from "@/lib/erp/luna-business-planner";
 import { buildMultiBusinessSpec, deterministicBusinessRatioPlan, deterministicCostCompositionPlan, isMultiBusinessQuestion } from "@/lib/erp/multi-business";
 import { planMultiBusinessWithLuna } from "@/lib/erp/luna-multi-planner";
@@ -121,7 +121,7 @@ export async function POST(request: Request) {
               planned = true;
               spec = isMultiBusinessQuestion(intent)
                 ? buildMultiBusinessSpec(await planMultiBusinessWithLuna(intent, signal), intent)
-                : buildBusinessSpec(await planBusinessWithLuna(intent, signal));
+                : buildContextualBusinessSpec(await planBusinessWithLuna(intent, signal), intent, context.period);
             }
             const issue = validateCanvasDesign(spec) ?? requestFidelityIssue(intent, spec);
             if (issue || !dashboardCatalog.validate(spec).success) throw new Error(issue ?? "Sección inválida.");
@@ -220,7 +220,7 @@ export async function POST(request: Request) {
             })(),
           ]);
           uiMemory = decision;
-          const generated = buildBusinessSpec(plan);
+          const generated = buildContextualBusinessSpec(plan, payload.intent, context.period);
           const issue = validateCanvasDesign(generated) ?? requestFidelityIssue(payload.intent, generated);
           const catalogResult = dashboardCatalog.validate(generated);
           if (issue || !catalogResult.success) throw new Error(issue ?? "Generated business view failed catalog validation.");
