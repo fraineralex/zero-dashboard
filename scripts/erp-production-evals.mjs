@@ -674,8 +674,10 @@ const scenarios = [
       const plan = spec.state?.business?.plan;
       const chart = findBlock(spec, "LineChartCard");
       const table = findBlock(spec, "DataTable");
+      const root = findBlock(spec, "TableFocus");
       const rows = table?.props.data;
       assert(plan?.source === "salesLines" && plan.groupBy === "date" && plan.timeGrain === "month" && plan.view === "line", "the chart must retain monthly sales-line history for the requested year");
+      assert(root?.props.title?.includes("por mes") && !root.props.title.includes("por día"), "the canvas heading must describe the same monthly grain as its chart and table");
       assert(plan.measures?.map((measure) => measure.field).join(",") === "quantity,subtotal", "both units and invoiced amount must be measures from the same sales lines");
       assert(plan.measures[0].axis === "left" && plan.measures[1].axis === "right", "the count and currency measures must use explicitly distinct axes");
       assert(chart?.props.series?.some((series) => series.key === "quantity" && series.axis === "left") && chart.props.series.some((series) => series.key === "subtotal" && series.axis === "right"), "each requested line must appear on its own labeled axis");

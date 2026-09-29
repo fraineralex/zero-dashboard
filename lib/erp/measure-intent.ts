@@ -93,7 +93,8 @@ export function resolveExplicitMeasures(plan: BusinessPlan, intent: string): Bus
     employee: "empleado", salesperson: "vendedor", cashier: "cajera", register: "caja",
     date: "día", period: "mes", category: "categoría", account: "cuenta", warehouse: "almacén",
   };
-  const dimensions = [plan.groupBy, plan.seriesBy].filter((field): field is string => Boolean(field)).map((field) => dimensionLabels[field] ?? field);
+  const grainLabels: Record<NonNullable<BusinessPlan["timeGrain"]>, string> = { day: "día", week: "semana", month: "mes", quarter: "trimestre", year: "año" };
+  const dimensions = [plan.groupBy, plan.seriesBy].filter((field): field is string => Boolean(field)).map((field) => plan.timeGrain && ["date", "period"].includes(field) ? grainLabels[plan.timeGrain] : dimensionLabels[field] ?? field);
   const title = `${measures.map((measure) => measure.label).join(" · ")}${dimensions.length ? ` por ${dimensions.join(" y ")}` : ""}`;
   return { ...plan, measures, title };
 }

@@ -853,6 +853,8 @@ describe("business questions preserve measures, scope and supporting records", (
     const plan = planBusinessQuestion(intent);
     expect(plan).toMatchObject({ source: "salesLines", groupBy: "date", timeGrain: "month", view: "line" });
     expect(plan?.dateRange).toEqual({ from: "2026-01-01", to: demoToday });
+    expect(plan?.title).toContain("por mes");
+    expect(plan?.title).not.toContain("por día");
     expect(plan?.measures).toEqual([
       { field: "quantity", label: "Unidades vendidas", aggregation: "sum", axis: "left" },
       { field: "subtotal", label: "Importe facturado", aggregation: "sum", axis: "right" },
