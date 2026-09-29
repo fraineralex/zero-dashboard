@@ -19,7 +19,7 @@ export const CANVAS_DESIGN_GUIDELINES = [
 const approvedTypes = new Set([
   "ScatterChartCard",
   "OverviewGrid", "AnalysisGrid", "ComparisonLayout", "EntityDetail", "TableFocus", "InvestigationLayout", "StoryLayout",
-  "MetricCard", "LineChartCard", "AreaChartCard", "BarChartCard", "PieChartCard", "ComparisonChart", "DataTable", "EntityTrendTable",
+  "MetricCard", "LineChartCard", "AreaChartCard", "BarChartCard", "PieChartCard", "ComparisonChart", "DataTable", "EntityTrendTable", "RetentionExplorer",
   "CustomerRanking", "BillingLedger", "SegmentTable", "InsightCard", "FindingCard", "CustomerHeader", "MovementCard", "ContributionCard",
   "SignalList", "TimelineCard", "FunnelCard", "CohortCard", "ComparisonSummary", "MatrixCard",
 ]);

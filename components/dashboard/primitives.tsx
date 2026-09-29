@@ -18,6 +18,7 @@ type BaseCardProps = { title: string; description?: string; span?: string };
 type Series = { key: string; label: string; format?: "currency" | "dop" | "percent" | "number"; axis?: "left" | "right" };
 type ChartRow = Record<string, string | number | boolean | null>;
 type BillingProfile = { id: string; name: string; segment: string; status: string; current: number; previous: number; change: number; annualized: number; history: { month: string; value: number }[] };
+type RetentionProfile = { id: string; name: string; cohort: string; plan: string; country: string; status: string; joinedMonth: number; history: { month: string; retained: boolean | null }[] };
 const exactUsd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
 const spanClass = (span?: string) => span ? `span-${span}` : undefined;
@@ -325,6 +326,73 @@ export function EntityTrendTable({ props }: { props: BaseCardProps & { data: Bil
     <div className="entity-explorer-toolbar"><label><Search size={14} /><span className="sr-only">Search customers</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search customer, segment or status…" /></label><div><span>{rows.length} identified</span><button onClick={() => setSort((current) => current === "current" ? "change" : "current")}><ArrowUpDown size={13} />Sort by {sort === "current" ? "billing" : "change"}</button></div></div>
     {selectedProfiles.length ? <div className="comparison-tray"><div className="comparison-tray-heading"><div><span>Live comparison</span><strong>{selectedProfiles.length === 1 ? "Select another customer" : `${selectedProfiles.length} billing trajectories`}</strong></div><div>{selectedProfiles.map((profile) => <button key={profile.id} onClick={() => toggle(profile.id)}>{profile.name}<X size={11} /></button>)}</div></div>{selectedProfiles.length > 1 ? <ChartContainer config={compareConfig} className="comparison-mini-chart" aria-label="Selected customer billing comparison"><LineChart data={compareData} margin={{ top: 10, right: 8, bottom: 0, left: 0 }}><CartesianGrid vertical={false} stroke="var(--grid-line)" /><XAxis dataKey="month" tickLine={false} axisLine={false} interval="preserveStartEnd" /><YAxis tickLine={false} axisLine={false} width={50} tickFormatter={(value) => formatValue(value, "currency")} /><ChartTooltip content={<ChartTooltipContent formatter={(value) => formatValue(value, "currency")} />} />{selectedProfiles.map((profile) => <Line key={profile.id} name={profile.name} dataKey={profile.id} type="monotone" stroke={`var(--color-${profile.id})`} strokeWidth={2} dot={false} isAnimationActive={false} />)}<ChartLegend verticalAlign="top" height={24} /></LineChart></ChartContainer> : <p className="comparison-hint">Select up to four customers to compare them without leaving this view.</p>}</div> : null}
     <div className="entity-trend-scroll"><table className="entity-trend-table"><thead><tr><th aria-label="Compare" /><th>Customer</th><th>Monthly billing</th><th>Change</th><th>12-month trend</th><th>Status</th></tr></thead><tbody>{rows.map((profile) => { const active = selected.includes(profile.id); return <tr key={profile.id} className={active ? "selected" : undefined}><td><button className="entity-select" aria-label={`${active ? "Remove" : "Add"} ${profile.name} ${active ? "from" : "to"} comparison`} aria-pressed={active} onClick={() => toggle(profile.id)}>{active ? <Check size={12} /> : null}</button></td><td><div className="entity-identity"><span>{profile.name.split(" ").map((part) => part[0]).join("").slice(0, 2)}</span><div><strong>{profile.name}</strong><em>{profile.segment} · {profile.id}</em></div></div></td><td><strong>{exactUsd.format(profile.current)}</strong><small>{exactUsd.format(profile.annualized)} annualized</small></td><td><span className={profile.change >= 0 ? "positive" : "negative"}>{profile.change >= 0 ? "+" : ""}{profile.change.toFixed(1)}%</span><small>vs previous month</small></td><td><Sparkline values={profile.history.map((point) => point.value)} positive={profile.change >= 0} /></td><td><span className={cn("entity-status", `status-${profile.status}`)}>{profile.status.replace("_", " ")}</span></td></tr>; })}</tbody></table></div>
+  </CardFrame>;
+}
+
+export function RetentionExplorer({ props }: { props: BaseCardProps & { data: RetentionProfile[] } }) {
+  const [groupBy, setGroupBy] = useState<"cohort" | "plan" | "country">("cohort");
+  const [cohort, setCohort] = useState("All cohorts");
+  const [plan, setPlan] = useState("All plans");
+  const [country, setCountry] = useState("All countries");
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [page, setPage] = useState(0);
+  const filtered = useMemo(() => props.data.filter((customer) =>
+    (cohort === "All cohorts" || customer.cohort === cohort)
+    && (plan === "All plans" || customer.plan === plan)
+    && (country === "All countries" || customer.country === country)
+    && `${customer.name} ${customer.id} ${customer.cohort} ${customer.plan} ${customer.country} ${customer.status}`.toLowerCase().includes(query.toLowerCase())),
+  [props.data, cohort, plan, country, query]);
+  const groups = useMemo(() => [...new Set(props.data.filter((customer) =>
+    (cohort === "All cohorts" || customer.cohort === cohort)
+    && (plan === "All plans" || customer.plan === plan)
+    && (country === "All countries" || customer.country === country),
+  ).map((customer) => customer[groupBy]))].toSorted(), [props.data, cohort, plan, country, groupBy]);
+  const groupKeys = useMemo(() => new Map(groups.map((key, index) => [key, `group${index}`])), [groups]);
+  const chartData = useMemo(() => props.data.filter((customer) =>
+    (cohort === "All cohorts" || customer.cohort === cohort)
+    && (plan === "All plans" || customer.plan === plan)
+    && (country === "All countries" || customer.country === country),
+  ).reduce<Record<string, unknown>[]>((points, customer) => {
+    customer.history.forEach((point, index) => {
+      const bucket = points[index] ?? { month: point.month };
+      if (point.retained !== null) {
+        const key = customer[groupBy];
+        const group = bucket[key] as { retained: number; eligible: number } | undefined;
+        const next = group ?? { retained: 0, eligible: 0 };
+        next.eligible += 1;
+        if (point.retained) next.retained += 1;
+        bucket[key] = next;
+      }
+      points[index] = bucket;
+    });
+    return points;
+  }, []).map((point) => Object.fromEntries(Object.entries(point).map(([key, value]) => [key === "month" ? key : groupKeys.get(key) ?? key, typeof value === "object" && value !== null ? Math.round(((value as { retained: number; eligible: number }).retained / (value as { retained: number; eligible: number }).eligible) * 1000) / 10 : value]))), [props.data, cohort, plan, country, groupBy, groupKeys]);
+  const chartConfig = Object.fromEntries(groups.map((key, index) => [groupKeys.get(key)!, { label: key, color: analyticalSeriesColor(index) }]));
+  const selectedProfiles = props.data.filter((customer) => selected.includes(customer.id));
+  const comparisonData = selectedProfiles[0]?.history.map((point, index) => ({ month: point.month, ...Object.fromEntries(selectedProfiles.map((customer) => { const historyPoint = customer.history[index]; return [customer.id, historyPoint.retained === null ? null : historyPoint.retained ? 100 : 0]; })) })) ?? [];
+  const comparisonConfig = Object.fromEntries(selectedProfiles.map((customer, index) => [customer.id, { label: customer.name, color: analyticalSeriesColor(index) }]));
+  const activeCount = filtered.filter((customer) => customer.status !== "canceled").length;
+  const toggle = (id: string) => setSelected((current) => current.includes(id) ? current.filter((item) => item !== id) : current.length < 4 ? [...current, id] : current);
+  const pageSize = 25;
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const pageRows = filtered.slice(page * pageSize, (page + 1) * pageSize);
+  const distinct = (key: "cohort" | "plan" | "country") => [...new Set(props.data.map((customer) => customer[key]))].toSorted();
+  return <CardFrame {...props} className="retention-explorer-card">
+    <div className="retention-explorer-summary"><div><strong>{filtered.length.toLocaleString()}</strong><span>identified customers</span></div><div><strong>{activeCount.toLocaleString()}</strong><span>not canceled in latest month</span></div><div><strong>{selectedProfiles.length}/4</strong><span>customers compared</span></div></div>
+    <div className="retention-explorer-controls">
+      <label>Group trend by<select value={groupBy} onChange={(event) => setGroupBy(event.target.value as typeof groupBy)}><option value="cohort">Signup cohort</option><option value="plan">Plan</option><option value="country">Country</option></select></label>
+      <label>Signup cohort<select value={cohort} onChange={(event) => { setCohort(event.target.value); setPage(0); }}><option>All cohorts</option>{distinct("cohort").map((value) => <option key={value}>{value}</option>)}</select></label>
+      <label>Plan<select value={plan} onChange={(event) => { setPlan(event.target.value); setPage(0); }}><option>All plans</option>{distinct("plan").map((value) => <option key={value}>{value}</option>)}</select></label>
+      <label>Country<select value={country} onChange={(event) => { setCountry(event.target.value); setPage(0); }}><option>All countries</option>{distinct("country").map((value) => <option key={value}>{value}</option>)}</select></label>
+      <label className="retention-search"><Search size={14} /><span className="sr-only">Search customers</span><input value={query} onChange={(event) => { setQuery(event.target.value); setPage(0); }} placeholder="Find a customer…" /></label>
+    </div>
+    <div className="retention-chart-heading"><div><strong>Monthly retention by {groupBy === "cohort" ? "signup cohort" : groupBy}</strong><span>Eligible customers retained with positive MRR</span></div><span>{groups.length} groups</span></div>
+    {groups.length ? <ChartContainer config={chartConfig} className="retention-overview-chart" aria-label={`Monthly retention by ${groupBy}`}><LineChart data={chartData} margin={{ top: 9, right: 8, bottom: 0, left: 0 }}><CartesianGrid vertical={false} stroke="var(--grid-line)" /><XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} interval="preserveStartEnd" /><YAxis domain={[0, 100]} tickLine={false} axisLine={false} width={42} tickFormatter={(value) => `${value}%`} /><ChartTooltip content={<ChartTooltipContent formatter={(value) => `${Number(value).toFixed(1)}%`} />} /><ChartLegend verticalAlign="top" height={32} />{groups.map((group) => <Line key={group} name={group} dataKey={groupKeys.get(group)} type="monotone" connectNulls={false} stroke={`var(--color-${groupKeys.get(group)})`} strokeWidth={2} dot={false} activeDot={{ r: 3 }} isAnimationActive={false} />)}</LineChart></ChartContainer> : <p className="retention-empty">No customers match these filters.</p>}
+    {selectedProfiles.length ? <div className="retention-comparison"><header><div><strong>Individual customer histories</strong><span>Positive MRR = retained · before signup = not eligible</span></div><div>{selectedProfiles.map((customer) => <button key={customer.id} onClick={() => toggle(customer.id)}>{customer.name}<X size={12} /></button>)}</div></header><ChartContainer config={comparisonConfig} className="retention-compare-chart" aria-label="Selected customers monthly retention"><LineChart data={comparisonData} margin={{ top: 7, right: 8, bottom: 0, left: 0 }}><CartesianGrid vertical={false} stroke="var(--grid-line)" /><XAxis dataKey="month" tickLine={false} axisLine={false} interval="preserveStartEnd" /><YAxis domain={[0, 100]} tickLine={false} axisLine={false} width={42} tickFormatter={(value) => `${value}%`} /><ChartTooltip content={<ChartTooltipContent formatter={(value) => value == null ? "Not yet eligible" : `${Number(value)}%`} />} />{selectedProfiles.map((customer) => <Line key={customer.id} name={customer.name} dataKey={customer.id} type="stepAfter" connectNulls={false} stroke={`var(--color-${customer.id})`} strokeWidth={2} dot={{ r: 2 }} isAnimationActive={false} />)}</LineChart></ChartContainer></div> : null}
+    <div className="retention-table-heading"><div><strong>Customer-level evidence</strong><span>Select up to four customers to compare histories</span></div><span>{filtered.length ? `${page * pageSize + 1}–${Math.min((page + 1) * pageSize, filtered.length)} of ${filtered.length.toLocaleString()}` : "0 results"}</span></div>
+    <div className="retention-table-scroll"><table className="retention-table"><thead><tr><th aria-label="Compare" /><th>Customer</th><th>Signup cohort</th><th>Plan</th><th>Country</th><th>Eligible months retained</th><th>Status</th></tr></thead><tbody>{pageRows.map((customer) => { const active = selected.includes(customer.id); const eligible = customer.history.filter((point) => point.retained !== null); const rate = eligible.length ? eligible.filter((point) => point.retained).length / eligible.length * 100 : 0; return <tr key={customer.id}><td><button className="retention-select" aria-label={`${active ? "Remove" : "Add"} ${customer.name} ${active ? "from" : "to"} comparison`} aria-pressed={active} onClick={() => toggle(customer.id)}>{active ? <Check size={12} /> : null}</button></td><td><div className="retention-identity"><strong>{customer.name}</strong><small>{customer.id}</small></div></td><td>{customer.cohort}</td><td>{customer.plan}</td><td>{customer.country}</td><td><span className="retention-rate-track"><i style={{ width: `${rate}%` }} /></span><strong>{rate.toFixed(0)}%</strong></td><td><span className={`entity-status status-${customer.status}`}>{customer.status.replace("_", " ")}</span></td></tr>; })}{!pageRows.length ? <tr><td colSpan={7} className="retention-no-results">No customers match these filters.</td></tr> : null}</tbody></table></div>
+    <footer className="retention-pagination"><span>Retention is a demo proxy derived from monthly recurring revenue, not an Odoo churn event.</span><div><button disabled={page === 0} onClick={() => setPage((current) => Math.max(0, current - 1))}>Previous</button><span>Page {page + 1} of {pageCount}</span><button disabled={page + 1 >= pageCount} onClick={() => setPage((current) => Math.min(pageCount - 1, current + 1))}>Next</button></div></footer>
   </CardFrame>;
 }
 

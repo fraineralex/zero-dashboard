@@ -38,11 +38,17 @@ export async function composeWithLuna(intent: string, candidates: Experimental_C
   const selected = [...new Set(plan.blocks)];
   const primaryTypes = new Set([
     "LineChartCard", "AreaChartCard", "BarChartCard", "PieChartCard", "ComparisonChart",
-    "DataTable", "MatrixCard", "EntityTrendTable", "CustomerRanking", "BillingLedger", "SegmentTable", "FunnelCard", "CohortCard",
+    "DataTable", "MatrixCard", "EntityTrendTable", "RetentionExplorer", "CustomerRanking", "BillingLedger", "SegmentTable", "FunnelCard", "CohortCard",
   ]);
   const requestedEvidence = Object.entries(fallback.elements)
     .filter(([id, element]) => id !== fallback.root && primaryTypes.has(element.type))
     .map(([id]) => id);
+  const needsCustomerRetentionExplorer = /(?:retention|retencion|churn|abandono)/i.test(intent)
+    && /(?:each customer|per customer|cada cliente|por cliente|individual|customer.*trend|tendencia.*cliente)/i.test(intent)
+    && [/(?:cohort|cohorte|signup|registro|alta)/i, /plan/i, /(?:country|pais|país)/i].filter((pattern) => pattern.test(intent)).length >= 2;
+  if (needsCustomerRetentionExplorer && !requestedEvidence.some((id) => selected.includes(id) && blocks.some((candidate) => candidate.id === id && candidate.element.type === "RetentionExplorer"))) {
+    throw new Error("Generated composition omitted the requested customer-level retention explorer.");
+  }
   if (requestedEvidence.length && !selected.some((id) => requestedEvidence.includes(id))) {
     throw new Error("Generated composition omitted the primary requested evidence.");
   }

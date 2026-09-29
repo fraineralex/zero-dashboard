@@ -509,6 +509,62 @@ th,td { height:37px; padding:0 12px 0 0; border-bottom:1px solid #eeeeec; white-
 .single-canvas .matrix-card td { text-align:right; font-variant-numeric:tabular-nums; }
 .matrix-card .card-heading>div { width:100%; min-width:0; }
 .matrix-card .card-heading h2 { padding-right:96px; white-space:normal; }
+
+.retention-explorer-card { overflow:hidden; }
+.retention-explorer-summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin:0 17px 14px; border:1px solid var(--border); border-radius:9px; background:var(--panel); }
+.retention-explorer-summary>div { display:flex; flex-direction:column; gap:4px; padding:12px 15px; }
+.retention-explorer-summary>div+div { border-left:1px solid var(--border); }
+.retention-explorer-summary strong { color:var(--foreground); font:600 19px var(--font-geist-mono); font-variant-numeric:tabular-nums; }
+.retention-explorer-summary span,.retention-chart-heading span,.retention-table-heading span,.retention-comparison header span { color:var(--muted-foreground); font-size:10px; }
+.retention-explorer-controls { display:flex; align-items:end; gap:9px; margin:0 17px 16px; }
+.retention-explorer-controls>label:not(.retention-search) { display:grid; flex:1 1 140px; gap:5px; color:var(--muted-foreground); font-size:10px; }
+.retention-explorer-controls select,.retention-search { height:36px; border:1px solid var(--border); border-radius:7px; background:var(--panel); color:var(--foreground); }
+.retention-explorer-controls select { width:100%; padding:0 9px; font-size:11px; }
+.retention-explorer-controls select:focus-visible,.retention-search:focus-within { outline:2px solid var(--ring); outline-offset:1px; }
+.retention-search { display:flex; flex:1 1 190px; align-items:center; gap:7px; padding:0 9px; color:var(--muted-foreground); }
+.retention-search input { width:100%; min-width:0; border:0; outline:0; background:transparent; color:var(--foreground); font-size:11px; }
+.retention-search input::placeholder { color:var(--muted-foreground); }
+.retention-chart-heading,.retention-table-heading { display:flex; align-items:end; justify-content:space-between; gap:12px; margin:0 17px 4px; }
+.retention-chart-heading>div,.retention-table-heading>div,.retention-comparison header>div:first-child { display:grid; gap:4px; }
+.retention-chart-heading strong,.retention-table-heading strong,.retention-comparison header strong { color:var(--foreground); font-size:12px; font-weight:600; }
+.retention-overview-chart { height:270px; padding:0 17px 0 6px; }
+.retention-empty { margin:0 17px 20px; padding:24px; color:var(--muted-foreground); text-align:center; }
+.retention-comparison { margin:12px 17px 17px; padding:13px; border:1px solid var(--border); border-radius:9px; background:color-mix(in srgb,var(--muted) 35%,var(--panel)); }
+.retention-comparison header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.retention-comparison header>div:last-child { display:flex; flex-wrap:wrap; gap:6px; }
+.retention-comparison header button { display:inline-flex; align-items:center; gap:5px; max-width:190px; padding:5px 7px; border:1px solid var(--border); border-radius:99px; background:var(--panel); color:var(--foreground); font-size:10px; }
+.retention-comparison header button:hover { background:var(--accent); color:var(--accent-foreground); }
+.retention-compare-chart { height:210px; margin-top:10px; }
+.retention-table-heading { margin-top:16px; margin-bottom:9px; }
+.retention-table-scroll { width:100%; overflow:auto; border-top:1px solid var(--border); }
+.retention-table { width:100%; border-collapse:collapse; white-space:nowrap; }
+.retention-table th { height:37px; padding:0 10px; border-bottom:1px solid var(--border); color:var(--muted-foreground); text-align:left; font:9px var(--font-geist-mono); }
+.retention-table td { height:49px; padding:6px 10px; border-bottom:1px solid var(--border); color:var(--foreground); font-size:10px; }
+.retention-table tbody tr:hover { background:color-mix(in srgb,var(--muted) 55%,var(--panel)); }
+.retention-table tbody tr:last-child td { border-bottom:0; }
+.retention-table th:first-child,.retention-table td:first-child { width:39px; padding-left:17px; }
+.retention-identity { display:grid; gap:3px; }
+.retention-identity strong { font-weight:600; }
+.retention-identity small { color:var(--muted-foreground); font:9px var(--font-geist-mono); }
+.retention-rate-track { display:inline-block; width:64px; height:5px; margin-right:8px; overflow:hidden; border-radius:99px; background:var(--muted); vertical-align:middle; }
+.retention-rate-track i { display:block; height:100%; border-radius:inherit; background:var(--positive); }
+.retention-select { display:grid; width:19px; height:19px; place-items:center; border:1px solid var(--border-strong); border-radius:5px; background:var(--panel); color:var(--foreground); }
+.retention-select:hover,.retention-select[aria-pressed="true"] { border-color:var(--foreground); background:var(--foreground); color:var(--background); }
+.retention-no-results { height:76px!important; color:var(--muted-foreground)!important; text-align:center; }
+.retention-pagination { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 17px 14px; color:var(--muted-foreground); font-size:9px; }
+.retention-pagination>div { display:flex; align-items:center; gap:9px; white-space:nowrap; }
+.retention-pagination button { padding:5px 8px; border:1px solid var(--border); border-radius:6px; background:var(--panel); color:var(--foreground); font-size:10px; }
+.retention-pagination button:hover:not(:disabled) { background:var(--accent); color:var(--accent-foreground); }
+.retention-pagination button:disabled { opacity:.45; cursor:not-allowed; }
+@media (max-width:760px) {
+  .retention-explorer-controls { flex-wrap:wrap; }
+  .retention-explorer-controls>label:not(.retention-search) { flex:1 1 calc(50% - 10px); }
+  .retention-search { flex:1 1 100%; }
+  .retention-explorer-summary>div { padding:10px; }
+  .retention-explorer-summary strong { font-size:16px; }
+  .retention-overview-chart { height:235px; }
+  .retention-comparison header,.retention-pagination { align-items:flex-start; flex-direction:column; }
+}
 @media (max-width:640px) {
   .customer-ranking-meta { font-size:9px; }
   .customer-ranking-table .ranking-index { width:39px; padding-left:10px; }

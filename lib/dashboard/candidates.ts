@@ -18,6 +18,7 @@ const descriptions: Record<string, string> = {
   ComparisonChart: "Prepared two-series comparison with application-owned values.",
   DataTable: "Prepared ranked records with fixed columns and approved actions.",
   EntityTrendTable: "UI Memory recipe for identifiable customers with current billing, individual twelve-month trends, search, sorting, and multi-customer comparison.",
+  RetentionExplorer: "Interactive named-customer retention explorer with signup cohort, plan, country filters, monthly retained-rate chart, customer rows, and selectable individual histories.",
   CustomerRanking: "Prepared customer ranking; every row and summary uses the same requested month and cohort.",
   BillingLedger: "Prepared recent billing events for identifiable customers; sorted by issue date with exact amounts and a requested limit.",
   SegmentTable: "Prepared segment performance and deterministic drill-down.",

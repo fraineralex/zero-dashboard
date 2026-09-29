@@ -354,6 +354,12 @@ const scenarios = [
       assert(diagnostics.some((item) => item.uiMemory?.decision === "generate_recipe"), "Jev must identify a genuine new interaction pattern");
       assert(diagnostics.some((item) => item.mode === "luna" && item.stopReason === "validated-generated-recipe-composition"), "the generate_recipe choice must execute Luna's generated composition path");
       assert(Array.isArray(spec.elements[spec.root]?.children) && spec.elements[spec.root].children.length > 0, "the generated view must contain rendered evidence");
+      const explorer = findBlock(spec, "RetentionExplorer");
+      const customers = explorer?.props.data;
+      assert(Array.isArray(customers) && customers.length >= 1000, "the view must include the named customer-level population, not only an aggregate retention chart");
+      assert(customers.every((customer) => customer.id && customer.name && customer.cohort && customer.plan && customer.country), "every customer must preserve identity and all three requested dimensions");
+      assert(customers.every((customer) => Array.isArray(customer.history) && customer.history.length === 12 && customer.history.every((point) => point.month && (point.retained === null || typeof point.retained === "boolean"))), "each customer must retain twelve monthly, eligibility-aware trend points");
+      assert(spec.elements[spec.root].children.some((id) => spec.elements[id]?.type === "RetentionExplorer"), "the generated root must actually render the retention explorer");
     },
   },
   {

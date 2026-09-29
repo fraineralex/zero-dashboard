@@ -43,6 +43,24 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
   const multiIssue = multiBusinessFidelityIssue(intent, spec);
   if (multiIssue !== undefined) return multiIssue;
   const value = normalize(intent);
+  const asksCohortExplorer = /(?:retencion|retention|churn|abandono)/.test(value)
+    && /(?:cada cliente|por cliente|individual|each customer|per customer|customer.*trend|tendencia.*cliente)/.test(value)
+    && [/(?:cohort|cohorte|signup|registro|alta)/, /plan/, /(?:country|pais)/].filter((pattern) => pattern.test(value)).length >= 2;
+  if (asksCohortExplorer) {
+    const explorer = Object.values(spec.elements).find((element) => element.type === "RetentionExplorer");
+    const customers = Array.isArray(explorer?.props.data) ? explorer.props.data as Record<string, unknown>[] : [];
+    if (!explorer || !customers.length) return "La vista debe incluir el explorador interactivo de clientes, no solo métricas agregadas.";
+    const requiredDimensions = [
+      [/(?:cohort|cohorte|signup|registro|alta)/, "cohort"],
+      [/plan/, "plan"],
+      [/(?:country|pais)/, "country"],
+    ] as const;
+    for (const [pattern, key] of requiredDimensions) {
+      if (pattern.test(value) && customers.some((customer) => typeof customer[key] !== "string" || !customer[key])) return `Falta conservar la dimensión solicitada: ${key}.`;
+    }
+    if (customers.some((customer) => typeof customer.id !== "string" || typeof customer.name !== "string" || !Array.isArray(customer.history) || customer.history.length !== 12)) return "El explorador debe identificar cada cliente y conservar sus doce puntos mensuales.";
+    if (customers.some((customer) => (customer.history as Record<string, unknown>[]).some((point) => typeof point.month !== "string" || point.retained !== null && typeof point.retained !== "boolean"))) return "El historial individual de retención no conserva meses elegibles y no elegibles correctamente.";
+  }
   const erpScoped = Boolean(spec.state?.erp || spec.state?.business);
   const expectedRange = requestedDateRange(intent);
   const fullMonth = requestedFullMonth(intent);

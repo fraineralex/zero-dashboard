@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createContext } from "@/lib/dashboard/context";
 import { buildIntentSpec } from "@/lib/dashboard/specs";
+import { dashboardCatalog } from "@/lib/dashboard/catalog";
 
 function chartFrom(spec: ReturnType<typeof buildIntentSpec>) {
   return Object.values(spec.elements).find((element) =>
@@ -41,5 +42,18 @@ describe("intent-driven canvas composition", () => {
 
     expect(chart?.props.xKey).toBe("day");
     expect(series.map((item) => item.key)).toEqual(["cashIn", "refunds"]);
+  });
+
+  it("builds a named interactive retention explorer with all requested dimensions and individual monthly histories", () => {
+    const intent = "Build a new interactive explorer to compare customer retention by signup cohort, plan, and country, with a monthly trend for each customer";
+    const result = buildIntentSpec(intent, createContext("retention"));
+    const explorer = Object.values(result.elements).find((element) => element.type === "RetentionExplorer");
+    const data = explorer?.props.data as Array<{ id: string; name: string; cohort: string; plan: string; country: string; joinedMonth: number; history: Array<{ month: string; retained: boolean | null }> }>;
+
+    expect(result.elements.root.children).toEqual(["explorer"]);
+    expect(data).toHaveLength(2481);
+    expect(data.every((customer) => customer.id && customer.name && customer.cohort && customer.plan && customer.country && customer.history.length === 12)).toBe(true);
+    expect(data.some((customer) => customer.history.some((point, index) => index < customer.joinedMonth && point.retained === null))).toBe(true);
+    expect(dashboardCatalog.validate(result).success).toBe(true);
   });
 });

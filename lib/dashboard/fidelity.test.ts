@@ -62,6 +62,17 @@ describe("request fidelity", () => {
     expect(requestFidelityIssue(combined, compose(combined))).toBeNull();
   });
 
+  it("rejects a generic retention trend that omits the requested named customers, cohort, plan, country, and individual histories", () => {
+    const intent = "Build a new interactive explorer to compare customer retention by signup cohort, plan, and country, with a monthly trend for each customer";
+    const generic = buildIntentSpec("Show customer retention trend", createContext("retention"));
+    expect(requestFidelityIssue(intent, generic)).toContain("explorador interactivo de clientes");
+
+    const exact = compose(intent);
+    expect(Object.values(exact.elements).some((element) => element.type === "RetentionExplorer")).toBe(true);
+    expect(requestFidelityIssue(intent, exact)).toBeNull();
+    expect(dashboardCatalog.validate(exact).success).toBe(true);
+  });
+
   it("composes a supported English request from its exact revenue, customer, and churn measures", () => {
     const intent = "Show a concise revenue overview with monthly recurring revenue, active customers, and churn trend";
     const spec = compose(intent);

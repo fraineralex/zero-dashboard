@@ -1,4 +1,5 @@
 import { analytics } from "@/lib/analytics/engine";
+import { generateDataset, MONTHS } from "@/lib/dataset/seed";
 import { buildUiMemorySpec } from "@/lib/ui-memory/registry";
 import { buildErpSpec } from "@/lib/erp/intent";
 import { buildBusinessSpec, planBusinessQuestion } from "@/lib/erp/business-question";
@@ -23,6 +24,33 @@ function spec(layout: string, title: string, subtitle: string, elements: Record<
       ...elements,
     },
   };
+}
+
+function customerRetentionExplorerSpec(intent: string): DashboardSpec | null {
+  const normalized = normalizeIntent(intent);
+  const asksRetention = /retencion|retention|churn|abandono/.test(normalized);
+  const asksIndividualHistory = /cada cliente|por cliente|individual|cada usuario|per customer|each customer|customer.*trend|tendencia.*cliente|historial.*cliente/.test(normalized);
+  const dimensions = [/cohort|cohorte|signup|registro|alta/.test(normalized), /plan/.test(normalized), /country|pais|pa[ií]s/.test(normalized)].filter(Boolean).length;
+  if (!asksRetention || !asksIndividualHistory || dimensions < 2) return null;
+  const spanish = /retencion|cohorte|pais|cada cliente|tendencia/.test(normalized);
+  const customers = generateDataset().map((customer) => ({
+    id: customer.id,
+    name: customer.name,
+    cohort: MONTHS[customer.joinedMonth],
+    plan: customer.plan,
+    country: customer.country,
+    status: customer.status,
+    joinedMonth: customer.joinedMonth,
+    history: MONTHS.map((month, index) => ({ month, retained: index < customer.joinedMonth ? null : customer.mrrHistory[index] > 0 })),
+  }));
+  return spec("AnalysisGrid", spanish ? "Explorador de retención de clientes" : "Customer retention explorer", spanish ? "Cohorte de alta, plan y país · retención = MRR positivo · datos demo" : "Signup cohort, plan and country · retained = positive MRR · demo data", {
+    explorer: node("RetentionExplorer", {
+      title: spanish ? "Retención por cohorte, plan y país" : "Retention by cohort, plan and country",
+      description: spanish ? "Filtra y agrupa 2,481 clientes; selecciona filas para comparar sus trayectorias mensuales. Los meses anteriores al alta no cuentan como pérdida." : "Filter and group 2,481 customers; select rows to compare monthly histories. Months before signup are not counted as churn.",
+      data: customers,
+      span: "wide",
+    }, []),
+  }, ["explorer"]);
 }
 
 function overviewSpec(): DashboardSpec {
@@ -291,6 +319,8 @@ function accountingIntentSpec(intent: string, normalized: string): DashboardSpec
 }
 
 export function buildIntentSpec(intent: string, context: AnalyticsContext, initialSpec?: DashboardSpec): DashboardSpec {
+  const retentionExplorer = customerRetentionExplorerSpec(intent);
+  if (retentionExplorer) return retentionExplorer;
   const businessPlan = planBusinessQuestion(intent);
   if (businessPlan) return buildBusinessSpec(businessPlan);
   const erpSpec = buildErpSpec(intent);
