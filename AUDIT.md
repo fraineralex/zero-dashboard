@@ -92,6 +92,10 @@ El cambio se publicó en `dpl_4zrGD7ZLVHzRF85vocK4cfJP4t3p` desde commit `4345e5
 
 Esta verificación confirma el conjunto actual, no el universo ilimitado de preguntas. Los datos continúan siendo simulados; siguen abiertos los límites de conexión real a Odoo, cobertura de campos/módulos y generación fuera del catálogo declarativo descritos arriba.
 
+Una prueba exploratoria de “unidades vendidas frente a utilidad por producto en dispersión, con tabla” se rechazó en la UI de producción aunque el catálogo soportaba ambos componentes. El contrato de rentabilidad podía convertir “margen” en un porcentaje, descartar el eje de unidades, conservar una fuente/agrupación sugerida por el modelo y tratar la tabla de respaldo como visualización primaria. Se ajustó la resolución para usar líneas de venta con costo histórico, fijar producto como identidad cuando se pide ese nivel, mantener cantidad y utilidad bruta como ejes separados, dar prioridad al gráfico explícito y exigir la tabla adicional cuando se solicita. No se permite inferir el margen neto ni inventar componentes.
+
+El despliegue `dpl_35SrbVJw3zy3QZRZheQaG8wEaYdU` quedó Ready. Producción pasó **44/44** evaluaciones, incluidas las 43 anteriores y la nueva dispersión; la suite local pasó **368/368**, y ESLint, TypeScript y build pasaron. La UI mostró 12 productos identificados, unidades en X, utilidad bruta en RD$ en Y y la tabla de respaldo. Los logs de error consultados para la última hora no mostraron eventos.
+
 El flujo ERP nuevo usa `BusinessPlan`: campos autorizados, filtros tipados,
 período, agrupación, medida, límite y tipo de vista. El servidor ejecuta el
 plan sobre un proveedor de solo lectura, genera componentes declarativos
