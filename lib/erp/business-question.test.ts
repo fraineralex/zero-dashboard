@@ -718,4 +718,12 @@ describe("business questions preserve measures, scope and supporting records", (
     expect(dashboardCatalog.validate(spec).success).toBe(true);
     expect(validateBusinessPlan({ ...plan, source: "salesLines", groupBy: "product", measures: [{ field: "subtotal", label: "Ventas" }, { field: "quantity", label: "Unidades" }], view: "bar" })).toContain("mezclar importes y conteos");
   });
+  it("does not answer an absence request with tardiness-only attendance records", () => {
+    const intent = "Muéstrame ausencias y tardanzas por empleado esta semana, no como resumen, necesito los nombres";
+    const plan: BusinessPlan = { source: "attendance", period: "all", measures: [{ field: "count", label: "Marcaciones" }], filters: [{ field: "status", value: "Tardanza" }], groupBy: "employee", view: "table", limit: 30, title: "Asistencia por empleado" };
+    const spec = buildBusinessSpec(plan);
+    expect(businessFidelityIssue(intent, spec)).toContain("fuente verificable de ausencias");
+    const misleadingSpec = { ...spec, state: { business: { plan: { source: "payroll" } } } } as typeof spec;
+    expect(businessFidelityIssue(intent, misleadingSpec)).toContain("calendario laboral");
+  });
 });

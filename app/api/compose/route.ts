@@ -262,9 +262,10 @@ export async function POST(request: Request) {
       if (fidelityIssue || focusedBilling || explicitPie || preparedErp || !apiKey) {
         // Explicit development path: all analysis and data are deterministic.
         // Production never silently claims an AI-selected composition here.
+        const responseSpec = fidelityIssue ? unavailableSpec(fidelityIssue) : fallback;
         send({
           type: "step",
-          spec: fallback,
+          spec: responseSpec,
           diagnostics: {
             mode: fidelityIssue || focusedBilling || explicitPie || preparedErp ? "deterministic" : "development-fallback",
             candidateCount: resolved.candidates.length,
@@ -273,7 +274,7 @@ export async function POST(request: Request) {
             uiMemory: deterministicCapabilityDecision(memoryRecipe),
           },
         });
-        send({ type: "complete", spec: fallback });
+        send({ type: "complete", spec: responseSpec });
         controller.close();
         return;
       }

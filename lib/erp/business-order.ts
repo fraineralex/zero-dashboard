@@ -23,6 +23,14 @@ export function requestedBusinessOrder(intent: string, plan: BusinessPlan): Busi
   return { field, direction: mode === "earliest" ? "asc" : "desc" };
 }
 
+/** Explicit direction phrases request the full ranked result unless they name a count. */
+export function requestsFullRanking(intent: string): boolean {
+  const text = normalizeErpQuestion(intent);
+  const direction = /\b(?:de mayor a menor|de menor a mayor|descendente|ascendente)\b/.test(text);
+  const explicitCount = /\b(?:top|ultim[oa]s?|primer[oa]s?|los|las)\s+\d{1,2}\b|\b\d{1,2}\s+(?:clientes?|proveedores?|facturas?|productos?|ordenes?|empleados?|registros?|tickets?)\b/.test(text);
+  return direction && !explicitCount;
+}
+
 export function requestedRankingDimension(intent: string, plan: BusinessPlan): string | undefined {
   if (!["lowest", "highest"].includes(requestedOrderMode(intent) ?? "")) return undefined;
   const text = normalizeErpQuestion(intent);

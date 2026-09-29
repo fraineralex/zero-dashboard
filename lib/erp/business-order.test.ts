@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-import { compareBusinessRows, requestedBusinessOrder, requestedOrderMode } from "./business-order";
-import { buildBusinessSpec, executeBusinessPlan, validateBusinessPlan, type BusinessPlan } from "./business-question";
+import { compareBusinessRows, requestedBusinessOrder, requestedOrderMode, requestsFullRanking } from "./business-order";
+import { buildBusinessSpec, executeBusinessPlan, planBusinessQuestion, validateBusinessPlan, type BusinessPlan } from "./business-question";
 import { validateBusinessRequest } from "./luna-business-planner";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
 import { demoErpProvider } from "./demo";
@@ -58,6 +58,20 @@ describe("explicit ordering is part of the query, before top-N selection", () =>
   ] as const)("interprets explicit direction '%s' without matching its endpoint words first", (phrase, mode, direction) => {
     expect(requestedOrderMode(`Margen bruto por producto ${phrase}`)).toBe(mode);
     expect(requestedBusinessOrder(`Margen bruto por producto ${phrase}`, invoices)).toEqual({ field: "amount", direction });
+  });
+  it("keeps a complete descending ranking when the user did not request a top-N", () => {
+    const intent = "¿Cuánto de las notas de crédito emitidas a cada cliente sigue sin consumirse, ordenado de mayor a menor?";
+    const plan = planBusinessQuestion(intent)!;
+    expect(plan).toMatchObject({ source: "creditNotes", groupBy: "customer", limit: 30, orderBy: { field: "remainingAmount", direction: "desc" } });
+    expect(plan.measures[0].field).toBe("remainingAmount");
+    expect(requestsFullRanking(intent)).toBe(true);
+    expect(requestsFullRanking("Muéstrame los 10 clientes con más facturación, de mayor a menor")).toBe(false);
+    expect(validateBusinessRequest({ ...plan, limit: 1 }, intent)).toContain("lista completa");
+    const spec = buildBusinessSpec(plan);
+    const rows = spec.elements.records.props.data as Record<string, unknown>[];
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows.map((row) => Number(row.remainingAmount))).toEqual(rows.map((row) => Number(row.remainingAmount)).toSorted((a, b) => b - a));
+    expect(requestFidelityIssue(intent, spec)).toBeNull();
   });
   it("rejects unavailable and pre-aggregation ordering fields", () => {
     expect(validateBusinessPlan({ ...invoices, orderBy: { field: "date", direction: "asc" } })).toContain("campo disponible");

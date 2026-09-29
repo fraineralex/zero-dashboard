@@ -186,6 +186,7 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
     measures: [{ field: "count", label: "Llegadas tarde" }], filters: [{ field: "status", value: "Tardanza" }],
     groupBy: "employee", seriesBy: "department", view: "table", limit: 30, title: "Llegadas tarde por empleado y departamento",
   };
+  if (requestedDimensions.length === 1 && ["highest", "lowest"].includes(requestedOrderMode(intent) ?? "") && sources.length === 1) return planCompositionalQuestion(intent);
   if (requestedDimensions.length > 1) {
     if (requestedMatrixView(intent)) return planCompositionalQuestion(intent);
     return null;
@@ -347,7 +348,7 @@ function planCompositionalQuestion(intent: string): BusinessPlan | null {
   const aggregation: BusinessPlan["measures"][number]["aggregation"] = /\b(?:promedio|media|average)\b/.test(text) ? "average" : /\b(?:unicos?|distintos?|diferentes?|unique)\b/.test(text) ? "distinctCount" : "sum";
   const measureBySource: Partial<Record<ErpCollection, string>> = {
     posTickets: /\b(?:cuantos?|numero|cantidad)\s+(?:de\s+)?tickets?\b/.test(text) ? "count" : "amount",
-    expenseEntries: "amount", creditNotes: /consumid|aplicad|utilizad/.test(text) ? "appliedAmount" : /disponible|restante|remanente/.test(text) ? "remainingAmount" : "amount",
+    expenseEntries: "amount", creditNotes: /sin consum|no consum|pendiente|disponible|restante|remanente/.test(text) ? "remainingAmount" : /consumid|aplicad|utilizad/.test(text) ? "appliedAmount" : "amount",
     payroll: /\bnet[oa]\b/.test(text) ? "net" : "gross", payrollCostAllocations: "amount", attendance: "count",
     stock: /\bcosto\b/.test(text) ? "unitCost" : /cuantos?|cantidad|sin stock|agotad/.test(text) ? "count" : "available",
     salesLines: /unidades?|cantidad|volumen/.test(text) ? "quantity" : "subtotal",
@@ -737,6 +738,10 @@ function emptySpec(plan: BusinessPlan, reason: string, scope: string): Dashboard
 export function businessFidelityIssue(intent: string, spec: DashboardSpec): string | null | undefined {
   const plan = planBusinessQuestion(intent);
   const marker = spec.state?.business as { plan?: BusinessPlan; today?: string } | undefined;
+  const normalizedIntent = normal(intent);
+  if (/\bausencias?\b/.test(normalizedIntent) && !demoErpProvider.list("attendance").some((row) => normalizeErpQuestion(String(row.status ?? "")) === "ausente")) {
+    return "No hay una fuente verificable de ausencias: las marcaciones disponibles no distinguen una falta de un día sin registro. Hace falta cruzar el calendario laboral o el módulo de ausencias.";
+  }
   const partitionIssue = accountingPieRequestIssue(marker?.plan, intent);
   if (partitionIssue) return partitionIssue;
   const marginIssue = grossMarginRequestIssue(marker?.plan, intent);

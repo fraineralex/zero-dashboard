@@ -32,14 +32,14 @@ export function parseErpIntent(intent: string): { collection: ErpCollection; cou
   let collection: ErpCollection | null = null;
   if (/nomina|salarios?|payroll|sueldos?|empleados?.*(?:pago|neto|bruto)/.test(text)) collection = "payroll";
   else if (/asistencia|marcaciones?|ponches?|tardanzas?|attendance/.test(text)) collection = "attendance";
-  else if (/inventario|existencias?|stock|almacen|productos?.*(?:disponib|reponer)/.test(text)) collection = "stock";
+  else if (/inventario|existencias?|stock|almacen|productos?.*(?:disponib|repon|reposici|minim)/.test(text)) collection = "stock";
   else if (/asientos? contables?|libro diario|movimientos? contables?|journal entries|general ledger/.test(text)) collection = "journalEntries";
   else if (/\b(?:facturas?|invoices?)\b|cuentas? por (?:cobrar|pagar)/.test(text) && !/\b(?:clientes?|usuarios?)\b.*\b(?:pagaron|facturaron|facturado)\b/.test(text)) collection = purchasing || /pagar/.test(text) ? "vendorBills" : "customerInvoices";
   else if (/(?:ordenes?|pedidos?|cotizaciones?)\s+(?:de\s+)?compras?|compras?.*(?:orden|pedido)|ordenes?.*proveedor|proveedor.*orden/.test(text)) collection = "purchaseOrders";
   else if (/(?:ordenes?|pedidos?)\s+(?:de\s+)?ventas?|ventas?.*(?:orden|pedido)/.test(text)) collection = "salesOrders";
   if (!collection) return null;
   const count = Math.max(1, Number(text.match(/\b(\d{1,2})\b/)?.[1] ?? 10));
-  const mode = /sin stock|sin existencias?|agotad|stock(?:\s*=\s*|\s+igual a\s+)0|inventario(?:\s*=\s*|\s+igual a\s+)0/.test(text) && collection === "stock" ? "zero" : /bajo|baja|reponer|minimum|low stock/.test(text) && collection === "stock" ? "low" : /mayores?|mas (?:altos?|grandes?|costosos?)|top|highest/.test(text) ? "largest" : /ultim|recient|recent|latest/.test(text) ? "latest" : "all";
+  const mode = /sin stock|sin existencias?|agotad|stock(?:\s*=\s*|\s+igual a\s+)0|inventario(?:\s*=\s*|\s+igual a\s+)0/.test(text) && collection === "stock" ? "zero" : /bajo|baja|repon|reposici|minim|minimum|low stock/.test(text) && collection === "stock" ? "low" : /mayores?|mas (?:altos?|grandes?|costosos?)|top|highest/.test(text) ? "largest" : /ultim|recient|recent|latest/.test(text) ? "latest" : "all";
   return { collection, count, mode };
 }
 
@@ -90,7 +90,7 @@ export function buildErpSpec(intent: string, provider: ErpReadProvider = demoErp
   if (!query) return null;
   let rows: ErpRecord[] = [...provider.list(query.collection)];
   if (query.mode === "zero") rows = rows.filter((row) => Number(row.available) === 0);
-  else if (query.mode === "low") rows = rows.filter((row) => Number(row.available) < Number(row.minimum)).sort((a, b) => Number(a.available) - Number(b.available));
+  else if (query.mode === "low") rows = rows.filter((row) => Number(row.available) < Number(row.minimum)).sort((a, b) => Number(a.available) - Number(b.available)).map((row) => ({ ...row, missingUnits: Number(row.minimum) - Number(row.available) }));
   else if (query.mode === "largest") rows.sort((a, b) => Number(b.amount ?? b.net ?? 0) - Number(a.amount ?? a.net ?? 0));
   else if (query.collection !== "stock" && query.collection !== "payroll") rows.sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)));
   rows = rows.slice(0, query.count);
@@ -98,8 +98,11 @@ export function buildErpSpec(intent: string, provider: ErpReadProvider = demoErp
   const title = query.mode === "zero" ? "Productos sin stock" : query.mode === "low" ? "Inventario para reponer" : query.mode === "largest" ? `${rows.length} ${labels[query.collection]} de mayor importe` : query.mode === "latest" ? `${masculine ? "Últimos" : "Últimas"} ${rows.length} ${labels[query.collection]}` : `${rows.length} ${labels[query.collection]}`;
   const amount = rows.reduce((sum, row) => sum + Number(row.amount ?? row.net ?? 0), 0);
   const hasAmount = columns[query.collection].some((column) => column.key === "amount" || column.key === "net");
+  const visibleColumns = query.collection === "stock" && query.mode === "low"
+    ? [...columns.stock, { key: "missingUnits", label: "Unidades faltantes" }]
+    : columns[query.collection];
   return { root: "root", state: { erp: { collection: query.collection, count: rows.length, mode: query.mode, source: "demo" } }, elements: {
     root: { type: "TableFocus", props: { title, subtitle: `Empresa demo · República Dominicana · ${demoMonthLabel().toLowerCase()}`, periodLabel: "Datos simulados" }, children: ["records"] },
-    records: { type: "DataTable", props: { title: labels[query.collection][0].toUpperCase() + labels[query.collection].slice(1), description: `${rows.length} registros · ${query.mode === "largest" ? "mayor importe primero" : query.mode === "low" ? "menor disponibilidad primero" : "más reciente primero"} · datos simulados`, data: rows, columns: columns[query.collection], span: "wide", currency: "DOP", ...(hasAmount ? { total: amount } : {}) }, children: [] },
+    records: { type: "DataTable", props: { title: labels[query.collection][0].toUpperCase() + labels[query.collection].slice(1), description: `${rows.length} registros · ${query.mode === "largest" ? "mayor importe primero" : query.mode === "low" ? "solo bajo mínimo · menor disponibilidad primero" : "más reciente primero"} · datos simulados`, data: rows, columns: visibleColumns, span: "wide", ...(hasAmount ? { currency: "DOP", total: amount } : {}) }, children: [] },
   } };
 }

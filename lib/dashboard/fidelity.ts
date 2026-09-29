@@ -137,6 +137,13 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
     const records = rows(table);
     if (metadata?.collection !== erp.collection || !table) return "La respuesta no corresponde al módulo ERP solicitado.";
     if (records.length !== (erp.mode === "low" ? records.length : erp.count)) return `Se solicitaron ${erp.count} registros y la vista muestra otra cantidad.`;
+    if (erp.collection === "stock" && erp.mode === "low") {
+      if (records.some((row) => typeof row.available !== "number" || typeof row.minimum !== "number" || row.available >= row.minimum)) return "La lista de reposición debe excluir productos que ya alcanzaron su mínimo.";
+      if (/faltan|faltante|reponer|reposici|minimo/.test(value)) {
+        const columns = table.props.columns as { key?: unknown; label?: unknown }[] | undefined;
+        if (!columns?.some((column) => column.key === "missingUnits" && /faltantes/i.test(String(column.label))) || records.some((row) => row.missingUnits !== Number(row.minimum) - Number(row.available))) return "Falta calcular las unidades necesarias para alcanzar el mínimo de cada producto.";
+      }
+    }
     if (/grafic[oa]|visualizacion/.test(value) && !Object.values(spec.elements).some((element) => ["PieChartCard", "BarChartCard", "LineChartCard", "AreaChartCard", "ComparisonChart"].includes(element.type))) return "Se pidió un gráfico, pero la vista solo muestra una tabla.";
     if (isPieChartQuestion(intent) && !Object.values(spec.elements).some((element) => element.type === "PieChartCard")) return "Se pidió un gráfico de tarta, pero la vista solo muestra registros.";
     if (/grafic[oa].*barras?|barras?.*grafic[oa]/.test(value) && !Object.values(spec.elements).some((element) => element.type === "BarChartCard")) return "Se pidió un gráfico de barras, pero la vista solo muestra registros.";

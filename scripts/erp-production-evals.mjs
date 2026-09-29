@@ -620,6 +620,43 @@ const scenarios = [
       assert(data.every((row) => Number.isFinite(Number(row.revenue)) && Number.isFinite(Number(row.customers)) && Number.isFinite(Number(row.churn))), "each monthly point must contain all three source-backed measures");
     },
   },
+  {
+    name: "replenishment table filters below-minimum stock and calculates shortage",
+    intent: "Tabla de productos que necesitan reposición: SKU, producto, almacén, unidades actuales y unidades faltantes para llegar al mínimo",
+    verify(spec) {
+      assert(spec.state?.erp?.collection === "stock" && spec.state?.erp?.mode === "low", "the request must select below-minimum inventory, not the full catalog");
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      const columns = table?.props.columns;
+      assert(Array.isArray(rows) && rows.length > 0 && rows.every((row) => Number(row.available) < Number(row.minimum)), "every row must actually need replenishment");
+      assert(Array.isArray(columns) && columns.some((column) => column.key === "missingUnits"), "the table must expose missing units");
+      assert(rows.every((row) => row.id && row.product && row.warehouse && Number(row.missingUnits) === Number(row.minimum) - Number(row.available)), "each row must identify SKU, product, warehouse, and exact shortage");
+    },
+  },
+  {
+    name: "unbounded credit-note ranking retains every customer and unconsumed balance",
+    intent: "¿Cuánto de las notas de crédito emitidas a cada cliente sigue sin consumirse, ordenado de mayor a menor?",
+    verify(spec) {
+      const plan = spec.state?.business?.plan;
+      assert(plan?.source === "creditNotes" && plan.groupBy === "customer" && plan.limit === 30, "the plan must rank customer balances without inventing a one-row limit");
+      assert(plan.measures?.some((measure) => measure.field === "remainingAmount") && plan.orderBy?.field === "remainingAmount" && plan.orderBy.direction === "desc", "the ranked measure must be unconsumed credit, descending");
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      assert(Array.isArray(rows) && rows.length > 1 && rows.every((row) => row.customer && Number.isFinite(Number(row.remainingAmount))), "the answer must identify and quantify more than one customer");
+      assert(rows.map((row) => Number(row.remainingAmount)).join(",") === [...rows].map((row) => Number(row.remainingAmount)).sort((a, b) => b - a).join(","), "customer balances must be ordered from largest to smallest");
+    },
+  },
+  {
+    name: "absence request is not silently answered with tardiness-only data",
+    intent: "Muéstrame ausencias y tardanzas por empleado esta semana, no como resumen, necesito los nombres",
+    verify(spec, events) {
+      const diagnostics = events.map((event) => event.diagnostics).filter(Boolean);
+      assert(diagnostics.some((item) => item.stopReason === "request-not-answerable"), "the app must mark absent attendance data as unanswerable");
+      const finding = findBlock(spec, "FindingCard");
+      assert(/ausencias/i.test(String(finding?.props.body)) && /calendario laboral/i.test(String(finding?.props.body)), "the explanation must say what source is missing");
+      assert(!findBlock(spec, "DataTable"), "do not present tardiness-only rows as an answer to absences plus tardiness");
+    },
+  },
 ];
 
 function assert(condition, message) {

@@ -40,6 +40,20 @@ describe("ERP request fidelity", () => {
     expect((result.elements.records.props.columns as { key: string }[]).map((column) => column.key)).toEqual(["id", "date", "supplier", "items", "amount", "status"]);
   });
 
+  it("filters replenishment requests and calculates exact missing units per SKU", () => {
+    const intent = "Tabla de productos que necesitan reposición: SKU, producto, almacén, unidades actuales y unidades faltantes para llegar al mínimo";
+    const result = buildErpSpec(intent)!;
+    const records = result.elements.records.props.data as Record<string, unknown>[];
+    const visibleColumns = result.elements.records.props.columns as { key: string; label: string }[];
+    expect(result.state?.erp).toMatchObject({ collection: "stock", mode: "low" });
+    expect(records).toHaveLength(8);
+    expect(records.every((row) => Number(row.available) < Number(row.minimum))).toBe(true);
+    expect(records.every((row) => row.missingUnits === Number(row.minimum) - Number(row.available))).toBe(true);
+    expect(visibleColumns.map((column) => column.key)).toContain("missingUnits");
+    expect(visibleColumns.map((column) => column.key)).toEqual(expect.arrayContaining(["id", "product", "warehouse", "available", "minimum"]));
+    expect(requestFidelityIssue(intent, result)).toBeNull();
+  });
+
   it("never accepts a customer table as an answer to supplier purchases", () => {
     const purchase = buildErpSpec("Últimas 10 órdenes de compra a proveedores")!;
     const sales = buildErpSpec("Últimas 10 órdenes de venta")!;

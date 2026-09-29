@@ -9,7 +9,7 @@ import { businessPlanDimensions, matchesBusinessFilters, requestedDateRange, req
 import { erpFields } from "@/lib/erp/query";
 import { requestedMatrixView } from "@/lib/erp/source-discovery";
 import { isPieChartQuestion, normalizeErpQuestion, requestedPieChartStyle } from "@/lib/erp/question-language";
-import { requestedBusinessOrder, requestedOrderMode, requestedRankingDimension } from "@/lib/erp/business-order";
+import { requestedBusinessOrder, requestedOrderMode, requestedRankingDimension, requestsFullRanking } from "@/lib/erp/business-order";
 import { isConditionalShareQuestion, isMeasureRatioQuestion, isPosSubsetQuestion, measureRatioRequestIssue } from "@/lib/erp/measure-ratio";
 import { isMeasureDifferenceQuestion, measureDifferenceRequestIssue } from "@/lib/erp/measure-difference";
 import { isInventoryValueQuestion, rowProductRequestIssue } from "@/lib/erp/row-product";
@@ -136,6 +136,7 @@ export function validateBusinessRequest(plan: BusinessPlan, intent: string): str
   if (/por (?:d[ií]a|fecha)/.test(text) && !dimensions.includes("date")) return "Falta agrupar por día.";
   const count = text.match(/\b(?:top|ultim[oa]s?|primer[oa]s?)\s+(\d{1,2})\s+(?:clientes?|tickets?|facturas?|registros?|productos?|proveedores?|ordenes?|empleados?|cajer[oa]s?)\b|\b(\d{1,2})\s+(?:clientes?|tickets?|facturas?|registros?|productos?|proveedores?|ordenes?|empleados?|cajer[oa]s?)\b/);
   if (count && plan.limit !== Number(count[1] ?? count[2])) return "La cantidad de registros no coincide con la pregunta.";
+  if (requestsFullRanking(intent) && plan.limit !== 30) return "La frase de orden solicita la lista completa hasta el máximo permitido, no un único resultado arbitrario.";
   if (/\b(?:promedio|media|average)\b/.test(text) && plan.measures[0].aggregation !== "average") return "La solicitud pide un promedio, no la suma de los importes.";
   if (/\b(?:unicos?|distintos?|diferentes?|unique)\b/.test(text) && (plan.derived ? plan.measures.some((measure) => measure.aggregation !== "distinctCount") : plan.measures[0].aggregation !== "distinctCount")) return "La solicitud pide contar entidades distintas en ambos operandos, no contar registros.";
   if (plan.derived && plan.measures.some((measure) => measure.aggregation === "distinctCount")) {
@@ -232,7 +233,7 @@ export async function planBusinessWithLuna(intent: string, signal: AbortSignal):
     const raw = { ...result.output.plan, relations: result.output.plan.relations?.length ? result.output.plan.relations : undefined };
     const fullMonth = requestedFullMonth(intent);
     const monthlySource = ["payrollRuns", "payrollCostLines", "payrollCostAllocations"].includes(raw.source);
-    const plan: BusinessPlan = { ...raw, chartStyle: raw.chartStyle ?? requestedPieChartStyle(intent), derived: raw.derived ?? undefined, orderBy: raw.orderBy ?? undefined, measures: raw.measures.map((measure) => ({ ...measure, as: measure.as ?? undefined, filters: measure.filters.length ? measure.filters : undefined, aggregation: measure.aggregation ?? undefined })), groupBy: raw.groupBy ?? undefined, seriesBy: raw.seriesBy ?? undefined, timeGrain: raw.timeGrain ?? undefined, dateRange: fullMonth && monthlySource ? undefined : requestedDateRange(intent) ?? raw.dateRange ?? undefined, timeRange: requestedTimeRange(intent) ?? raw.timeRange ?? undefined, ...(fullMonth && monthlySource ? { month: fullMonth, period: "all" as const } : {}) };
+    const plan: BusinessPlan = { ...raw, limit: requestsFullRanking(intent) ? 30 : raw.limit, chartStyle: raw.chartStyle ?? requestedPieChartStyle(intent), derived: raw.derived ?? undefined, orderBy: raw.orderBy ?? undefined, measures: raw.measures.map((measure) => ({ ...measure, as: measure.as ?? undefined, filters: measure.filters.length ? measure.filters : undefined, aggregation: measure.aggregation ?? undefined })), groupBy: raw.groupBy ?? undefined, seriesBy: raw.seriesBy ?? undefined, timeGrain: raw.timeGrain ?? undefined, dateRange: fullMonth && monthlySource ? undefined : requestedDateRange(intent) ?? raw.dateRange ?? undefined, timeRange: requestedTimeRange(intent) ?? raw.timeRange ?? undefined, ...(fullMonth && monthlySource ? { month: fullMonth, period: "all" as const } : {}) };
     if (plan.dateRange) plan.period = "all";
     const scopedPlan = resolveScatterPlan(resolveSalesProfitabilityPlan(resolveBusinessCalendarFilters(plan, intent), intent), intent);
     const issue = validateBusinessRequest(scopedPlan, intent);
