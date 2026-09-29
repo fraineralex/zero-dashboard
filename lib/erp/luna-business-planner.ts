@@ -132,7 +132,9 @@ export function validateBusinessRequest(plan: BusinessPlan, intent: string): str
   if (monthlyDepartment && /\bbrut[oa]\b/.test(text) && !plan.filters?.some((filter) => filter.field === "basis" && filter.value === "Remuneración bruta")) return "La nómina bruta por departamento debe excluir aportes patronales.";
   if (/\b(?:lineas?|tendencia|evolucion)\b/.test(text) && plan.view !== "line") return "Se pidió una evolución temporal.";
   if (/\b(?:barras?|bar chart)\b/.test(text) && plan.view !== "bar") return "Se pidió un gráfico de barras.";
-  if (!matrixView && /\b(?:tabla|lista|listado)\b/.test(text) && plan.view !== "table") return "Se pidió una tabla de registros.";
+  const requestsChart = requestedScatterView(intent) || isPieChartQuestion(intent) || /\b(?:grafico|chart|barras?|lineas?)\b/.test(text);
+  const tableIsSupplemental = requestsChart && /\b(?:con|incluye|junto|ademas)\b.{0,50}\b(?:tabla|lista|listado)\b/.test(text);
+  if (!matrixView && /\b(?:tabla|lista|listado)\b/.test(text) && plan.view !== "table" && !tableIsSupplemental) return "Se pidió una tabla de registros.";
   if (/por (?:d[ií]a|fecha)/.test(text) && !dimensions.includes("date")) return "Falta agrupar por día.";
   const count = text.match(/\b(?:top|ultim[oa]s?|primer[oa]s?)\s+(\d{1,2})\s+(?:clientes?|tickets?|facturas?|registros?|productos?|proveedores?|ordenes?|empleados?|cajer[oa]s?)\b|\b(\d{1,2})\s+(?:clientes?|tickets?|facturas?|registros?|productos?|proveedores?|ordenes?|empleados?|cajer[oa]s?)\b/);
   if (count && plan.limit !== Number(count[1] ?? count[2])) return "La cantidad de registros no coincide con la pregunta.";

@@ -265,6 +265,23 @@ const scenarios = [
     },
   },
   {
+    name: "product quantity versus gross profit scatter keeps both axes and identities",
+    intent: "Explora el margen bruto por producto: relaciona las unidades vendidas con la utilidad de cada producto en un diagrama de dispersión interactivo, con una tabla para identificar cada producto",
+    verify(spec) {
+      const plan = spec.state?.business?.plan;
+      assert(plan?.source === "salesLines" && plan.groupBy === "product" && plan.view === "scatter", "the requested product scatter must use sales lines grouped by product");
+      assert(plan.measures.map((measure) => measure.field).join(",") === "quantity,grossProfit" && !plan.derived, "quantity and calculated gross profit must remain separate axes, not a percentage ratio");
+      const chart = findBlock(spec, "ScatterChartCard");
+      const points = chart?.props.data;
+      assert(Array.isArray(points) && points.length > 0 && points.every((point) => point.name && Number.isFinite(point.x) && Number.isFinite(point.y)), "every plotted point must retain an identified product and numeric coordinates");
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      const columns = table?.props.columns;
+      assert(Array.isArray(rows) && rows.length === points.length && rows.every((row) => row.product && Number.isFinite(Number(row.quantity)) && Number.isFinite(Number(row.grossProfit))), "the audit table must identify each product with units and utility");
+      assert(Array.isArray(columns) && columns.some((column) => column.key === "grossProfit"), "the table must show the derived gross profit used by the scatter");
+    },
+  },
+  {
     name: "latest 10 customer invoices with identities and amounts",
     intent: "Muéstrame los 10 últimos usuarios que facturaron con sus nombres y monto",
     verify(spec, events) {

@@ -14,7 +14,7 @@ export function scatterRequestIssue(plan: BusinessPlan | undefined, intent: stri
   if (plan.limit !== requestedScatterLimit(intent)) return "No se puede añadir un límite de entidades no solicitado a la dispersión.";
   const text = normalizeErpQuestion(intent);
   const meanings: Partial<Record<BusinessPlan["source"], [RegExp, string][]>> = {
-    salesLines: [[/unidades|cantidad|volumen/, "quantity"], [/ingresos|ventas|importe|facturacion/, "subtotal"]],
+    salesLines: [[/unidades|cantidad|volumen/, "quantity"], [/utilidad|ganancia|margen|rentabilidad|gross profit/, "grossProfit"], [/ingresos|ventas|importe|facturacion/, "subtotal"]],
     stock: [[/existencias|disponible|stock/, "available"], [/costo unitario/, "unitCost"], [/minimo/, "minimum"]],
     payroll: [[/bruto/, "gross"], [/descuentos|deducciones/, "deductions"], [/neto/, "net"]],
   };

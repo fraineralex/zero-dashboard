@@ -2,6 +2,7 @@ import type { BusinessPlan } from "./business-question";
 import type { ErpRecord } from "./demo";
 import { normalizeErpQuestion } from "./question-language";
 import { requestedBusinessOrder } from "./business-order";
+import { requestedScatterView } from "./scatter";
 
 export const salesFinancialFields = ["unitCostAtSale", "costOfSales", "grossProfit"];
 export const grossMarginDisclosure = "Utilidad bruta de líneas vendidas · costo histórico por línea · excluye gastos operativos e impuestos · datos simulados";
@@ -13,7 +14,10 @@ export function isGrossMarginQuestion(intent: string): boolean {
 
 export function isGrossMarginPercentage(intent: string): boolean {
   const text = normalizeErpQuestion(intent);
-  return isGrossMarginQuestion(intent) && (/porcent|%|tasa/.test(text) || /margen|rentab(?:ilidad|le)/.test(text) && !/pesos|rd\$|importe|monto|dinero/.test(text));
+  if (!isGrossMarginQuestion(intent)) return false;
+  if (/porcent|%|tasa/.test(text)) return true;
+  if (/\b(?:utilidad|ganancia|pesos|importe|monto|dinero)\b|rd\$/.test(text)) return false;
+  return /margen|rentab(?:ilidad|le)/.test(text);
 }
 
 function requestedProductCount(intent: string): number | undefined {
@@ -25,6 +29,23 @@ function requestedProductCount(intent: string): number | undefined {
 export function resolveSalesProfitabilityPlan(plan: BusinessPlan, intent: string): BusinessPlan {
   if (!isGrossMarginQuestion(intent) || plan.source !== "salesLines" || /\bnet[oa]\b|operativ[oa]|despues de impuestos/.test(normalizeErpQuestion(intent))) return plan;
   const percentage = isGrossMarginPercentage(intent);
+  const text = normalizeErpQuestion(intent);
+  const quantityAndProfitScatter = requestedScatterView(intent) && plan.view === "scatter" && !percentage
+    && /unidades|cantidad|volumen/.test(text) && /\b(?:utilidad|ganancia|margen|rentabilidad)\b/.test(text);
+  if (quantityAndProfitScatter) {
+    const quantity = plan.measures.find((measure) => measure.field === "quantity") ?? { field: "quantity", label: "Unidades vendidas", aggregation: "sum" as const };
+    const profit = { field: "grossProfit", label: "Utilidad bruta", aggregation: "sum" as const };
+    const explicitX = text.match(/eje x\b([^]*?)(?=eje y\b|$)/)?.[1] ?? "";
+    const explicitY = text.match(/eje y\b([^]*?)(?=eje x\b|$)/)?.[1] ?? "";
+    const axisField = (axis: string) => /unidades|cantidad|volumen/.test(axis) ? "quantity" : /utilidad|ganancia|margen|rentabilidad/.test(axis) ? "grossProfit" : undefined;
+    const xField = axisField(explicitX);
+    const yField = axisField(explicitY);
+    const measures = xField && yField && xField !== yField
+      ? [xField === "quantity" ? quantity : profit, yField === "quantity" ? quantity : profit]
+      : [quantity, profit];
+    const order = requestedBusinessOrder(intent, plan);
+    return { ...plan, measures, derived: undefined, groupBy: plan.groupBy ?? "product", limit: requestedProductCount(intent) ?? 30, ...(order ? { orderBy: order } : {}) };
+  }
   const resolved: BusinessPlan = { ...plan,
     measures: [{ field: "grossProfit", label: "Utilidad bruta", aggregation: "sum" }, ...(percentage ? [{ field: "subtotal", label: "Ventas", aggregation: "sum" as const }] : [])],
     derived: percentage ? { kind: "ratioPercent", numerator: "grossProfit", denominator: "subtotal", label: "Margen bruto (%)" } : undefined,
@@ -56,6 +77,6 @@ export function grossMarginRequestIssue(plan: BusinessPlan | undefined, intent: 
   const field = (key: string) => plan.measures.find((measure) => (measure.as ?? measure.field) === key)?.field;
   if (isGrossMarginPercentage(intent)) {
     if (plan.derived?.kind !== "ratioPercent" || field(plan.derived.numerator) !== "grossProfit" || field(plan.derived.denominator) !== "subtotal") return "El porcentaje de margen bruto requiere utilidad bruta ÷ ventas × 100, no costo ÷ ventas ni promedio de porcentajes.";
-  } else if (plan.derived ? plan.derived.kind !== "difference" || field(plan.derived.numerator) !== "subtotal" || field(plan.derived.denominator) !== "costOfSales" : plan.measures[0]?.field !== "grossProfit") return "Falta la utilidad bruta solicitada: ventas menos costo de las mismas líneas.";
+  } else if (plan.view === "scatter" ? field("grossProfit") !== "grossProfit" : plan.derived ? plan.derived.kind !== "difference" || field(plan.derived.numerator) !== "subtotal" || field(plan.derived.denominator) !== "costOfSales" : plan.measures[0]?.field !== "grossProfit") return "Falta la utilidad bruta solicitada: ventas menos costo de las mismas líneas.";
   return null;
 }

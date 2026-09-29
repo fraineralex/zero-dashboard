@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-import { calculateSalesFinancials, grossMarginRequestIssue, isGrossMarginQuestion, resolveSalesProfitabilityPlan } from "./sales-financials";
+import { calculateSalesFinancials, grossMarginRequestIssue, isGrossMarginPercentage, isGrossMarginQuestion, resolveSalesProfitabilityPlan } from "./sales-financials";
+import { scatterRequestIssue } from "./scatter";
 import { buildBusinessSpec, executeBusinessPlan, planBusinessQuestion, validateBusinessPlan, type BusinessPlan } from "./business-question";
 import { validateBusinessRequest } from "./luna-business-planner";
 import { discoverBusinessSources } from "./source-discovery";
@@ -101,6 +102,30 @@ describe("dynamic sales profitability uses historical row costs and truthful fin
     expect(resolveSalesProfitabilityPlan(wrong, "Utilidad neta de ventas")).toBe(wrong);
     expect(resolveSalesProfitabilityPlan({ ...wrong, source: "stock" }, intent).source).toBe("stock");
     expect(resolveSalesProfitabilityPlan(percent, "Utilidad bruta de ventas en pesos").derived).toBeUndefined();
+  });
+  it("keeps quantity and gross profit as separate scatter axes with an auditable product table", () => {
+    const intent = "Explora el margen bruto por producto: relaciona las unidades vendidas con la utilidad de cada producto en un diagrama de dispersión interactivo, con una tabla para identificar cada producto";
+    const generated: BusinessPlan = { ...base, measures: [{ field: "quantity", label: "Unidades vendidas" }, { field: "subtotal", label: "Utilidad" }], view: "scatter" };
+    const resolved = resolveSalesProfitabilityPlan(generated, intent);
+    expect(isGrossMarginPercentage(intent)).toBe(false);
+    expect(resolved.measures.map((measure) => measure.field)).toEqual(["quantity", "grossProfit"]);
+    expect(resolved.derived).toBeUndefined();
+    expect(validateBusinessRequest(resolved, intent)).toBeNull();
+    expect(scatterRequestIssue(resolved, intent)).toBeNull();
+
+    const spec = buildBusinessSpec(resolved);
+    const points = spec.elements.chart.props.data as { name: string; x: number; y: number }[];
+    const grouped = executeBusinessPlan(resolved).grouped;
+    expect(spec.elements.chart.type).toBe("ScatterChartCard");
+    expect(points.every((point) => {
+      const source = grouped.find((row) => row.product === point.name);
+      return source && point.x === source.quantity && point.y === source.grossProfit;
+    })).toBe(true);
+    expect(spec.elements.records.props.identityKey).toBe("product");
+    expect((spec.elements.records.props.columns as { key: string }[]).map((column) => column.key)).toContain("grossProfit");
+    expect(dashboardCatalog.validate(spec).success).toBe(true);
+    expect(validateCanvasDesign(spec)).toBeNull();
+    expect(requestFidelityIssue(intent, spec)).toBeNull();
   });
   it("shows all product margins by default but preserves an explicitly requested product count", () => {
     const intent = "Muestra el margen bruto por producto de este mes, ordenado de mayor a menor, en una tabla";

@@ -46,6 +46,9 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
   const multiIssue = multiBusinessFidelityIssue(intent, spec);
   if (multiIssue !== undefined) return multiIssue;
   const value = normalize(intent);
+  const requestsChart = requestedScatterView(intent) || isPieChartQuestion(intent) || /\b(?:grafico|chart|barras?|lineas?)\b/.test(value);
+  const tableIsSupplemental = requestsChart && /\b(?:con|incluye|junto|ademas)\b.{0,50}\b(?:tabla|lista|listado)\b/.test(value);
+  if (tableIsSupplemental && !Object.values(spec.elements).some((element) => element.type === "DataTable")) return "Se pidió una tabla de respaldo además del gráfico, pero no se incluyó.";
   const asksCohortExplorer = /(?:retencion|retention|churn|abandono)/.test(value)
     && /(?:cada cliente|por cliente|individual|each customer|per customer|customer.*trend|tendencia.*cliente)/.test(value)
     && [/(?:cohort|cohorte|signup|registro|alta)/, /plan/, /(?:country|pais)/].filter((pattern) => pattern.test(value)).length >= 2;
