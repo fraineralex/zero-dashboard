@@ -28,6 +28,8 @@ estaban contemplados. Se corrigieron los patrones y se incorporaron ambas
 variantes. Tras desplegar, las 28 evaluaciones de producción pasaron y la
 suite local quedó en 339/339.
 
+La siguiente evaluación comprobó “Qué porcentaje de mis costos mensuales se va en nómina y qué porcentaje en gastos operativos? Muéstralo como gráfico de tarta”. La expresión “costos mensuales ... y ...” se interpretaba erróneamente como una evolución de varios meses y rechazaba el gráfico por falta de datos alineados. Se acotó la detección de evolución mensual a señales explícitas de serie temporal y se añadió una composición de dos porciones para las participaciones de nómina y gastos operativos. La regresión específica pasó en producción; la batería completa quedó en 29/29 y la suite local en 341/341.
+
 Esto verifica los fallos observados, no cobertura universal. Siguen vigentes
 los límites de los puntos 1–6 siguientes, en especial que no hay una conexión
 real a Odoo ni almacenamiento compartido de recetas.
