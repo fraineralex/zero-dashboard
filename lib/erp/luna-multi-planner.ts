@@ -2,10 +2,9 @@ import "server-only";
 
 import { generateText, Output } from "ai";
 import { z } from "zod";
-import { demoErpProvider, type ErpCollection } from "@/lib/erp/demo";
+import { demoErpProvider, type ErpCollection, type ErpReadProvider } from "@/lib/erp/demo";
 import { comparableMoneyFields, requestedBusinessCalculation, requestedBusinessRatio, requestedComparisonMonth, requestedComparisonRange, requestedMultiView, requestedSharedDimension, validateMultiBusinessPlan, wantsCategories, type MultiBusinessPlan } from "@/lib/erp/multi-business";
-import { erpFields } from "@/lib/erp/query";
-import { sourceDescriptions } from "@/lib/erp/source-discovery";
+import { buildErpProviderCatalog } from "@/lib/erp/provider-catalog";
 import { requestedComparisonCalendar } from "./comparison-calendar";
 import { requestedPieChartStyle } from "./question-language";
 
@@ -22,21 +21,28 @@ const schema = (allowCategories: boolean, calculation: boolean) => z.object({
 });
 
 /** The model chooses only a declarative plan. Source access, math and UI stay on the server. */
-export async function planMultiBusinessWithLuna(intent: string, signal: AbortSignal): Promise<MultiBusinessPlan> {
+export async function planMultiBusinessWithLuna(intent: string, signal: AbortSignal, provider: ErpReadProvider = demoErpProvider): Promise<MultiBusinessPlan> {
   const calendar = requestedComparisonCalendar(intent);
   const range = calendar ? undefined : requestedComparisonRange(intent);
   const month = calendar?.to.slice(0, 7) ?? range?.to ?? requestedComparisonMonth(intent);
   const calculation = requestedBusinessCalculation(intent);
   const sharedDimension = requestedSharedDimension(intent);
   if (!month) throw new Error("Las fuentes disponibles no permiten alinear esa comparación a un intervalo mensual.");
-  const catalog = Object.entries(comparableMoneyFields).map(([source, fields]) => ({
-    source, description: sourceDescriptions[source as ErpCollection], measures: fields,
-    dimensions: erpFields[source as ErpCollection].dimensions,
-    temporalPrecision: erpFields[source as ErpCollection].dimensions.includes("date") ? "dated transactions: daily, weekly or monthly" : "monthly only: never distribute over days or weeks",
-    filters: Object.fromEntries(["category", "status", "paymentMethod", "type"]
-      .filter((field) => erpFields[source as ErpCollection].dimensions.includes(field))
-      .map((field) => [field, [...new Set(demoErpProvider.list(source as ErpCollection).map((row) => String(row[field] ?? "")))].slice(0, 15)])),
-  }));
+  const moneySources = Object.keys(comparableMoneyFields) as ErpCollection[];
+  const providerCatalog = new Map(buildErpProviderCatalog(provider, moneySources).map((entry) => [entry.source, entry]));
+  const catalog = moneySources.map((source) => {
+    const entry = providerCatalog.get(source)!;
+    return {
+      ...entry,
+      measures: comparableMoneyFields[source] ?? [],
+      temporalPrecision: entry.temporalPrecision === "daily-or-finer" ? "dated transactions: daily, weekly or monthly"
+        : entry.temporalPrecision === "monthly-only" ? "monthly only: never distribute over days or weeks"
+          : "undated: cannot be distributed over a calendar",
+      filters: Object.fromEntries(["category", "status", "paymentMethod", "type"]
+        .filter((field) => field in entry.values)
+        .map((field) => [field, entry.values[field]])),
+    };
+  });
   let feedback = "";
   for (let attempt = 0; attempt < 2; attempt++) {
     const result = await generateText({
@@ -53,7 +59,7 @@ export async function planMultiBusinessWithLuna(intent: string, signal: AbortSig
       prompt: JSON.stringify({ request: intent, month, range, calendar, calculationContract: calculation, requestedRatio: calculation ? null : requestedBusinessRatio(intent), requestedView: requestedMultiView(intent), requestedSharedDimension: sharedDimension ?? null,
         dailyWeeklyContract: "When calendar is provided, the SERVER supports exact DAILY or WEEKLY alignment across transaction sources with a date field. Select the requested monetary metrics; use line for líneas, bar for barras, table for tabla. groupBy=null because the server owns calendar buckets. Weekly labels start Monday and queries are clipped to the exact requested dates. Formulas and ratios are computed separately in each bucket; missing values stay null. NEVER prorate payrollRuns/payrollCostLines monthly totals to days/weeks. Ventas POS means only posTickets.amount, not an extra salesOrders metric. No shared physical table or prepared view is required.",
         temporalContract: "When range is provided, the server supports monthly line, bar and table views across sources. Do not groupBy period: the server aligns every month. Derived ratioPercent and formula are supported and evaluated independently in EVERY monthly bucket. Never reuse one month's percentage for the whole range. Missing operands and zero denominators produce null/gaps with explicit evidence, never fake zero. Source identity, requested signs, fraction direction and units must remain unchanged. Category or shared-entity detail can use groupBy only for non-derived comparisons; do not claim a current snapshot is a monthly flow.",
-        compositionContract: "The renderer SUPPORTS pie, donut, bar and table across sources. A tarta/pie of OPERATING EXPENSES AND PAYROLL COSTS is representable: select expenseEntries.amount and payrollCostLines.amount, groupBy=category for BOTH when the request names categories/components/rubros/desglose. The server queries and expands every category; do not enumerate filters or omit a source. Without categorical detail, expenseEntries.amount plus payrollRuns.employerCost are two disjoint parts of the selected cost pool. Never include payrollRuns total alongside payrollCostLines components, gross together with employerCost, nor employer tax payments alongside accrued payroll cost: those overlap or use incompatible accounting bases. Do not use pie for sales/purchases/cash/invoices as if they were operating cost parts. Explicit tabla/lista requires view=table and no chart; bars require bar. For anillo/rosquilla/donut/dona set view=pie and chartStyle=donut; other pie requests keep chartStyle=null. For other comparisons retain each module definition without summing unrelated measures. groupBy=null unless categorical detail was requested. Filters select only named subsets, not arbitrary categories. This catalog contains all operational expenses and five additive payroll categories, so never reject their composition for lacking a single physical table.",
+        compositionContract: "The renderer SUPPORTS pie, donut, bar and table across sources. A tarta/pie of OPERATING EXPENSES AND PAYROLL COSTS is representable: select expenseEntries.amount and payrollCostLines.amount, groupBy=category for BOTH when the request names categories/components/rubros/desglose. The server queries and expands every category exposed by both sources; do not enumerate filters or omit a source. Category values in the catalog are examples/available filters, not a closed list of payroll components. Without categorical detail, expenseEntries.amount plus payrollRuns.employerCost are two disjoint parts of the selected cost pool. Never include payrollRuns total alongside payrollCostLines components, gross together with employerCost, nor employer tax payments alongside accrued payroll cost: those overlap or use incompatible accounting bases. Do not use pie for sales/purchases/cash/invoices as if they were operating cost parts. Explicit tabla/lista requires view=table and no chart; bars require bar. For anillo/rosquilla/donut/dona set view=pie and chartStyle=donut; other pie requests keep chartStyle=null. For other comparisons retain each module definition without summing unrelated measures. groupBy=null unless categorical detail was requested. Filters select only named subsets and must match real category values exposed by the source. Never reject composition just because categories were not individually prewritten into the prompt.",
         catalog, ...(feedback ? { previousPlanRejectedBecause: feedback } : {}) }),
     });
     if (!result.output.answerable || !result.output.plan) {
@@ -63,7 +69,7 @@ export async function planMultiBusinessWithLuna(intent: string, signal: AbortSig
     const rawDerived = result.output.plan.derived;
     const derived = rawDerived?.kind === "formula" ? { ...rawDerived, denominator: rawDerived.denominator ?? undefined } : rawDerived;
     const plan: MultiBusinessPlan = { month, ...(range ? { range } : {}), ...(calendar ? { calendar } : {}), view: result.output.plan.view, chartStyle: result.output.plan.chartStyle ?? requestedPieChartStyle(intent), metrics: result.output.plan.metrics.map((metric) => ({ ...metric, groupBy: metric.groupBy ?? undefined, source: metric.source as ErpCollection, ...(metric.source === "vendorBills" && metric.filters.some((filter) => filter.field === "status" && filter.value === "Pendiente") && /saldo|cuentas? por pagar|facturas? pendientes?/.test(intent.toLowerCase()) ? { period: "snapshot" as const } : {}) })), ...(derived ? { derived } : {}), title: result.output.plan.title };
-    const issue = validateMultiBusinessPlan(plan, intent);
+    const issue = validateMultiBusinessPlan(plan, intent, provider);
     if (!issue) return plan;
     feedback = issue;
   }

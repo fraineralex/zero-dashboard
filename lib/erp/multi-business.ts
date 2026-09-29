@@ -264,7 +264,16 @@ export function requestedComparisonRange(intent: string, today = demoToday): Mul
   return range;
 }
 
-export const wantsCategories = (intent: string) => /categorias?|componentes?|rubros?|partidas?|desglos|salarios?.*comisiones?|comisiones?.*horas? extras?/.test(normalizeErpQuestion(intent));
+export function wantsCategories(intent: string): boolean {
+  const text = normalizeErpQuestion(intent);
+  if (/categorias?|componentes?|rubros?|partidas?|desglos|salarios?.*comisiones?|comisiones?.*horas? extras?/.test(text)) return true;
+
+  // A user can name the payroll slices directly without saying "breakdown" or
+  // "categories". Keep these terms scoped to payroll so a mention of taxes or
+  // bonuses elsewhere does not turn an unrelated comparison into a category view.
+  const namedPayrollSlices = text.match(/\b(?:salarios? base|sueldos? base|comisiones?|horas? extras?|tss|infotep|impuestos? patronales?|aportes? patronales?|bonos?|incentivos?)\b/g) ?? [];
+  return payrollCostMention(text) && namedPayrollSlices.length >= 2;
+}
 
 /** Fully specified cost composition can be planned without asking a model to guess its sources or grouping. */
 export function deterministicCostCompositionPlan(intent: string): MultiBusinessPlan | null {
@@ -314,15 +323,20 @@ export function deterministicCostCompositionPlan(intent: string): MultiBusinessP
   return validateMultiBusinessPlan(plan, intent) ? null : plan;
 }
 
-/** Recognized additive cost components. Shared atoms reveal overlaps across physical models. */
-function costAtoms(metric: MultiBusinessMetric, provider: ErpReadProvider): Set<string> | null {
+/** Source-backed cost atoms reveal overlaps across physical models without hard-coding payroll categories. */
+function costAtoms(metric: MultiBusinessMetric, provider: ErpReadProvider, month: string): Set<string> | null {
   if (metric.source === "expenseEntries") return new Set(provider.list(metric.source).filter((row) => metric.filters.every((filter) => row[filter.field] === filter.value)).map((row) => `expense:${row.id}`));
-  const categories: Record<string, string[]> = {
-    employerCost: ["Salario base", "Comisiones", "Horas extra", "TSS patronal", "INFOTEP patronal"],
-    gross: ["Salario base", "Comisiones", "Horas extra"], employerTaxes: ["TSS patronal", "INFOTEP patronal"], tssEmployer: ["TSS patronal"], infotepEmployer: ["INFOTEP patronal"],
-  };
-  if (metric.source === "payrollRuns" && categories[metric.field]) return new Set(categories[metric.field].map((category) => `payroll:${category}`));
-  if (metric.source === "payrollCostLines") return new Set(provider.list(metric.source).filter((row) => metric.filters.every((filter) => row[filter.field] === filter.value)).map((row) => `payroll:${row.category}`));
+  const lines = provider.list("payrollCostLines").filter((row) => row.period === month);
+  if (metric.source === "payrollRuns") {
+    const relevant = metric.field === "employerCost" ? lines
+      : metric.field === "gross" ? lines.filter((row) => row.basis === "Remuneración bruta")
+        : metric.field === "employerTaxes" ? lines.filter((row) => row.basis === "Aporte empresa")
+          : metric.field === "tssEmployer" ? lines.filter((row) => /tss/i.test(String(row.category)))
+            : metric.field === "infotepEmployer" ? lines.filter((row) => /infotep/i.test(String(row.category)))
+              : null;
+    return relevant ? new Set(relevant.map((row) => `payroll:${row.category}`)) : null;
+  }
+  if (metric.source === "payrollCostLines") return new Set(lines.filter((row) => metric.filters.every((filter) => row[filter.field] === filter.value)).map((row) => `payroll:${row.category}`));
   return null;
 }
 
@@ -406,7 +420,7 @@ export function validateMultiBusinessPlan(plan: MultiBusinessPlan, intent: strin
   if (view === "pie") {
     const occupied = new Set<string>();
     for (const metric of plan.metrics) {
-      const atoms = costAtoms(metric, provider);
+      const atoms = costAtoms(metric, provider, plan.month);
       if (!atoms) return "Una tarta de costos necesita partes de la misma base: gastos operativos y costo de nómina, no ventas, cobros ni impuestos pagados.";
       if ([...atoms].some((atom) => occupied.has(atom))) return "La tarta duplicaría costos presentes en más de una medida.";
       for (const atom of atoms) occupied.add(atom);
@@ -590,7 +604,7 @@ export function buildMultiBusinessSpec(plan: MultiBusinessPlan, intent: string, 
   if (plan.range || plan.calendar) return buildMonthlySpec(plan, provider, today);
   if (plan.metrics[0].groupBy && plan.metrics[0].groupBy !== "category") return buildSharedDimensionSpec(plan, provider, today);
   const rows = computedRows(plan, provider, today).map((row) => ({ ...row, value: Number(row.value) }));
-  if (plan.view === "pie" && (rows.length > 12 || rows.some((row) => row.value < 0) || rows.reduce((sum, row) => sum + row.value, 0) <= 0)) throw new Error("La tarta requiere hasta 12 categorías, importes no negativos y un total positivo.");
+  if (plan.view === "pie" && (rows.some((row) => row.value < 0) || rows.reduce((sum, row) => sum + row.value, 0) <= 0)) throw new Error("La tarta requiere importes no negativos y un total positivo.");
   if (rows.some((row) => !row.records)) throw new Error("Una de las medidas no tiene registros en el mismo mes; no se sustituyó por otro período.");
   const ratioPlan = plan.derived?.kind === "ratioPercent" ? plan.derived : undefined;
   const numerator = ratioPlan ? rows[ratioPlan.numerator] : null;
@@ -600,12 +614,23 @@ export function buildMultiBusinessSpec(plan: MultiBusinessPlan, intent: string, 
   const showChart = plan.view !== "table" && (!plan.derived || /grafic|barras?|visualiza/.test(normalizeErpQuestion(intent)));
   const composition = plan.view === "pie";
   const total = rows.reduce((sum, row) => sum + row.value, 0);
+  const chartRows = composition && rows.length > 12
+    ? (() => {
+      const ranked = [...rows].sort((left, right) => right.value - left.value);
+      const visible = ranked.slice(0, 11).map(({ name, value }) => ({ name, value }));
+      const remaining = ranked.slice(11);
+      return [...visible, { name: `Otros (${remaining.length} categorías)`, value: remaining.reduce((sum, row) => sum + row.value, 0) }];
+    })()
+    : rows;
+  const chartDescription = rows.length > 12
+    ? `Gastos operativos y nómina del mismo mes · ${rows.length} categorías; los rubros restantes se agrupan en “Otros” · detalle completo en la tabla · datos simulados`
+    : "Gastos operativos y nómina del mismo mes · categorías sin duplicar · datos simulados";
   const month = plan.month;
   const element = (type: string, props: Record<string, unknown>): DashboardElement => ({ type, props, children: [] });
   return { root: "root", state: { multiBusiness: { plan, source: "demo", today } }, elements: {
     root: { type: "AnalysisGrid", props: { title: plan.title, subtitle: `${month} · importes en RD$ de fuentes distintas · datos simulados`, periodLabel: month }, children: [...(plan.derived ? ["ratio"] : []), ...(showChart ? ["chart"] : []), "records"] },
     ...(numerator && denominator ? { ratio: element("MetricCard", { label: `${numerator.name} como proporción de ${denominator.name.toLowerCase()}`, value: `${(numerator.value / denominator.value * 100).toFixed(2)}%`, tone: "neutral", helper: `${new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(numerator.value)} ÷ ${new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(denominator.value)} × 100`, span: "wide" }) } : {}),
-    ...(showChart ? { chart: composition ? element("PieChartCard", { title: "Composición de los costos solicitados", description: "Gastos operativos y nómina del mismo mes · categorías sin duplicar · datos simulados", data: rows, nameKey: "name", valueKey: "value", chartStyle: plan.chartStyle, format: "dop", unitLabel: "Total de costos seleccionados", span: "wide" }) : element("BarChartCard", { title: "Comparación entre áreas", description: "Mismo mes y moneda; cada barra conserva su definición contable. No son partes de un único total.", data: rows, xKey: "name", series: [{ key: "value", label: "Importe", format: "dop" }], format: "dop", horizontal: true, span: "wide" }) } : {}),
+    ...(showChart ? { chart: composition ? element("PieChartCard", { title: "Composición de los costos solicitados", description: chartDescription, data: chartRows, nameKey: "name", valueKey: "value", chartStyle: plan.chartStyle, format: "dop", unitLabel: "Total de costos seleccionados", span: "wide" }) : element("BarChartCard", { title: "Comparación entre áreas", description: "Mismo mes y moneda; cada barra conserva su definición contable. No son partes de un único total.", data: rows, xKey: "name", series: [{ key: "value", label: "Importe", format: "dop" }], format: "dop", horizontal: true, span: "wide" }) } : {}),
     records: element("DataTable", { title: "Base de cada medida", description: "Origen, definición y número de registros usados para cada importe", data: composition ? evidence.map((row) => ({ ...row, share: row.value / total * 100 })) : evidence, columns: [...(plan.derived ? [{ key: "role", label: "Fórmula" }] : []), { key: "name", label: "Medida" }, { key: "value", label: "Importe", format: "dop" }, ...(composition ? [{ key: "share", label: "% del total seleccionado", format: "percent" }] : []), { key: "basis", label: "Base de cálculo" }, { key: "records", label: "Registros" }, { key: "module", label: "Módulo" }], currency: "DOP", ...(composition ? { total } : {}), span: "wide" }),
   } };
 }
@@ -629,14 +654,14 @@ export function buildContextualMultiBusinessSpec(plan: MultiBusinessPlan, intent
   return buildMultiBusinessSpec(applyMultiBusinessContextPeriod(plan, intent, context), intent, provider, today);
 }
 
-export function multiBusinessFidelityIssue(intent: string, spec: DashboardSpec): string | null | undefined {
+export function multiBusinessFidelityIssue(intent: string, spec: DashboardSpec, provider: ErpReadProvider = demoErpProvider): string | null | undefined {
   if (!isMultiBusinessQuestion(intent)) return undefined;
   const marker = spec.state?.multiBusiness as { plan?: MultiBusinessPlan; today?: string } | undefined;
   if (!marker?.plan) return "La vista no compara las medidas de los módulos solicitados.";
-  const issue = validateMultiBusinessPlan(marker.plan, intent);
+  const issue = validateMultiBusinessPlan(marker.plan, intent, provider);
   if (issue) return issue;
   try {
-    const expected = buildMultiBusinessSpec(marker.plan, intent, demoErpProvider, marker.today ?? demoToday);
+    const expected = buildMultiBusinessSpec(marker.plan, intent, provider, marker.today ?? demoToday);
     return JSON.stringify(spec.elements) === JSON.stringify(expected.elements) ? null : "Los importes o el gráfico no coinciden con los registros de cada módulo.";
   } catch {
     return "Faltan registros comparables para una de las medidas solicitadas.";

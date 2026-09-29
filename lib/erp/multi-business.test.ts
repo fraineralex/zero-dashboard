@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
 import { buildBusinessSpec } from "@/lib/erp/business-question";
-import { demoErpProvider, demoToday } from "@/lib/erp/demo";
+import { demoErpProvider, demoToday, type ErpReadProvider } from "@/lib/erp/demo";
 import { applyMultiBusinessContextPeriod, buildMultiBusinessSpec, deterministicBusinessRatioPlan, deterministicCostCompositionPlan, isMultiBusinessQuestion, multiBusinessContextPeriodIssue, requestedBusinessRatio, requestedComparisonMonth, requestedSharedDimension, validateMultiBusinessPlan, type MultiBusinessPlan } from "@/lib/erp/multi-business";
 import { validateCanvasDesign } from "@/lib/dashboard/design-system";
 import { dashboardCatalog } from "@/lib/dashboard/catalog";
@@ -60,6 +60,78 @@ describe("cross-module business plan", () => {
     expect(requestFidelityIssue(original, deterministicSpec)).toBeNull();
     expect(validateMultiBusinessPlan({ ...selected, metrics: selected.metrics.map((metric) => ({ ...metric, groupBy: undefined })) }, question)).toContain("desglose");
     expect(requestFidelityIssue(question, buildBusinessSpec({ source: "payrollCostLines", period: "thisMonth", groupBy: "category", measures: [{ field: "amount", label: "Nómina" }], view: "pie", limit: 20, title: "Solo nómina" }))).toContain("módulos");
+  });
+
+  it("infers a payroll category breakdown from named slices even without the word categories", () => {
+    const question = "Gráfico de tarta de gastos y nómina por salario base, comisiones, horas extras e impuestos patronales este mes";
+    const plan = deterministicCostCompositionPlan(question);
+
+    expect(plan?.view).toBe("pie");
+    expect(plan?.metrics.map(({ source, groupBy }) => [source, groupBy])).toEqual([
+      ["expenseEntries", "category"], ["payrollCostLines", "category"],
+    ]);
+    expect(validateMultiBusinessPlan(plan!, question)).toBeNull();
+
+    const spec = buildMultiBusinessSpec(plan!, question);
+    const rows = spec.elements.records.props.data as { name: string; module: string; value: number }[];
+    expect(rows.map((row) => row.name)).toEqual(expect.arrayContaining([
+      "Salario base · Nómina", "Comisiones · Nómina", "Horas extra · Nómina", "TSS patronal · Nómina", "INFOTEP patronal · Nómina",
+    ]));
+    expect(rows.filter((row) => row.module === "Nómina").reduce((sum, row) => sum + row.value, 0))
+      .toBe(Number(demoErpProvider.list("payrollRuns").find((row) => row.period === plan!.month)?.employerCost));
+  });
+
+  it("keeps new payroll categories and complete large-category tables while detecting aggregate overlap", () => {
+    const question = "Gráfico de tarta de gastos operativos y componentes de nómina este mes";
+    const currentMonth = plan.month;
+    const bonusAmount = 42_000;
+    const additionalTaxAmount = 8_000;
+    const additionalBenefitAmount = 4_000;
+    const bonus = { id: `PAY-${currentMonth}-BONUS`, period: currentMonth, category: "Bonificación extraordinaria", amount: bonusAmount, basis: "Remuneración bruta" };
+    const additionalTax = { id: `PAY-${currentMonth}-TAX`, period: currentMonth, category: "Impuesto patronal adicional", amount: additionalTaxAmount, basis: "Aporte empresa" };
+    const additionalBenefit = { id: `PAY-${currentMonth}-BENEFIT`, period: currentMonth, category: "Seguro complementario", amount: additionalBenefitAmount, basis: "Aporte empresa" };
+    const additionalExpenses = Array.from({ length: 35 }, (_, index) => ({
+      id: `EXP-${currentMonth}-CAT-${index + 1}`,
+      date: `${currentMonth}-01`,
+      category: `Gasto adicional ${index + 1}`,
+      description: `Rubro operativo ${index + 1}`,
+      amount: 1_000 + index,
+      status: "Pagado",
+    }));
+    const provider: ErpReadProvider = {
+      list: (source) => {
+        if (source === "payrollCostLines") return [...demoErpProvider.list(source), bonus, additionalTax, additionalBenefit];
+        if (source === "expenseEntries") return [...demoErpProvider.list(source), ...additionalExpenses];
+        if (source === "payrollRuns") return demoErpProvider.list(source).map((run) => run.period === currentMonth
+          ? { ...run, gross: Number(run.gross) + bonusAmount, employerTaxes: Number(run.employerTaxes) + additionalTaxAmount + additionalBenefitAmount, employerCost: Number(run.employerCost) + bonusAmount + additionalTaxAmount + additionalBenefitAmount }
+          : run);
+        return demoErpProvider.list(source);
+      },
+    };
+    const selected = deterministicCostCompositionPlan(question)!;
+    const spec = buildMultiBusinessSpec(selected, question, provider);
+    const rows = spec.elements.records.props.data as { name: string; value: number; source: string }[];
+    const chartRows = spec.elements.chart.props.data as { name: string; value: number }[];
+
+    expect(rows.find((row) => row.name === "Bonificación extraordinaria · Nómina")?.value).toBe(bonusAmount);
+    expect(rows.find((row) => row.name === "Impuesto patronal adicional · Nómina")?.value).toBe(additionalTaxAmount);
+    expect(rows.find((row) => row.name === "Seguro complementario · Nómina")?.value).toBe(additionalBenefitAmount);
+    expect(rows.find((row) => row.name === "Gasto adicional 35 · Gastos")?.value).toBe(1_034);
+    expect(rows).toHaveLength(48);
+    expect(chartRows).toHaveLength(12);
+    expect(chartRows.at(-1)?.name).toBe("Otros (37 categorías)");
+    const additionalExpenseTotal = additionalExpenses.reduce((sum, expense) => sum + expense.amount, 0);
+    expect(chartRows.reduce((sum, row) => sum + row.value, 0)).toBe(149_000 + additionalExpenseTotal + Number(provider.list("payrollRuns").find((row) => row.period === currentMonth)?.employerCost));
+    expect(requestFidelityIssue(question, spec, provider)).toBeNull();
+    expect(dashboardCatalog.validate(spec).success).toBe(true);
+    expect(validateCanvasDesign(spec)).toBeNull();
+    expect(String(spec.elements.chart.props.description)).toContain("detalle completo en la tabla");
+
+    const duplicatedLedger: MultiBusinessPlan = { ...selected, metrics: [
+      ...selected.metrics,
+      { source: "payrollRuns", field: "employerCost", label: "Costo completo de nómina", filters: [] },
+    ] };
+    expect(validateMultiBusinessPlan(duplicatedLedger, question, provider)).toContain("duplicaría");
   });
 
   it("uses a selected full month for combined payroll and expenses, but rejects unsupported partial-month payroll context", () => {
