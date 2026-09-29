@@ -119,6 +119,7 @@ describe("business questions preserve measures, scope and supporting records", (
     "Gráfico de torta del costo de nómina: salarios, comisiones, horas extra e impuestos",
     "Distribución de gastos de nómina por categoría",
     "¿Qué porcentaje del gasto total corresponde a salarios, comisiones, horas extra e impuestos patronales?",
+    "Reparte en porciones el costo de personal del mes por rubro: salario base, comisión, extra y cargas sociales",
   ])("preserves payroll components and checks the full source scope for %s", (intent) => {
     const plan = planBusinessQuestion(intent)!;
     expect(plan).toMatchObject({ source: "payrollCostLines", groupBy: "category", view: "pie", period: "thisMonth" });

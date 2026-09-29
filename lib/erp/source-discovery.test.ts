@@ -61,4 +61,10 @@ describe("semantic ERP source discovery", () => {
     expect(requestedBusinessDimensions("Tabla de productos con SKU, nombre, stock disponible y mínimo")).not.toContain("employee");
     expect(isLateArrivalQuestion("Listado de tardanzas por área esta semana")).toBe(true);
   });
+
+  it("does not mistake personal payroll for a request to list people", () => {
+    const intent = "Reparte en porciones el costo de personal del mes por rubro: salario base, comisión, extra y cargas sociales";
+    expect(requestedBusinessDimensions(intent)).toEqual(["category"]);
+    expect(requestedBusinessDimensions("Costo de personal por departamentos y personas")).toEqual(["employee", "department"]);
+  });
 });

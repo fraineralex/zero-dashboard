@@ -55,6 +55,21 @@ const scenarios = [
     },
   },
   {
+    name: "payroll category pie paraphrase does not invent an employee breakdown",
+    intent: "Reparte en porciones el costo de personal del mes por rubro: salario base, comisión, extra y cargas sociales",
+    verify(spec) {
+      const plan = spec.state?.business?.plan;
+      assert(plan?.source === "payrollCostLines" && plan.groupBy === "category" && plan.view === "pie", "the paraphrase must resolve to payroll cost categories and a pie, not employees or a generic view");
+      const chart = findBlock(spec, "PieChartCard");
+      const data = chart?.props.data;
+      assert(Array.isArray(data) && data.length === 5, "the pie must expose all five verified payroll cost categories");
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      assert(Array.isArray(rows) && rows.length === 5 && rows.every((row) => row.category && Number(row.amount) > 0), "the chart must include an auditable row for each payroll category");
+      assertClose(data.reduce((sum, row) => sum + Number(row.value), 0), rows.reduce((sum, row) => sum + Number(row.amount), 0), "the payroll pie must reconcile to its category table");
+    },
+  },
+  {
     name: "payroll company cost as a share of current-month sales",
     intent: "Este mes, ¿qué porcentaje de las ventas representa el costo total de nómina? Muéstrame el cálculo.",
     verify(spec, events) {

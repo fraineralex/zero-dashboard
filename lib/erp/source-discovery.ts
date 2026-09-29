@@ -63,7 +63,7 @@ export function requestedBusinessDimensions(intent: string): string[] {
   const breakdown = marker ? text.slice(marker.index) : "";
   const columns = text.match(/\b(?:con|incluye|incluyendo|que muestre|mostrando)\b(.+)$/)?.[1] ?? "";
   const aliases: [string, RegExp][] = [
-    ["employee", /nombres?|empleados?|trabajadores?|personas?/], ["department", /departamentos?/], ["category", /categorias?|rubros?|componentes?/],
+    ["employee", /\b(?:nombres?|empleados?|trabajadores?|personas?)\b/], ["department", /\bdepartamentos?\b/], ["category", /\b(?:categorias?|rubros?|componentes?)\b/],
     ["salesperson", /vendedor(?:es)?|vendedora(?:s)?|representantes? comerciales?|ejecutivos? de cuenta/],
     ["cashier", /cajer[oa]s?/], ["paymentMethod", /metodos? de pago|formas? de pago/],
     ["warehouse", /almacenes|almacen/], ["product", /productos?|articulos?/],
