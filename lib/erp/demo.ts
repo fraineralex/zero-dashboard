@@ -1,6 +1,6 @@
 /** Fictional Dominican company dataset. Replace this provider with authenticated ERP API adapters. */
 export type ErpRecord = Record<string, string | number>;
-export type ErpCollection = "purchaseOrders" | "salesOrders" | "salesLines" | "vendorBills" | "customerInvoices" | "creditNotes" | "posTickets" | "expenseEntries" | "journalEntries" | "stock" | "payroll" | "payrollRuns" | "payrollCostLines" | "payrollCostAllocations" | "payrollTaxPayments" | "attendance";
+export type ErpCollection = "purchaseOrders" | "purchaseLines" | "salesOrders" | "salesLines" | "vendorBills" | "customerInvoices" | "creditNotes" | "posTickets" | "expenseEntries" | "journalEntries" | "stock" | "payroll" | "payrollRuns" | "payrollCostLines" | "payrollCostAllocations" | "payrollTaxPayments" | "attendance";
 
 export interface ErpReadProvider {
   list(collection: ErpCollection): readonly ErpRecord[];
@@ -108,6 +108,32 @@ const historicalPurchaseOrders = demoRollingMonths(currentMonth, 12).slice(0, -1
   status: ["Por aprobar", "Confirmada", "Recibida", "En tránsito"][supplierIndex % 4],
 })));
 const purchaseOrders = [...currentPurchaseOrders, ...historicalPurchaseOrders];
+/** Purchase-order lines retain product and supplier identity; line subtotals reconcile exactly to each order. */
+const purchaseLines = purchaseOrders.flatMap((order, orderIndex) => {
+  let allocatedCents = 0;
+  return Array.from({ length: Number(order.items) }, (_, lineIndex) => {
+    const productIndex = (orderIndex * 7 + lineIndex * 5) % products.length;
+    const quantity = lineIndex === Number(order.items) - 1 ? 1 : 1 + ((orderIndex + lineIndex * 3) % 5);
+    const remainingLines = Number(order.items) - lineIndex;
+    const remainingCents = Number(order.amount) * 100 - allocatedCents;
+    const lineCents = lineIndex === Number(order.items) - 1
+      ? remainingCents
+      : Math.round(remainingCents / remainingLines / quantity) * quantity;
+    allocatedCents += lineCents;
+    const unitPrice = lineIndex === Number(order.items) - 1 ? lineCents / 100 : lineCents / quantity / 100;
+    return {
+      id: `${order.id}-L${lineIndex + 1}`,
+      purchaseOrderId: order.id,
+      date: order.date,
+      supplier: order.supplier,
+      productId: `SKU-${3201 + productIndex}`,
+      product: products[productIndex],
+      quantity,
+      unitPrice,
+      subtotal: lineCents / 100,
+    };
+  });
+});
 const expenseDefinitions = [
   { category: "Alquiler", description: "Local comercial", amount: 12500 },
   { category: "Servicios", description: "Electricidad", amount: 14250 },
@@ -162,6 +188,7 @@ function currentPosTickets(): ErpRecord[] {
 
 const data: Record<ErpCollection, ErpRecord[]> = {
   purchaseOrders,
+  purchaseLines,
   salesOrders,
   salesLines,
   vendorBills: suppliers.map((supplier, index) => {

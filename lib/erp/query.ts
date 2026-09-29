@@ -16,6 +16,7 @@ export type ErpQueryPlan = {
 
 export const erpFields: Record<ErpCollection, { dimensions: string[]; measures: string[] }> = {
   purchaseOrders: { dimensions: ["id", "date", "supplier", "status"], measures: ["items", "amount"] },
+  purchaseLines: { dimensions: ["id", "purchaseOrderId", "date", "supplier", "productId", "product"], measures: ["quantity", "unitPrice", "subtotal"] },
   salesOrders: { dimensions: ["id", "date", "customer", "salesperson", "status"], measures: ["items", "amount"] },
   salesLines: { dimensions: ["id", "product", "productId", "date", "customer", "salesperson", "orderId"], measures: ["quantity", "subtotal", "unitCostAtSale", "costOfSales", "grossProfit"] },
   vendorBills: { dimensions: ["id", "date", "supplier", "due", "status"], measures: ["amount"] },

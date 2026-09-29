@@ -4,6 +4,7 @@ export const formatValue = (value: unknown, format?: string): string => {
   if (typeof value !== "number") return String(value);
   if (!Number.isFinite(value)) return "—";
   if (format === "dopExact") return new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(value);
+  if (format === "dopPrecise") return new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 2 }).format(value);
   if (format === "dop") {
     const magnitude = Math.abs(value);
     const divisor = magnitude >= 1_000_000 ? 1_000_000 : magnitude >= 1_000 ? 1_000 : 1;

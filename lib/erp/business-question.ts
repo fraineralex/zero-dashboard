@@ -51,14 +51,14 @@ export function matchesBusinessFilters(row: ErpRecord, filters: readonly Busines
 }
 
 const dateFields: Partial<Record<ErpCollection, string>> = {
-  purchaseOrders: "date", salesOrders: "date", salesLines: "date", vendorBills: "date", customerInvoices: "date",
+  purchaseOrders: "date", purchaseLines: "date", salesOrders: "date", salesLines: "date", vendorBills: "date", customerInvoices: "date",
   creditNotes: "date", posTickets: "date", expenseEntries: "date", journalEntries: "date", payrollRuns: "period", payrollCostLines: "period", payrollCostAllocations: "period", payrollTaxPayments: "date", attendance: "date",
 };
 const normal = normalizeErpQuestion;
 const money = (value: number) => new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(value);
 const number = (value: number) => new Intl.NumberFormat("es-DO", { maximumFractionDigits: 2 }).format(value);
-const moneyFields = new Set(["amount", "appliedAmount", "remainingAmount", "subtotal", "gross", "deductions", "net", "employerCost", "employerTaxes", "tssEmployer", "infotepEmployer", "debit", "credit", "unitCost", ...salesFinancialFields, ...Object.values(relationships).flatMap((relation) => Object.entries(relation.fields).filter(([, field]) => field.monetary).map(([key]) => key))]);
-const groupLabels: Record<string, string> = { customer: "cliente", supplier: "proveedor", product: "producto", warehouse: "almacén", productId: "SKU", id: "Referencia", account: "cuenta", category: "categoría", date: "día", period: "mes", type: "tipo de impuesto", paymentMethod: "método de pago", status: "estado", department: "departamento", cashier: "cajera", register: "caja", salesperson: "vendedor" };
+const moneyFields = new Set(["amount", "appliedAmount", "remainingAmount", "subtotal", "gross", "deductions", "net", "employerCost", "employerTaxes", "tssEmployer", "infotepEmployer", "debit", "credit", "unitCost", "unitPrice", ...salesFinancialFields, ...Object.values(relationships).flatMap((relation) => Object.entries(relation.fields).filter(([, field]) => field.monetary).map(([key]) => key))]);
+const groupLabels: Record<string, string> = { customer: "cliente", supplier: "proveedor", product: "producto", warehouse: "almacén", productId: "SKU", purchaseOrderId: "orden de compra", id: "Referencia", account: "cuenta", category: "categoría", date: "día", period: "mes", type: "tipo de impuesto", paymentMethod: "método de pago", status: "estado", department: "departamento", cashier: "cajera", register: "caja", salesperson: "vendedor" };
 const timeLabels: Record<BusinessTimeGrain, string> = { day: "día", week: "semana (inicio lunes)", month: "mes", quarter: "trimestre", year: "año" };
 const timeDimensions: Record<BusinessTimeGrain, string> = { day: "date", week: "week", month: "period", quarter: "quarter", year: "year" };
 export const businessPlanDimensions = (plan: BusinessPlan) => [plan.groupBy, plan.seriesBy].filter(Boolean).map((field) => plan.timeGrain && ["date", "period"].includes(field!) ? timeDimensions[plan.timeGrain] : field === "stockWarehouse" ? "warehouse" : ["orderStatus", "invoiceStatus", "stockStatus"].includes(field!) ? "status" : field);
@@ -77,7 +77,7 @@ function timeBucket(value: unknown, grain: BusinessTimeGrain): string {
   date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
   return date.toISOString().slice(0, 10);
 }
-const sourceLabels: Partial<Record<ErpCollection, string>> = { customerInvoices: "facturas emitidas", creditNotes: "notas de crédito", posTickets: "tickets POS", expenseEntries: "gastos registrados", journalEntries: "asientos del libro diario", salesOrders: "órdenes de venta", purchaseOrders: "órdenes de compra", salesLines: "líneas de venta", payroll: "empleados de la nómina", payrollRuns: "nóminas cerradas", payrollCostLines: "componentes del costo de nómina", payrollCostAllocations: "asignaciones departamentales simuladas de nómina", attendance: "marcaciones de asistencia", stock: "productos en inventario" };
+const sourceLabels: Partial<Record<ErpCollection, string>> = { customerInvoices: "facturas emitidas", creditNotes: "notas de crédito", posTickets: "tickets POS", expenseEntries: "gastos registrados", journalEntries: "asientos del libro diario", salesOrders: "órdenes de venta", purchaseOrders: "órdenes de compra", purchaseLines: "líneas de compra", salesLines: "líneas de venta", payroll: "empleados de la nómina", payrollRuns: "nóminas cerradas", payrollCostLines: "componentes del costo de nómina", payrollCostAllocations: "asignaciones departamentales simuladas de nómina", attendance: "marcaciones de asistencia", stock: "productos en inventario" };
 const node = (type: string, props: Record<string, unknown>): DashboardElement => ({ type, props, children: [] });
 const previousMonth = (month: string) => {
   const [year, number] = month.split("-").map(Number);
@@ -294,6 +294,17 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
     measures: [{ field: "count", label: "Llegadas tarde" }], filters: [{ field: "status", value: "Tardanza" }],
     groupBy: "employee", seriesBy: "department", view: "table", limit: 30, title: "Llegadas tarde por empleado y departamento",
   };
+  if (sources.length === 1 && sources[0] === "purchaseLines" && /lineas? de (?:ordenes? de )?compras?/.test(text)) {
+    const limit = Number(text.match(/\b(?:top|ultim[oa]s?|primer[oa]s?)\s+(\d{1,2})\s+lineas? de compras?\b/)?.[1] ?? 30);
+    return {
+      source: "purchaseLines", period: "all",
+      measures: [
+        { field: "quantity", label: "Cantidad comprada", aggregation: "sum" },
+        { field: "unitPrice", label: "Costo unitario", aggregation: "average" },
+      ],
+      view: "table", limit, title: "Líneas recientes de compra",
+    };
+  }
   if (requestedDimensions.length === 1 && ["highest", "lowest"].includes(requestedOrderMode(intent) ?? "") && sources.length === 1) return planCompositionalQuestion(intent);
   if (sources.length === 1 && sources[0] === "journalEntries" && requestedDimensions.includes("account")) return planCompositionalQuestion(intent);
   if (requestedDimensions.length > 1) {
@@ -436,11 +447,12 @@ function planCompositionalQuestion(intent: string): BusinessPlan | null {
   if ((period !== "all" || range) && (!dateFields[source] || range && dateFields[source] === "period")) return null;
   const fields = erpFields[source];
   const requestedDimensions = requestedBusinessDimensions(intent);
-  const groupedDimensions = requestedDimensions.length === 2 && requestedDimensions.every((dimension) => fields.dimensions.includes(dimension))
+  const rawPurchaseLines = source === "purchaseLines" && /lineas? de (?:ordenes? de )?compras?/.test(text);
+  const groupedDimensions = !rawPurchaseLines && requestedDimensions.length === 2 && requestedDimensions.every((dimension) => fields.dimensions.includes(dimension))
     && (Boolean(matrixView) || /\b(?:tabla|lista|listado)\b/.test(text))
     ? requestedDimensions
     : undefined;
-  const wantsLine = /\b(?:lineas?|tendencia|evolucion)\b/.test(text);
+  const wantsLine = /\b(?:tendencia|evolucion)\b|\bgrafic(?:o|a|ar)?\s+(?:de\s+)?lineas?\b|\blineas?\s+(?:por|mes a mes|a lo largo)\b/.test(text);
   const groupedDimension = wantsLine && timeGrain && fields.dimensions.includes("date") ? "date"
     : wantsLine && timeGrain && fields.dimensions.includes("period") ? "period"
     : /(?:\bpor|\bcada|\bentre)\s+(?:los?\s+|las?\s+)?(?:departamentos?|areas?)\b/.test(text) ? "department"
@@ -461,7 +473,7 @@ function planCompositionalQuestion(intent: string): BusinessPlan | null {
   const wantsPie = isPieChartQuestion(intent);
   const wantsBar = /\bbarras?\b/.test(text);
   if ((wantsPie || wantsLine || wantsBar) && !groupBy) return null;
-  const wantsRecords = /\b(?:lista|listado|tabla|registros?|recientes?|nombres?|detalles?)\b/.test(text) || /\bultimos?\s+\d{1,2}\s+(?:tickets?|facturas?|productos?|clientes?|proveedores?|ordenes?)\b/.test(text);
+  const wantsRecords = /\b(?:lista|listado|tabla|registros?|recientes?|nombres?|detalles?|lineas?)\b/.test(text) || /\bultimos?\s+\d{1,2}\s+(?:tickets?|facturas?|productos?|clientes?|proveedores?|ordenes?|lineas? de compras?)\b/.test(text);
   const view: BusinessPlan["view"] = matrixView ?? (wantsPie ? "pie" : wantsLine ? "line" : wantsBar ? "bar" : wantsRecords ? "table" : groupBy ? "bar" : "summary");
   if (wantsLine && !["date", "period"].includes(groupBy ?? "")) return null;
   const aggregation: BusinessPlan["measures"][number]["aggregation"] = /\b(?:promedio|media|average)\b/.test(text) ? "average" : /\b(?:unicos?|distintos?|diferentes?|unique)\b/.test(text) ? "distinctCount" : "sum";
@@ -471,6 +483,7 @@ function planCompositionalQuestion(intent: string): BusinessPlan | null {
     payroll: /\bnet[oa]\b/.test(text) ? "net" : "gross", payrollCostAllocations: "amount", attendance: "count",
     stock: /\bcosto\b/.test(text) ? "unitCost" : /cuantos?|cantidad|sin stock|agotad/.test(text) ? "count" : "available",
     salesLines: /unidades?|cantidad|volumen/.test(text) ? "quantity" : "subtotal",
+    purchaseLines: /unidades?|cantidad/.test(text) ? "quantity" : /costo(?:s)? unitario|precio unitario/.test(text) ? "unitPrice" : "subtotal",
     journalEntries: /credito|haber/.test(text) ? "credit" : "debit",
     customerInvoices: "amount", vendorBills: "amount", purchaseOrders: "amount", salesOrders: "amount",
   };
@@ -482,10 +495,10 @@ function planCompositionalQuestion(intent: string): BusinessPlan | null {
   if (source === "stock" && /sin stock|agotad|sin existencias?/.test(text)) filters.push({ field: "available", value: 0 });
   if (source === "attendance" && isLateArrivalQuestion(intent)) filters.push({ field: "status", value: "Tardanza" });
   if (source === "creditNotes" && /aplicadas?|consumidas?/.test(text) && !/cuanto|monto|total/.test(text)) filters.push({ field: "status", value: "Aplicada" });
-  const count = text.match(/\b(?:top|ultimos?|primeros?)\s+(\d{1,2})\s+(?:clientes?|tickets?|facturas?|registros?|productos?|proveedores?|ordenes?)\b/);
+  const count = text.match(/\b(?:top|ultim[oa]s?|primer[oa]s?)\s+(\d{1,2})\s+(?:clientes?|tickets?|facturas?|registros?|productos?|proveedores?|ordenes?|lineas? de compras?)\b/);
   const limit = count ? Number(count[1]) : 30;
-  const label = aggregation === "distinctCount" ? measureField === "employee" ? "Empleados distintos" : measureField === "customer" ? "Clientes distintos" : measureField === "product" ? "Productos distintos" : "Entidades distintas" : aggregation === "average" ? source === "posTickets" && measureField === "amount" ? "Ticket promedio" : `Promedio de ${measureField === "amount" ? "importe" : measureField}` : measureField === "count" ? source === "attendance" ? "Marcaciones" : "Cantidad" : measureField === "gross" ? "Nómina bruta" : measureField === "net" ? "Nómina neta" : measureField === "amount" && source === "payrollCostAllocations" ? "Costo de nómina" : measureField === "amount" ? "Importe" : measureField;
-  const title = source === "posTickets" ? aggregation === "average" ? "Ticket promedio de punto de venta" : "Punto de venta" : source === "attendance" ? "Asistencia" : source === "stock" ? "Inventario" : source === "expenseEntries" ? "Gastos" : source === "payroll" ? "Nómina" : source === "creditNotes" ? "Notas de crédito" : source === "salesLines" ? "Ventas por producto" : source === "customerInvoices" ? "Facturación de clientes" : source === "vendorBills" ? "Facturas de proveedores" : source === "purchaseOrders" ? "Órdenes de compra" : source === "salesOrders" ? "Órdenes de venta" : "Libro diario";
+  const label = aggregation === "distinctCount" ? measureField === "employee" ? "Empleados distintos" : measureField === "customer" ? "Clientes distintos" : measureField === "product" ? "Productos distintos" : "Entidades distintas" : aggregation === "average" ? source === "posTickets" && measureField === "amount" ? "Ticket promedio" : source === "purchaseLines" && measureField === "unitPrice" ? "Costo unitario promedio" : `Promedio de ${measureField === "amount" ? "importe" : measureField}` : measureField === "count" ? source === "attendance" ? "Marcaciones" : "Cantidad" : measureField === "gross" ? "Nómina bruta" : measureField === "net" ? "Nómina neta" : measureField === "amount" && source === "payrollCostAllocations" ? "Costo de nómina" : measureField === "amount" ? "Importe" : measureField === "unitPrice" ? "Costo unitario" : measureField;
+  const title = source === "posTickets" ? aggregation === "average" ? "Ticket promedio de punto de venta" : "Punto de venta" : source === "attendance" ? "Asistencia" : source === "stock" ? "Inventario" : source === "expenseEntries" ? "Gastos" : source === "payroll" ? "Nómina" : source === "creditNotes" ? "Notas de crédito" : source === "salesLines" ? "Ventas por producto" : source === "purchaseLines" ? "Líneas de compra" : source === "customerInvoices" ? "Facturación de clientes" : source === "vendorBills" ? "Facturas de proveedores" : source === "purchaseOrders" ? "Órdenes de compra" : source === "salesOrders" ? "Órdenes de venta" : "Libro diario";
   const matrixTitle = matrixView && groupBy && seriesBy
     ? `${label} por ${timeGrain && ["date", "period"].includes(groupBy) ? timeLabels[timeGrain] : groupLabels[groupBy] ?? groupBy} y ${timeGrain && ["date", "period"].includes(seriesBy) ? timeLabels[timeGrain] : groupLabels[seriesBy] ?? seriesBy}`
     : title;
@@ -505,6 +518,7 @@ export function validateBusinessPlan(plan: BusinessPlan): string | null {
   const relationshipIssue = validateRelationships(plan);
   if (relationshipIssue) return relationshipIssue;
   if (plan.source === "salesLines" && plan.measures.some((measure) => measure.field === "unitCostAtSale" && !["average", "min", "max"].includes(measure.aggregation ?? "sum"))) return "El costo unitario histórico no es aditivo; usa promedio, mínimo o máximo, no la suma de precios unitarios.";
+  if (plan.source === "purchaseLines" && plan.measures.some((measure) => measure.field === "unitPrice" && !["average", "min", "max"].includes(measure.aggregation ?? "sum"))) return "El costo unitario de compra no es aditivo; conserva el valor por línea o usa promedio, mínimo o máximo.";
   const rowProductIssue = validateRowProduct(plan);
   if (rowProductIssue) return rowProductIssue;
   if (!["summary", "bar", "pie", "line", "table", "matrix", "heatmap", "scatter"].includes(plan.view)) return "La visualización no está soportada.";
@@ -745,20 +759,20 @@ function buildBusinessView(plan: BusinessPlan, provider: ErpReadProvider, today:
     add("records", "DataTable", { title: `Detalle por ${groupLabel}`, description: `${selected.length} grupos · ${sourceDisclosure}`, data: selected, columns: [{ key: "rank", label: "#" }, { key: plan.groupBy, label: groupLabel[0].toUpperCase() + groupLabel.slice(1) }, ...plan.measures.map((series) => ({ key: businessMeasureKey(series), label: series.label, ...(moneyFields.has(series.field) && series.aggregation !== "distinctCount" ? { format: "dop" } : {}) })), ...(plan.view === "pie" || plan.groupBy === "cashier" ? [{ key: "share", label: "% del total", format: "percent" }] : [])], ...(monetary && plan.measures.length === 1 && (!measure.aggregation || measure.aggregation === "sum") ? { currency: "DOP", total: selectedTotal } : monetary ? { currency: "DOP" } : {}), span: "wide" });
   } else {
     const rows = [...result.rows].sort((a, b) => plan.orderBy ? compareBusinessRows(a, b, plan.orderBy) : String(b.soldAt ?? b.date ?? b.period).localeCompare(String(a.soldAt ?? a.date ?? a.period))).slice(0, plan.limit);
-    for (const [index, measure] of (plan.relations?.length && plan.view === "table" ? [] : plan.measures).entries()) {
+    for (const [index, measure] of (plan.relations?.length && plan.view === "table" || plan.source === "purchaseLines" && plan.view === "table" ? [] : plan.measures).entries()) {
       const value = plan.view === "table" && (!measure.aggregation || measure.aggregation === "sum") ? result.aggregate(rows, measure) : Number(result.totals[businessMeasureKey(measure)]);
       add(`metric${index}`, "MetricCard", { label: measure.label, value: display(value), tone: "neutral", helper: plan.view === "table" ? `${rows.length} registros visibles` : `${result.rows.length} registros del período` });
     }
-    const preferred = plan.source === "creditNotes" ? ["id", "date", "customer", "invoiceId", "amount", "appliedAmount", "remainingAmount", "status"] : plan.source === "posTickets" ? ["id", "date", "soldAtLocal", "cashier", "register", "paymentMethod", "amount", "status"] : plan.source === "payrollCostLines" ? ["period", "category", "basis", "amount"] : Object.keys(rows[0]).slice(0, 8);
+    const preferred = plan.source === "creditNotes" ? ["id", "date", "customer", "invoiceId", "amount", "appliedAmount", "remainingAmount", "status"] : plan.source === "posTickets" ? ["id", "date", "soldAtLocal", "cashier", "register", "paymentMethod", "amount", "status"] : plan.source === "payrollCostLines" ? ["period", "category", "basis", "amount"] : plan.source === "purchaseLines" ? ["id", "date", "purchaseOrderId", "productId", "product", "supplier", "quantity", "unitPrice", "subtotal"] : Object.keys(rows[0]).slice(0, 8);
     if (plan.source === "salesLines" && plan.measures.some((measure) => salesFinancialFields.includes(measure.field))) preferred.splice(0, preferred.length, "id", "productId", "product", "date", "customer", "quantity", "subtotal", "unitCostAtSale", "costOfSales", "grossProfit");
     const labels: Record<string, string> = { id: plan.source === "posTickets" ? "Ticket" : plan.source === "attendance" ? "Marcación" : plan.source === "stock" ? "SKU" : plan.source === "creditNotes" ? "Nota" : "Referencia", date: "Fecha", due: "Vencimiento", soldAtLocal: "Hora RD", cashier: "Cajera", period: "Mes", basis: "Base contable", category: "Categoría", customer: "Cliente", supplier: "Proveedor", employee: "Empleado", department: "Departamento", product: "Producto", invoiceId: "Factura", register: "Caja", paymentMethod: "Medio de pago", checkIn: "Entrada", checkOut: "Salida", items: "Ítems", amount: plan.source === "posTickets" ? "Cobrado" : plan.source === "creditNotes" ? "Emitido" : "Importe", gross: "Bruto", net: "Neto", deductions: "Descuentos", available: "Disponible", minimum: "Mínimo", appliedAmount: "Consumido", remainingAmount: "Disponible", status: "Estado" };
-    Object.assign(labels, { productId: "SKU", quantity: "Unidades", subtotal: "Ventas", unitCostAtSale: "Costo unitario histórico", costOfSales: "Costo de ventas", grossProfit: "Utilidad bruta" });
+    Object.assign(labels, { productId: "SKU", purchaseOrderId: "Orden de compra", quantity: "Unidades", subtotal: plan.source === "purchaseLines" ? "Subtotal" : "Ventas", unitPrice: "Costo unitario", unitCostAtSale: "Costo unitario histórico", costOfSales: "Costo de ventas", grossProfit: "Utilidad bruta" });
     if (plan.relations?.length) {
       const identities = businessFields(plan).dimensions.filter((key) => ["id", "productId", "product", "orderId", "invoiceId", "customer", "date"].includes(key));
       preferred.splice(0, preferred.length, ...new Set([...identities, ...plan.measures.map((measure) => measure.field), ...relatedFields(plan).filter(([, field]) => field.kind === "dimension").map(([key]) => key)]));
       Object.assign(labels, Object.fromEntries(relatedFields(plan).map(([key, field]) => [key, field.label])));
     }
-    add("records", "DataTable", { title: plan.source === "creditNotes" ? "Notas emitidas y consumo individual" : plan.measures[0].aggregation === "average" ? "Registros usados para el promedio" : plan.measures[0].aggregation === "distinctCount" ? "Registros usados para contar entidades únicas" : "Registros que respaldan el total", description: plan.source === "creditNotes" ? `${rows.length} notas · aplicado + disponible = importe emitido` : `${rows.length} registros · ${sourceLabels[plan.source] ?? "ERP"}`, data: rows, columns: preferred.map((key) => ({ key, label: labels[key] ?? key, ...(moneyFields.has(key) ? { format: "dop" } : {}) })), currency: "DOP", span: "wide" });
+    add("records", "DataTable", { title: plan.source === "creditNotes" ? "Notas emitidas y consumo individual" : plan.source === "purchaseLines" ? "Detalle de líneas de compra" : plan.measures[0].aggregation === "average" ? "Registros usados para el promedio" : plan.measures[0].aggregation === "distinctCount" ? "Registros usados para contar entidades únicas" : "Registros que respaldan el total", description: plan.source === "creditNotes" ? `${rows.length} notas · aplicado + disponible = importe emitido` : `${rows.length} registros · ${sourceLabels[plan.source] ?? "ERP"}`, data: rows, columns: preferred.map((key) => ({ key, label: labels[key] ?? key, ...(moneyFields.has(key) ? { format: key === "unitPrice" ? "dopPrecise" : "dop" } : {}) })), currency: "DOP", span: "wide" });
     if (plan.relations?.length) {
       elements.records.props.title = plan.relations.includes("credit-invoice") ? "Notas y facturas originales" : "Registros relacionados";
       elements.records.props.description = `${rows.length} registros · relaciones por ID · sin sumar importes repetidos`;

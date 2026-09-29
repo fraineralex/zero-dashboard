@@ -3,7 +3,7 @@ import type { ErpCollection, ErpReadProvider, ErpRecord } from "./demo";
 import { erpFields } from "./query";
 import { normalizeErpQuestion } from "./question-language";
 
-export const relationshipIds = ["sales-stock", "sales-order", "credit-invoice"] as const;
+export const relationshipIds = ["sales-stock", "sales-order", "purchase-order", "credit-invoice"] as const;
 export type RelationshipId = typeof relationshipIds[number];
 type RelatedField = { field: string; label: string; kind: "dimension" | "snapshot"; monetary?: boolean };
 type Relationship = { source: ErpCollection; target: ErpCollection; leftKey: string; rightKey: string; identity: string[]; meaning: string; fields: Record<string, RelatedField> };
@@ -19,6 +19,10 @@ export const relationships: Record<RelationshipId, Relationship> = {
   "sales-order": { source: "salesLines", target: "salesOrders", leftKey: "orderId", rightKey: "id", identity: ["orderId"], meaning: "Cada línea pertenece a una orden identificada. El importe de la orden no se suma una vez por línea.", fields: {
     orderStatus: { field: "status", label: "Estado de la orden", kind: "dimension" },
     orderDate: { field: "date", label: "Fecha de la orden", kind: "dimension" },
+  } },
+  "purchase-order": { source: "purchaseLines", target: "purchaseOrders", leftKey: "purchaseOrderId", rightKey: "id", identity: ["purchaseOrderId"], meaning: "Cada línea se vincula con una orden de compra por su ID; los importes de la orden no se repiten ni se suman por línea.", fields: {
+    purchaseOrderStatus: { field: "status", label: "Estado de la orden", kind: "dimension" },
+    purchaseOrderDate: { field: "date", label: "Fecha de la orden", kind: "dimension" },
   } },
   "credit-invoice": { source: "creditNotes", target: "customerInvoices", leftKey: "invoiceId", rightKey: "id", identity: ["invoiceId"], meaning: "Nota de crédito vinculada a su factura original por ID. El período filtra la emisión de la nota, no la factura original.", fields: {
     invoiceStatus: { field: "status", label: "Estado de la factura original", kind: "dimension" },
@@ -81,7 +85,8 @@ export function requestedRelationships(intent: string): RelationshipId[] {
   const text = normalizeErpQuestion(intent);
   const result: RelationshipId[] = [];
   if (/vendid|ventas|ingresos/.test(text) && /stock|existencias|inventario|almacen/.test(text)) result.push("sales-stock");
-  if (/lineas|productos|articulos/.test(text) && /orden/.test(text) && /estado|entregad|confirmad|por facturar/.test(text)) result.push("sales-order");
+  if (/lineas|productos|articulos/.test(text) && /compras?|proveedores?|suplidores?/.test(text) && /estado|recibid|transito|aprob/.test(text)) result.push("purchase-order");
+  else if (/lineas|productos|articulos/.test(text) && /orden/.test(text) && /estado|entregad|confirmad|por facturar/.test(text)) result.push("sales-order");
   if (/notas? de credito/.test(text) && /facturas? (?:originales?|pagadas?|pendientes?|por cobrar)|estado de (?:la |las )?factura|vencimiento.*factura/.test(text)) result.push("credit-invoice");
   return result;
 }

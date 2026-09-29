@@ -38,6 +38,11 @@ const measureAliases: Partial<Record<ErpCollection, MeasureAlias[]>> = {
     { field: "costOfSales", label: "Costo de ventas", patterns: [/\bcostos? de ventas\b/, /\bcostos? de lo vendido\b/, /\bcostos? vendidos\b/] },
     { field: "grossProfit", label: "Utilidad bruta", patterns: [/\butilidad bruta\b/, /\bganancia bruta\b/] },
   ],
+  purchaseLines: [
+    { field: "quantity", label: "Cantidad comprada", patterns: [/\b(?:unidades?|cantidades?)\b/] },
+    { field: "unitPrice", label: "Costo unitario", patterns: [/\b(?:costo|coste|precio) unitario\b/] , aggregation: "average" },
+    { field: "subtotal", label: "Subtotal de compra", patterns: [/\b(?:subtotal|importe de (?:la )?linea)\b/] },
+  ],
   stock: [
     { field: "available", label: "Existencias disponibles", patterns: [/\b(?:disponible|existencias?|stock disponible|cantidad en stock)\b/] },
     { field: "minimum", label: "Stock mínimo", patterns: [/\b(?:minimo|minima|umbral|punto de reposicion)\b/] },
@@ -73,6 +78,7 @@ export function resolveExplicitMeasures(plan: BusinessPlan, intent: string): Bus
   const available = new Set(plan.source === "payroll" ? ["gross", "deductions", "net"] :
     plan.source === "payrollRuns" ? ["gross", "net", "employerTaxes", "employerCost", "tssEmployer", "infotepEmployer"] :
     plan.source === "salesLines" ? ["quantity", "subtotal", "costOfSales", "grossProfit"] :
+    plan.source === "purchaseLines" ? ["quantity", "unitPrice", "subtotal"] :
     plan.source === "stock" ? ["available", "minimum", "unitCost"] :
     plan.source === "journalEntries" ? ["debit", "credit"] :
     plan.source === "creditNotes" ? ["amount", "appliedAmount", "remainingAmount"] : []);

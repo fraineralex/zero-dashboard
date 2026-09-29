@@ -1,13 +1,14 @@
-import type { ErpCollection } from "@/lib/erp/demo";
+import { demoErpProvider, type ErpCollection } from "@/lib/erp/demo";
 import { isPieChartQuestion, normalizeErpQuestion } from "@/lib/erp/question-language";
 import { isMeasureRatioQuestion } from "@/lib/erp/measure-ratio";
 import { isGrossMarginQuestion } from "./sales-financials";
 
-export const businessSources = ["purchaseOrders", "salesOrders", "salesLines", "vendorBills", "customerInvoices", "creditNotes", "posTickets", "expenseEntries", "journalEntries", "stock", "payroll", "payrollRuns", "payrollCostLines", "payrollCostAllocations", "payrollTaxPayments", "attendance"] as const satisfies readonly ErpCollection[];
+export const businessSources = ["purchaseOrders", "purchaseLines", "salesOrders", "salesLines", "vendorBills", "customerInvoices", "creditNotes", "posTickets", "expenseEntries", "journalEntries", "stock", "payroll", "payrollRuns", "payrollCostLines", "payrollCostAllocations", "payrollTaxPayments", "attendance"] as const satisfies readonly ErpCollection[];
 
 /** Descriptions are semantic context, not authorization to fabricate missing fields or data. */
 export const sourceDescriptions: Record<ErpCollection, string> = {
   purchaseOrders: "Órdenes de compra a proveedores; compromiso de compra, no pago ni factura.",
+  purchaseLines: "Líneas de órdenes de compra con producto y SKU identificables, proveedor, orden padre, fecha, cantidad, costo unitario y subtotal. Cada subtotal de línea suma exactamente al importe de su orden; costo unitario no es aditivo.",
   salesOrders: "Órdenes de venta a clientes con vendedor responsable; amount es valor comprometido de la orden, no necesariamente cobrado ni facturado.",
   salesLines: "Líneas vendidas por producto, SKU, cliente, vendedor responsable y fecha; quantity y subtotal. unitCostAtSale es el costo histórico simulado de esa venta, NO costo actual de stock. costOfSales=quantity*unitCostAtSale y grossProfit=subtotal-costOfSales se calculan por línea antes de sumar. Utilidad BRUTA, no neta ni cierre contable.",
   vendorBills: "Facturas recibidas de proveedores; importe, estado y fecha de vencimiento.",
@@ -19,7 +20,7 @@ export const sourceDescriptions: Record<ErpCollection, string> = {
   stock: "Existencias actuales por producto y almacén; disponible, mínimo y costo unitario.",
   payroll: "Empleados con departamento y nómina bruta, deducciones y neta; SIN fecha ni período.",
   payrollRuns: "Nóminas mensuales cerradas; bruto, neto, aportes y costo empresa; SIN departamento ni empleado.",
-  payrollCostLines: "Componentes mensuales aditivos del costo de nómina de la empresa: salario base, comisiones, horas extra, TSS e INFOTEP patronales. Cada mes reconcilia exactamente con employerCost de payrollRuns. No incluye retenciones del empleado ni gastos generales.",
+  payrollCostLines: "Detalle mensual de partidas aditivas del costo empresarial de nómina, con categoría, importe y base contable. Las categorías disponibles dependen de la fuente conectada; la muestra incluye salario base, comisiones, horas extra, TSS e INFOTEP patronales, pero esos nombres no son un catálogo cerrado. En la muestra, el total mensual reconcilia con employerCost de payrollRuns. No incluye retenciones del empleado ni gastos generales.",
   payrollCostAllocations: "Costo empresarial mensual de nómina por departamento y categoría. En esta muestra, las categorías se asignan proporcionalmente al salario bruto de cada departamento; sus sumas reconcilian con payrollCostLines y payrollRuns. No equivale a importes reales de empleados ni a una atribución contable de Odoo.",
   payrollTaxPayments: "Pagos mensuales de TSS e INFOTEP patronal; fecha, estado e importe.",
   attendance: "Marcaciones de empleados por fecha y departamento; estado de puntualidad.",
@@ -106,6 +107,9 @@ export function requestedBusinessDimensions(intent: string): string[] {
   ];
   const grain = requestedBusinessTimeGrain(intent);
   const dimensions = new Set(aliases.filter(([field, pattern]) => (!["period", "week", "quarter", "year"].includes(field) || Boolean(grain)) && pattern.test(["date", "period", "week", "quarter", "year"].includes(field) ? text : breakdown)).map(([field]) => field));
+  if (/\blineas? de (?:ordenes? de )?compras?\b/.test(text)) {
+    for (const [field, pattern] of aliases) if (["product", "supplier"].includes(field) && pattern.test(columns)) dimensions.add(field);
+  }
   if (/\btss\b.*\binfotep\b|\binfotep\b.*\btss\b/.test(text)) dimensions.add("type");
   if (dimensions.has("salesperson")) dimensions.delete("employee");
   if (/\bnombres?\b/.test(columns) && (/\b(?:empleados?|trabajadores?|personas?|personal)\b/.test(text) || /\bdepartamentos?\b/.test(columns))) dimensions.add("employee");
@@ -125,17 +129,27 @@ export function isPayrollCostBreakdownQuestion(intent: string): boolean {
 }
 
 /** Components only present in the monthly payroll-cost ledger, not employee gross/net rows. */
-export function payrollCostDetailCategory(intent: string): "Comisiones" | "Horas extra" | null {
+export function payrollCostDetailCategory(intent: string, availableCategories: readonly string[] = [...new Set(demoErpProvider.list("payrollCostLines").map((row) => String(row.category ?? "")).filter(Boolean))]): string | null {
   const text = normalizeErpQuestion(intent);
   if (!/nomina|planilla|payroll/.test(text) || /departamentos?|empleados?|\b(?:vs|versus)\b|compras?|ventas?|crecim|variacion/.test(text)) return null;
   const commission = /comisiones?/.test(text);
   const overtime = /horas? extras?/.test(text);
-  if (commission === overtime) return null;
-  return commission ? "Comisiones" : "Horas extra";
+  const matches = new Set<string>();
+  if (commission) matches.add("Comisiones");
+  if (overtime) matches.add("Horas extra");
+
+  // Resolve a specific component from the source's real category catalog. Requiring
+  // the entire normalized label avoids accidentally matching generic words such as
+  // "base", "aporte" or "beneficios" to an unrelated payroll component.
+  for (const category of new Set(availableCategories)) {
+    const normalizedCategory = normalizeErpQuestion(category).trim();
+    if (normalizedCategory.length >= 4 && text.includes(normalizedCategory)) matches.add(category);
+  }
+  return matches.size === 1 ? [...matches][0] : null;
 }
 
 /** Restrict obvious requests, but give the planner the whole catalog for novel wording. */
-export function discoverBusinessSources(intent: string): ErpCollection[] {
+export function discoverBusinessSources(intent: string, payrollCategories?: readonly string[]): ErpCollection[] {
   const text = normalizeErpQuestion(intent);
   if (/ventas?|vend/.test(text) && /vendedor(?:es)?|vendedora(?:s)?|representantes? comerciales?|ejecutivos? de cuenta/.test(text)) return /productos?|articulos?|skus?/.test(text) ? ["salesLines"] : ["salesOrders"];
   if (isGrossMarginQuestion(intent)) return ["salesLines"];
@@ -143,7 +157,11 @@ export function discoverBusinessSources(intent: string): ErpCollection[] {
   if (isMeasureRatioQuestion(intent) && /nomina|salarios?|sueldos?|personal/.test(text) && /aportes?|patronal|impuestos?|tss|infotep/.test(text)) return ["payrollRuns"];
   if (isMonthlyPayrollDepartmentQuestion(intent)) return ["payrollCostAllocations"];
   if (isPayrollCostBreakdownQuestion(intent)) return ["payrollCostLines"];
-  if (payrollCostDetailCategory(intent)) return ["payrollCostLines"];
+  if (payrollCostDetailCategory(intent, payrollCategories)) return ["payrollCostLines"];
+  const purchaseLineItems = /lineas? de (?:ordenes? de )?compras?|productos? (?:comprados?|adquiridos?)|articulos? comprados?/.test(text)
+    || /compras?/.test(text) && /costo(?:s)? unitario|precio unitario/.test(text) && /productos?|articulos?|cantidad/.test(text);
+  const purchaseLineChart = /grafic(?:o|a|ar)?\s+(?:de\s+)?lineas?\s+de\s+compras?/.test(text);
+  if (purchaseLineItems && !purchaseLineChart) return ["purchaseLines"];
   if (/\bordenes? de compra\b/.test(text)) return ["purchaseOrders"];
   if (/cajer[oa]s?/.test(text) || /ventas? de la ultima hora|ventas? en la ultima hora/.test(text)) return ["posTickets"];
   if (/notas? de credito|devolucion(?:es)? de factur/.test(text)) return ["creditNotes"];

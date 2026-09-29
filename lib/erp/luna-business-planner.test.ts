@@ -1,11 +1,27 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
+import { demoErpProvider, demoToday, type ErpReadProvider } from "@/lib/erp/demo";
 import { validateBusinessRequest } from "@/lib/erp/luna-business-planner";
 import type { BusinessPlan } from "@/lib/erp/business-question";
 
 const plan: BusinessPlan = { source: "payrollCostAllocations", period: "thisMonth", groupBy: "department", seriesBy: "category", measures: [{ field: "amount", label: "Costo de nómina" }], view: "bar", limit: 30, title: "Costo de nómina por departamento y categoría" };
 
 describe("generated plans retain all requested grouping dimensions", () => {
+  it("validates a novel named payroll category against the connected provider catalog", () => {
+    const category = "Bono especial";
+    const provider: ErpReadProvider = {
+      list: (source) => source === "payrollCostLines"
+        ? [...demoErpProvider.list(source), { id: `PAY-${demoToday.slice(0, 7)}-BONUS`, period: demoToday.slice(0, 7), category, amount: 5_000, basis: "Remuneración bruta" }]
+        : demoErpProvider.list(source),
+    };
+    const request = "¿Cuánto pagamos por bono especial de nómina este mes?";
+    const generated: BusinessPlan = {
+      source: "payrollCostLines", period: "thisMonth", filters: [{ field: "category", op: "eq", value: category }],
+      measures: [{ field: "amount", label: category }], view: "summary", limit: 10, title: "Bono especial de nómina",
+    };
+    expect(validateBusinessRequest(generated, request, provider)).toBeNull();
+  });
+
   it("accepts derived monthly invoices and requires the requested grain rather than a daily chart", () => {
     const monthly: BusinessPlan = { ...plan, source: "customerInvoices", period: "all", groupBy: "date", timeGrain: "month", seriesBy: "customer", view: "line" };
     const intent = "Gráfico de líneas de la facturación mensual por cliente";

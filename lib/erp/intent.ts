@@ -8,6 +8,7 @@ const clean = (text: string) => text.toLowerCase().normalize("NFD").replace(/[\u
 type Column = { key: string; label: string; format?: string };
 const columns: Record<ErpCollection, Column[]> = {
   purchaseOrders: [{ key: "id", label: "Orden" }, { key: "date", label: "Fecha" }, { key: "supplier", label: "Proveedor" }, { key: "items", label: "Ítems" }, { key: "amount", label: "Total", format: "dop" }, { key: "status", label: "Estado" }],
+  purchaseLines: [{ key: "date", label: "Fecha" }, { key: "purchaseOrderId", label: "Orden de compra" }, { key: "productId", label: "SKU" }, { key: "product", label: "Producto" }, { key: "supplier", label: "Proveedor" }, { key: "quantity", label: "Cantidad" }, { key: "unitPrice", label: "Costo unitario", format: "dop" }, { key: "subtotal", label: "Subtotal", format: "dop" }],
   salesOrders: [{ key: "id", label: "Orden" }, { key: "date", label: "Fecha" }, { key: "customer", label: "Cliente" }, { key: "items", label: "Ítems" }, { key: "amount", label: "Total", format: "dop" }, { key: "status", label: "Estado" }],
   salesLines: [{ key: "product", label: "Producto" }, { key: "quantity", label: "Unidades" }, { key: "subtotal", label: "Venta", format: "dop" }, { key: "orderId", label: "Orden" }],
   vendorBills: [{ key: "id", label: "Factura" }, { key: "supplier", label: "Proveedor" }, { key: "date", label: "Emisión" }, { key: "due", label: "Vencimiento" }, { key: "amount", label: "Importe", format: "dop" }, { key: "status", label: "Estado" }],
@@ -24,7 +25,7 @@ const columns: Record<ErpCollection, Column[]> = {
   payrollTaxPayments: [{ key: "id", label: "Pago" }, { key: "date", label: "Fecha" }, { key: "type", label: "Concepto" }, { key: "amount", label: "Pagado", format: "dop" }, { key: "status", label: "Estado" }],
   attendance: [{ key: "date", label: "Fecha" }, { key: "employee", label: "Empleado" }, { key: "department", label: "Departamento" }, { key: "checkIn", label: "Entrada" }, { key: "checkOut", label: "Salida" }, { key: "status", label: "Estado" }],
 };
-const labels: Record<ErpCollection, string> = { purchaseOrders: "órdenes de compra a proveedores", salesOrders: "órdenes de venta", salesLines: "líneas de venta", vendorBills: "facturas de proveedores", customerInvoices: "facturas de clientes", creditNotes: "notas de crédito", posTickets: "tickets POS", expenseEntries: "gastos registrados", journalEntries: "asientos contables", stock: "productos en inventario", payroll: "registros de nómina", payrollRuns: "nóminas mensuales", payrollCostLines: "componentes del costo de nómina", payrollCostAllocations: "costos de nómina por departamento", payrollTaxPayments: "pagos patronales", attendance: "registros de asistencia" };
+const labels: Record<ErpCollection, string> = { purchaseOrders: "órdenes de compra a proveedores", purchaseLines: "líneas de compra", salesOrders: "órdenes de venta", salesLines: "líneas de venta", vendorBills: "facturas de proveedores", customerInvoices: "facturas de clientes", creditNotes: "notas de crédito", posTickets: "tickets POS", expenseEntries: "gastos registrados", journalEntries: "asientos contables", stock: "productos en inventario", payroll: "registros de nómina", payrollRuns: "nóminas mensuales", payrollCostLines: "componentes del costo de nómina", payrollCostAllocations: "costos de nómina por departamento", payrollTaxPayments: "pagos patronales", attendance: "registros de asistencia" };
 
 export function parseErpIntent(intent: string): { collection: ErpCollection; count: number; mode: "latest" | "largest" | "low" | "zero" | "overdue" | "all" } | null {
   const text = clean(intent);
@@ -35,6 +36,7 @@ export function parseErpIntent(intent: string): { collection: ErpCollection; cou
   else if (/inventario|existencias?|stock|almacen|productos?.*(?:disponib|repon|reposici|minim)/.test(text)) collection = "stock";
   else if (/asientos? contables?|libro diario|movimientos? contables?|journal entries|general ledger/.test(text)) collection = "journalEntries";
   else if (/\b(?:facturas?|invoices?)\b|cuentas? por (?:cobrar|pagar)/.test(text) && !/\b(?:clientes?|usuarios?)\b.*\b(?:pagaron|facturaron|facturado)\b/.test(text)) collection = purchasing || /pagar/.test(text) ? "vendorBills" : "customerInvoices";
+  else if (/lineas? de (?:ordenes? de )?compras?|productos? (?:comprados?|adquiridos?)|articulos? comprados?/.test(text)) collection = "purchaseLines";
   else if (/(?:ordenes?|pedidos?|cotizaciones?)\s+(?:de\s+)?compras?|compras?.*(?:orden|pedido)|ordenes?.*proveedor|proveedor.*orden/.test(text)) collection = "purchaseOrders";
   else if (/(?:ordenes?|pedidos?)\s+(?:de\s+)?ventas?|ventas?.*(?:orden|pedido)/.test(text)) collection = "salesOrders";
   if (!collection) return null;

@@ -16,19 +16,19 @@ import { measureDifferenceRequestIssue } from "@/lib/erp/measure-difference";
 import { rowProductRequestIssue } from "@/lib/erp/row-product";
 import { requestedScatterView, scatterRequestIssue } from "@/lib/erp/scatter";
 import { relationshipRequestIssue } from "@/lib/erp/relationships";
-import { demoToday } from "@/lib/erp/demo";
+import { demoErpProvider, demoToday, type ErpReadProvider } from "@/lib/erp/demo";
 
 const normalize = normalizeErpQuestion;
 const rows = (element: DashboardElement | undefined) => Array.isArray(element?.props.data) ? element.props.data as Record<string, unknown>[] : [];
 
-export function requestFidelityIssue(intent: string, spec: DashboardSpec): string | null {
+export function requestFidelityIssue(intent: string, spec: DashboardSpec, provider: ErpReadProvider = demoErpProvider): string | null {
   const sourceAvailabilityIssue = businessSourceAvailabilityIssue(intent);
   if (sourceAvailabilityIssue) return sourceAvailabilityIssue;
   if (splitAnalyticalRequest(intent).length > 1) {
     const parts = extractAnalyticalViews(intent, spec);
     if (!parts) return "Falta conservar cada una de las vistas solicitadas como un análisis independiente.";
     for (const part of parts) {
-      const issue = requestFidelityIssue(part.intent, part.spec);
+      const issue = requestFidelityIssue(part.intent, part.spec, provider);
       if (issue) return issue;
     }
     return null;
@@ -43,7 +43,7 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
     if (!Object.values(spec.elements).some((element) => element.type === "ScatterChartCard")) return "Falta el gráfico de dispersión solicitado.";
   }
   if (matrixView && !Object.values(spec.elements).some((element) => element.type === "MatrixCard" && element.props.mode === matrixView)) return "Falta la matriz o el mapa de calor solicitado.";
-  const multiIssue = multiBusinessFidelityIssue(intent, spec);
+  const multiIssue = multiBusinessFidelityIssue(intent, spec, provider);
   if (multiIssue !== undefined) return multiIssue;
   const value = normalize(intent);
   const requestsChart = requestedScatterView(intent) || isPieChartQuestion(intent) || /\b(?:grafico|chart|barras?|lineas?)\b/.test(value);
@@ -103,7 +103,10 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
   }
   if (requestedGrain && (businessPlan?.timeGrain ?? ([businessPlan?.groupBy, businessPlan?.seriesBy].includes("period") ? "month" : [businessPlan?.groupBy, businessPlan?.seriesBy].includes("date") ? "day" : nativeGrain)) !== requestedGrain) return "La vista no agrupa los registros en la granularidad temporal solicitada.";
   const requestedDimensions = requestedBusinessDimensions(intent);
-  if (requestedDimensions.length > 1 && requestedDimensions.some((field) => !businessPlan || !businessPlanDimensions(businessPlan).includes(field))) return "La vista omite una dimensión del desglose solicitado.";
+  const rawPurchaseLineColumns = businessPlan?.source === "purchaseLines" && businessPlan.view === "table" && !businessPlan.groupBy && !businessPlan.seriesBy
+    && /lineas? de (?:ordenes? de )?compras?/.test(value)
+    && Object.values(spec.elements).some((element) => element.type === "DataTable" && requestedDimensions.every((field) => ((element.props.columns as { key: string }[] | undefined) ?? []).some((column) => column.key === field)));
+  if (requestedDimensions.length > 1 && requestedDimensions.some((field) => !businessPlan || !businessPlanDimensions(businessPlan).includes(field)) && !rawPurchaseLineColumns) return "La vista omite una dimensión del desglose solicitado.";
   const expectedTime = requestedTimeRange(intent);
   if (isMonthlyPayrollDepartmentQuestion(intent) && (businessPlan?.source !== "payrollCostAllocations" || ![businessPlan.groupBy, businessPlan.seriesBy].includes("department") || businessPlan.measures[0]?.field !== "amount")) return "La vista no distribuye el costo de nómina del período entre departamentos.";
   if (erpScoped && expectedTime && (businessPlan?.source !== "posTickets" || businessPlan.timeRange?.from !== expectedTime.from || businessPlan.timeRange?.to !== expectedTime.to)) return "La vista no filtra tickets POS por la hora exacta solicitada.";

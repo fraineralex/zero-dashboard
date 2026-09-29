@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { businessSources, discoverBusinessSources, isAttendanceAbsenceQuestion, isLateArrivalQuestion, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, looksLikeBusinessQuestion, requestedBusinessDimensions, requestedPayrollComponentCategories } from "@/lib/erp/source-discovery";
+import { businessSources, discoverBusinessSources, isAttendanceAbsenceQuestion, isLateArrivalQuestion, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, looksLikeBusinessQuestion, payrollCostDetailCategory, requestedBusinessDimensions, requestedPayrollComponentCategories } from "@/lib/erp/source-discovery";
 
 describe("semantic ERP source discovery", () => {
   it("separates payroll cost components from general operating expenses", () => {
@@ -14,6 +14,14 @@ describe("semantic ERP source discovery", () => {
     expect(isPayrollCostBreakdownQuestion(intent)).toBe(true);
     expect(discoverBusinessSources(intent)).toContain("payrollCostLines");
   });
+  it("resolves an explicitly named payroll component from the source category catalog", () => {
+    const categories = ["Bono extraordinario", "Seguro complementario"];
+    const intent = "¿Cuánto pagamos de bono extraordinario de nómina este mes?";
+    expect(payrollCostDetailCategory(intent, categories)).toBe("Bono extraordinario");
+    expect(discoverBusinessSources(intent, categories)).toEqual(["payrollCostLines"]);
+    expect(payrollCostDetailCategory("¿Cuánto pagamos en nómina este mes?", categories)).toBeNull();
+    expect(payrollCostDetailCategory("Comisiones y bono extraordinario de nómina", categories)).toBeNull();
+  });
   it("routes explicit TSS and INFOTEP payments to paid records only", () => {
     const intent = "Gráfico de líneas de pagos de TSS e INFOTEP patronales mes a mes durante los últimos 12 meses";
     expect(discoverBusinessSources(intent)).toEqual(["payrollTaxPayments"]);
@@ -23,6 +31,13 @@ describe("semantic ERP source discovery", () => {
     const intent = "Tabla dinámica de órdenes de compra de este mes, proveedores como filas y estado de la orden como columnas, usando el importe";
     expect(requestedBusinessDimensions(intent)).toEqual(["supplier", "status"]);
     expect(discoverBusinessSources(intent)).toEqual(["purchaseOrders"]);
+  });
+  it("distinguishes purchase line items from purchase orders", () => {
+    const intent = "Muestrame las últimas 10 líneas de compra con nombre del producto, proveedor, cantidad y costo unitario";
+    expect(discoverBusinessSources(intent)).toEqual(["purchaseLines"]);
+    expect(discoverBusinessSources("Últimas 10 órdenes de compra a proveedores")).toEqual(["purchaseOrders"]);
+    expect(discoverBusinessSources("Gráfico de líneas de compras por semana y proveedor")).toContain("purchaseOrders");
+    expect(requestedBusinessDimensions(intent)).toEqual(["product", "supplier"]);
   });
   it("preserves the requested order of product and warehouse dimensions", () => {
     expect(requestedBusinessDimensions("Tabla de inventario por producto y almacén con disponible y stock mínimo")).toEqual(["product", "warehouse"]);

@@ -20,4 +20,7 @@ describe("shared analytical value formatting", () => {
     expect(formatValue(0, "dopExact")).toBe("RD$0");
     expect(formatValue(149000, "dopExact")).toBe("RD$149,000");
   });
+  it("preserves centavos for non-additive unit prices", () => {
+    expect(formatValue(10407.5, "dopPrecise")).toContain("10,407.50");
+  });
 });
