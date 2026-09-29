@@ -16,6 +16,12 @@ medianoche de Santo Domingo, los registros recientes podían caer en el día
 anterior y dejar vacía la consulta de “hoy”. Se añadió una prueba controlada
 a las 00:02; las pruebas locales terminaron en 336/336 y el build pasó.
 
+En una pasada posterior, la variante “Quiero una tarta por rubro que reparta
+el gasto corriente y el pago de personal de este mes” falló en producción con
+“Falta información”. Se amplió la detección de sinónimos para costos de
+personal y gastos corrientes, se agregó el caso a la regresión, y tras el
+despliegue la batería quedó en 26/26; la suite local quedó en 337/337.
+
 Esto verifica los fallos observados, no cobertura universal. Siguen vigentes
 los límites de los puntos 1–6 siguientes, en especial que no hay una conexión
 real a Odoo ni almacenamiento compartido de recetas.
