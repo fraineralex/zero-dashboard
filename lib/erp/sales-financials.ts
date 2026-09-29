@@ -27,13 +27,14 @@ function requestedProductCount(intent: string): number | undefined {
 
 /** Business definitions are server-owned; the model still composes filters and visual dimensions. */
 export function resolveSalesProfitabilityPlan(plan: BusinessPlan, intent: string): BusinessPlan {
-  if (!isGrossMarginQuestion(intent) || plan.source !== "salesLines" || /\bnet[oa]\b|operativ[oa]|despues de impuestos/.test(normalizeErpQuestion(intent))) return plan;
+  if (!isGrossMarginQuestion(intent) || /\bnet[oa]\b|operativ[oa]|despues de impuestos/.test(normalizeErpQuestion(intent))) return plan;
+  const scopedPlan: BusinessPlan = { ...plan, source: "salesLines" };
   const percentage = isGrossMarginPercentage(intent);
   const text = normalizeErpQuestion(intent);
   const quantityAndProfitScatter = requestedScatterView(intent) && !percentage
     && /unidades|cantidad|volumen/.test(text) && /\b(?:utilidad|ganancia|margen|rentabilidad)\b/.test(text);
   if (quantityAndProfitScatter) {
-    const quantity = plan.measures.find((measure) => measure.field === "quantity") ?? { field: "quantity", label: "Unidades vendidas", aggregation: "sum" as const };
+    const quantity = { ...scopedPlan.measures.find((measure) => measure.field === "quantity"), field: "quantity", label: "Unidades vendidas", aggregation: "sum" as const };
     const profit = { field: "grossProfit", label: "Utilidad bruta", aggregation: "sum" as const };
     const explicitX = text.match(/eje x\b([^]*?)(?=eje y\b|$)/)?.[1] ?? "";
     const explicitY = text.match(/eje y\b([^]*?)(?=eje x\b|$)/)?.[1] ?? "";
@@ -43,10 +44,11 @@ export function resolveSalesProfitabilityPlan(plan: BusinessPlan, intent: string
     const measures = xField && yField && xField !== yField
       ? [xField === "quantity" ? quantity : profit, yField === "quantity" ? quantity : profit]
       : [quantity, profit];
-    const order = requestedBusinessOrder(intent, plan);
-    return { ...plan, measures, derived: undefined, groupBy: plan.groupBy ?? "product", view: "scatter", limit: requestedProductCount(intent) ?? 30, ...(order ? { orderBy: order } : {}) };
+    const productDimension = /productos?|articulos?/.test(text) ? "product" : scopedPlan.groupBy ?? "product";
+    const order = requestedBusinessOrder(intent, scopedPlan);
+    return { ...scopedPlan, measures, derived: undefined, groupBy: productDimension, view: "scatter", limit: requestedProductCount(intent) ?? 30, ...(order ? { orderBy: order } : {}) };
   }
-  const resolved: BusinessPlan = { ...plan,
+  const resolved: BusinessPlan = { ...scopedPlan,
     measures: [{ field: "grossProfit", label: "Utilidad bruta", aggregation: "sum" }, ...(percentage ? [{ field: "subtotal", label: "Ventas", aggregation: "sum" as const }] : [])],
     derived: percentage ? { kind: "ratioPercent", numerator: "grossProfit", denominator: "subtotal", label: "Margen bruto (%)" } : undefined,
   };
