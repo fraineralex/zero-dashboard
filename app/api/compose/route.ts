@@ -88,7 +88,13 @@ export async function POST(request: Request) {
   // These curated billing recipes already provide exact identities, amounts, dates and limits;
   // routing them through another model plan adds failure modes without adding data or flexibility.
   const dynamicBusiness = payload.source !== "navigation" && !focusedBilling && (!prepared.state?.business || Boolean(fidelityIssue)) && (!preparedErp || Boolean(fidelityIssue)) && shouldPlanBusinessWithLuna(payload.intent);
-  const multiBusiness = payload.source !== "navigation" && isMultiBusinessQuestion(payload.intent);
+  // Keep an already-prepared ERP view when it passed request-fidelity checks.
+  // In particular, the demo has a source-backed payroll/purchases/sales comparison;
+  // sending it back through multi-planning needlessly requires a model and can turn a
+  // valid MVP answer into an unavailable state when Gateway credentials are absent.
+  const multiBusiness = payload.source !== "navigation"
+    && isMultiBusinessQuestion(payload.intent)
+    && !(preparedErp && !fidelityIssue);
   const fallback = fidelityIssue ? unavailableSpec(fidelityIssue) : prepared;
   // Vercel injects runtime OIDC into the function Request, not process.env.
   // The Gateway validates this signed token; never forward it to the browser.

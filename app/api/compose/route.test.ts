@@ -12,7 +12,7 @@ vi.mock("@/lib/ui-memory/decision", async (importOriginal) => ({
 }));
 
 import { POST } from "@/app/api/compose/route";
-import { demoToday } from "@/lib/erp/demo";
+import { demoErpProvider, demoToday } from "@/lib/erp/demo";
 import { requestedDateRange } from "@/lib/erp/business-question";
 
 afterEach(() => {
@@ -60,6 +60,47 @@ describe("POST /api/compose", () => {
     expect(response.status).toBe(200);
     expect(plan).toMatchObject({ period: "all", dateRange: { from, to } });
     expect(completed.spec.elements.root.props.subtitle).toContain(`${from} – ${to}`);
+  });
+
+  it("keeps the prepared payroll, purchases and sales comparison without requiring another model call", async () => {
+    vi.stubEnv("AI_GATEWAY_API_KEY", "");
+    vi.stubEnv("VERCEL_OIDC_TOKEN", "");
+    const month = demoToday.slice(0, 7);
+    const lastDay = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+    const intent = "Gráfico mostrando nómina vs compras vs ventas";
+    const { response, completed, events } = await compose(intent, {
+      from: `${month}-01`, to: `${month}-${String(lastDay).padStart(2, "0")}`, label: month,
+    });
+
+    expect(response.status).toBe(200);
+    expect(completed?.spec?.state?.erp).toMatchObject({ collection: "payrollPurchasesSales", period: month });
+    expect(completed?.spec?.elements?.chart?.type).toBe("BarChartCard");
+    expect((completed?.spec?.elements?.chart?.props?.data as { name: string }[]).map((row) => row.name)).toEqual([
+      "Costo de nómina", "Compras", "Ventas",
+    ]);
+    expect(events.find((event) => event.type === "step")?.diagnostics?.stopReason).toBe("erp-data-contract");
+  });
+
+  it("renders the payroll share by department as a pie using the gross-pay basis", async () => {
+    vi.stubEnv("AI_GATEWAY_API_KEY", "");
+    vi.stubEnv("VERCEL_OIDC_TOKEN", "");
+    const month = demoToday.slice(0, 7);
+    const lastDay = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+    const intent = "Gráfico de tarta con el porcentaje que se lleva cada departamento en nómina del total";
+    const { response, completed } = await compose(intent, {
+      from: `${month}-01`, to: `${month}-${String(lastDay).padStart(2, "0")}`, label: month,
+    });
+    const plan = completed?.spec?.state?.business?.plan;
+    const rows = completed?.spec?.elements?.chart?.props?.data as { name: string; value: number }[];
+    const details = completed?.spec?.elements?.records?.props?.data as { share: number }[];
+
+    expect(response.status).toBe(200);
+    expect(plan).toMatchObject({ source: "payroll", groupBy: "department", view: "pie", measures: [{ field: "gross" }] });
+    expect(completed?.spec?.elements?.chart?.type).toBe("PieChartCard");
+    expect(rows.map((row) => row.name)).toEqual(expect.arrayContaining(["Ventas", "Compras", "Contabilidad", "Almacén"]));
+    expect(details.reduce((sum, row) => sum + row.share, 0)).toBeCloseTo(100);
+    const payrollGross = demoErpProvider.list("payroll").reduce((sum, row) => sum + Number(row.gross), 0);
+    expect(rows.reduce((sum, row) => sum + row.value, 0)).toBe(payrollGross);
   });
 
   it("composes last-hour POS sales by cashier without treating the request as a cross-module comparison", async () => {
@@ -145,16 +186,29 @@ describe("POST /api/compose", () => {
     vi.stubEnv("AI_GATEWAY_API_KEY", "");
     vi.stubEnv("VERCEL_OIDC_TOKEN", "");
     const intent = "grafico de tarta que distribuya las categorias de gastos e nominas. sario, comisiones, horas extra, impuestos, etc";
-    const { response, completed } = await compose(intent, { from: "2026-09-01", to: "2026-09-30", label: "Septiembre 2026" });
+    const month = demoToday.slice(0, 7);
+    const lastDay = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+    const { response, completed } = await compose(intent, { from: `${month}-01`, to: `${month}-${String(lastDay).padStart(2, "0")}`, label: month });
     const plan = completed?.spec?.state?.multiBusiness?.plan;
-    const rows = completed?.spec?.elements?.records?.props?.data as { name: string; value: number; share: number }[];
+    const rows = completed?.spec?.elements?.records?.props?.data as { name: string; value: number; share: number; module: string }[];
+    const chart = completed?.spec?.elements?.chart?.props?.data as { name: string; value: number }[];
+    const expenses = rows.filter((row) => row.module === "Gastos");
+    const payroll = rows.filter((row) => row.module === "Nómina");
+    const expectedExpenses = demoErpProvider.list("expenseEntries").filter((row) => String(row.date).startsWith(month));
+    const expectedExpenseTotal = expectedExpenses.reduce((sum, row) => sum + Number(row.amount), 0);
+    const expectedPayrollTotal = Number(demoErpProvider.list("payrollRuns").find((row) => row.period === month)?.employerCost);
 
     expect(response.status).toBe(200);
-    expect(plan).toMatchObject({ month: "2026-09", view: "pie" });
+    expect(plan).toMatchObject({ month, view: "pie" });
     expect(completed?.spec?.elements?.chart?.type).toBe("PieChartCard");
+    expect(chart).toHaveLength(10);
+    expect(rows).toHaveLength(10);
     expect(rows.map((row) => row.name)).toEqual(expect.arrayContaining([
+      "Logística · Gastos", "Alquiler · Gastos", "Servicios · Gastos", "Mantenimiento · Gastos", "Marketing · Gastos",
       "Salario base · Nómina", "Comisiones · Nómina", "Horas extra · Nómina", "TSS patronal · Nómina", "INFOTEP patronal · Nómina",
     ]));
+    expect(expenses.reduce((sum, row) => sum + row.value, 0)).toBe(expectedExpenseTotal);
+    expect(payroll.reduce((sum, row) => sum + row.value, 0)).toBe(expectedPayrollTotal);
     expect(rows.reduce((sum, row) => sum + row.share, 0)).toBeCloseTo(100);
   });
 
