@@ -48,6 +48,8 @@ La batería adversarial posterior reprodujo tres fallos nuevos. “Productos que
 
 Despliegue final `dpl_DegSm1dmtevZbAWqy74MCnRZKrQy` quedó Ready bajo `https://zero-dashboard-m1cm.vercel.app/`. La batería completa del endpoint de producción pasó **41/41**, incluyendo los tres casos adversariales y el gráfico original combinado de gastos y componentes de nómina. La verificación local terminó en 363/363 pruebas; ESLint, TypeScript y build pasaron. La consulta de logs de error del despliegue en la última hora no encontró registros.
 
+La siguiente variación probó si el rechazo de ausencias sobrevivía a sinónimos: “tasa de ausentismo por departamento”, “inasistencias por empleado” y “faltas injustificadas del personal”. Se agregó una detección compartida para clasificar estas preguntas en asistencia y evitar que el modelo elija otra fuente. Las tasas no se calculan sin jornadas u horas programadas como denominador. El nuevo despliegue `dpl_EnToGkgxDtrMcLxAC5zrg395ao4u` quedó Ready; producción pasó **42/42**, incluida la variante nueva. La comprobación manual en navegador mostró la explicación de calendario y denominador. Suite local: 366/366; ESLint, TypeScript y build pasaron; no se encontraron logs de error en la última hora.
+
 Esto verifica los fallos observados, no cobertura universal. Siguen vigentes
 los límites de los puntos 1–6 siguientes, en especial que no hay una conexión
 real a Odoo ni almacenamiento compartido de recetas.
