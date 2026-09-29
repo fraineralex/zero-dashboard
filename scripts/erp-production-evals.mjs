@@ -118,6 +118,23 @@ const scenarios = [
     },
   },
   {
+    name: "payroll versus operating expenses is a two-part total-share pie",
+    intent: "Qué porcentaje de mis costos mensuales se va en nómina y qué porcentaje en gastos operativos? Muéstralo como gráfico de tarta",
+    verify(spec, events) {
+      const diagnostics = events.find((event) => event.diagnostics)?.diagnostics;
+      assert(diagnostics?.stopReason === "validated-deterministic-cost-composition", "the explicit split must not depend on model interpretation");
+      const plan = spec.state?.multiBusiness?.plan;
+      assert(plan?.view === "pie" && plan.metrics?.length === 2 && !plan.derived, "this is a two-part composition of the total, not a quotient or payroll-category breakdown");
+      assert(plan.metrics.some((metric) => metric.source === "payrollRuns" && metric.field === "employerCost" && !metric.groupBy), "payroll share must include employer cost as one total slice");
+      assert(plan.metrics.some((metric) => metric.source === "expenseEntries" && metric.field === "amount" && !metric.groupBy), "operating expenses must remain one total slice");
+      const slices = findBlock(spec, "PieChartCard")?.props.data;
+      const rows = findBlock(spec, "DataTable")?.props.data;
+      assert(Array.isArray(slices) && slices.length === 2 && Array.isArray(rows) && rows.length === 2, "the pie and evidence must contain exactly payroll and expenses");
+      assert(slices.some((slice) => /n[oó]mina/i.test(slice.name)) && slices.some((slice) => /gastos/i.test(slice.name)), "each slice must identify its business module");
+      assertClose(rows.reduce((sum, row) => sum + Number(row.share), 0), 100, "the two business shares must total 100 percent");
+    },
+  },
+  {
     name: "payroll company cost as a share of current-month sales",
     intent: "Este mes, ¿qué porcentaje de las ventas representa el costo total de nómina? Muéstrame el cálculo.",
     verify(spec, events) {

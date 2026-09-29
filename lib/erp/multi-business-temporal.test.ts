@@ -3,7 +3,7 @@ import { dashboardCatalog } from "@/lib/dashboard/catalog";
 import { validateCanvasDesign } from "@/lib/dashboard/design-system";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
 import { demoErpProvider } from "./demo";
-import { buildMultiBusinessSpec, isMultiBusinessQuestion, requestedComparisonRange, validateMultiBusinessPlan, type MultiBusinessPlan } from "./multi-business";
+import { buildMultiBusinessSpec, isMonthlyEvolution, isMultiBusinessQuestion, requestedComparisonRange, validateMultiBusinessPlan, type MultiBusinessPlan } from "./multi-business";
 
 const question = "Muestra en líneas la evolución mensual del costo de nómina y los gastos operativos de julio a septiembre 2026";
 const plan: MultiBusinessPlan = {
@@ -20,6 +20,12 @@ describe("aligned cross-module monthly series", () => {
     expect(requestedComparisonRange("Evolución de nómina y gastos este año", "2026-09-20")).toEqual({ from: "2026-01", to: "2026-09" });
     expect(requestedComparisonRange("Evolución de nómina y gastos en julio", "2026-09-20")).toEqual({ from: "2026-07", to: "2026-07" });
     expect(requestedComparisonRange("Líneas de nómina y gastos hoy")).toBeUndefined();
+  });
+
+  it("does not mistake monthly-cost wording and a conjunction for a time series", () => {
+    const intent = "Qué porcentaje de mis costos mensuales se va en nómina y qué porcentaje en gastos operativos? Muéstralo como gráfico de tarta";
+    expect(isMonthlyEvolution(intent)).toBe(false);
+    expect(requestedComparisonRange(intent)).toBeUndefined();
   });
 
   it("renders named monthly series and source-backed gaps instead of a generic rejection", () => {

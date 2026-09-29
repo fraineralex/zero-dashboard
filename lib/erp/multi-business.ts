@@ -225,7 +225,7 @@ const monthNumber = (month: string) => Number(month.slice(0, 4)) * 12 + Number(m
 const validMonth = (month: string) => /^20\d{2}-(0[1-9]|1[0-2])$/.test(month);
 
 export function isMonthlyEvolution(intent: string): boolean {
-  return /lineas?|tendencia|evolucion|mes a mes|por meses|mensual.*(?:compara|\by\b)|ultimos? \d+ meses/.test(normalizeErpQuestion(intent));
+  return /lineas?|tendencia|evolucion|mes a mes|por meses|comparacion mensual|ultimos? \d+ meses/.test(normalizeErpQuestion(intent));
 }
 
 /** Server-owned calendar range; the model cannot shorten or expand the requested window. */
@@ -265,8 +265,10 @@ export function deterministicCostCompositionPlan(intent: string): MultiBusinessP
   const operatingExpense = operatingExpenseMention(text);
   const requestedView = requestedMultiView(intent);
   const asksForShare = /porcentajes?|participacion|distribucion|reparto|como se reparte/.test(text);
-  const view = requestedView ?? (asksForShare && wantsCategories(intent) ? "pie" : undefined);
-  if (!isMultiBusinessQuestion(intent) || !payroll || !operatingExpense || !wantsCategories(intent) || !["pie", "table"].includes(view ?? "")) return null;
+  const categories = wantsCategories(intent);
+  const parallelShares = /que porcentaje .{0,100}\b(?:y|e)\b.{0,50}que porcentaje/.test(text);
+  const view = requestedView ?? (asksForShare ? "pie" : undefined);
+  if (!isMultiBusinessQuestion(intent) || !payroll || !operatingExpense) return null;
   if (requestedComparisonCalendar(intent)) return null;
   const fullMonth = /\b20\d{2}-(?:0[1-9]|1[0-2])\b/.test(text)
     || /\b(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\s+(?:de\s+)?20\d{2}\b/.test(text);
@@ -275,6 +277,20 @@ export function deterministicCostCompositionPlan(intent: string): MultiBusinessP
   if (range && range.from !== range.to) return null;
   const month = requestedComparisonMonth(intent);
   if (!month) return null;
+  if (!categories) {
+    if (view !== "pie" || !parallelShares || requestedBusinessRatio(intent) || requestedBusinessCalculation(intent)) return null;
+    const plan: MultiBusinessPlan = {
+      month,
+      view: "pie",
+      title: "Participación de nómina y gastos operativos",
+      metrics: [
+        { source: "payrollRuns", field: "employerCost", label: "Costo empresa de nómina", filters: [] },
+        { source: "expenseEntries", field: "amount", label: "Gastos operativos registrados", filters: [] },
+      ],
+    };
+    return validateMultiBusinessPlan(plan, intent) ? null : plan;
+  }
+  if (!["pie", "table"].includes(view ?? "")) return null;
   const plan: MultiBusinessPlan = {
     month,
     view,

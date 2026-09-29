@@ -96,6 +96,25 @@ describe("cross-module business plan", () => {
     expect(deterministicCostCompositionPlan(question)).toBeNull();
   });
 
+  it("renders exactly two slices for parallel payroll and expense shares of total cost", () => {
+    const question = "Qué porcentaje de mis costos mensuales se va en nómina y qué porcentaje en gastos operativos? Muéstralo como gráfico de tarta";
+    const selected = deterministicCostCompositionPlan(question)!;
+    expect(selected).toMatchObject({ view: "pie", metrics: [
+      { source: "payrollRuns", field: "employerCost" },
+      { source: "expenseEntries", field: "amount" },
+    ] });
+    expect(selected.derived).toBeUndefined();
+    expect(selected.metrics.every((metric) => !metric.groupBy)).toBe(true);
+    expect(validateMultiBusinessPlan(selected, question)).toBeNull();
+    const spec = buildMultiBusinessSpec(selected, question);
+    const chart = spec.elements.chart.props.data as { name: string; value: number }[];
+    const rows = spec.elements.records.props.data as { name: string; value: number; share: number }[];
+    expect(chart).toHaveLength(2);
+    expect(chart.map((slice) => slice.name)).toEqual(["Costo de nómina", "Gastos generales"]);
+    expect(rows.reduce((sum, row) => sum + row.share, 0)).toBeCloseTo(100);
+    expect(requestFidelityIssue(question, spec)).toBeNull();
+  });
+
   it("honors an explicit table even when both modules have prepared chart views", () => {
     const question = "Tabla de gastos generales y costo de nómina este mes";
     const selected: MultiBusinessPlan = { ...plan, view: "table" };
