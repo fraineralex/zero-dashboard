@@ -345,6 +345,29 @@ const scenarios = [
       assert(new Set(rows.map((row) => row.product)).size === rows.length, "the product-level join must not duplicate product rows");
     },
   },
+  {
+    name: "Jev chooses generated recipe for a new retention explorer",
+    intent: "Build a new interactive explorer to compare customer retention by signup cohort, plan, and country, with a monthly trend for each customer",
+    context: { area: "retention", period: { from: "2025-10-01", to: "2026-09-30", label: "Oct 25 — Sep 26" } },
+    verify(spec, events) {
+      const diagnostics = events.map((event) => event.diagnostics).filter(Boolean);
+      assert(diagnostics.some((item) => item.uiMemory?.decision === "generate_recipe"), "Jev must identify a genuine new interaction pattern");
+      assert(diagnostics.some((item) => item.mode === "luna" && item.stopReason === "validated-generated-recipe-composition"), "the generate_recipe choice must execute Luna's generated composition path");
+      assert(Array.isArray(spec.elements[spec.root]?.children) && spec.elements[spec.root].children.length > 0, "the generated view must contain rendered evidence");
+    },
+  },
+  {
+    name: "Jev keeps an ordinary investigation on existing composition",
+    intent: "Show me why enterprise revenue dropped this month",
+    source: "suggestion",
+    context: { area: "revenue", segment: "Enterprise", investigation: "enterprise_decline", period: { from: monthStart, to: monthEnd, label: today.slice(0, 7) } },
+    verify(_spec, events) {
+      const diagnostics = events.map((event) => event.diagnostics).filter(Boolean);
+      assert(diagnostics.some((item) => item.uiMemory?.decision === "compose_existing"), "Jev must distinguish an existing composition from new UI generation");
+      assert(diagnostics.some((item) => item.mode === "jev" && item.stopReason === "finish"), "compose_existing must execute Jev's existing-candidate composition path");
+      assert(!diagnostics.some((item) => item.mode === "luna"), "Luna generation must not run when Jev chose existing composition");
+    },
+  },
 ];
 
 function assert(condition, message) {
@@ -366,7 +389,7 @@ async function runScenario(scenario) {
   const response = await fetch(`${baseUrl}/api/compose`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ intent: scenario.intent, source: "text", context }),
+    body: JSON.stringify({ intent: scenario.intent, source: scenario.source ?? "text", context: scenario.context ?? context }),
     signal: AbortSignal.timeout(50_000),
   });
   const body = await response.text();
