@@ -4,6 +4,7 @@ vi.mock("server-only", () => ({}));
 
 import { POST } from "@/app/api/compose/route";
 import { demoToday } from "@/lib/erp/demo";
+import { requestedDateRange } from "@/lib/erp/business-question";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -30,6 +31,23 @@ describe("POST /api/compose", () => {
     expect(response.status).toBe(200);
     expect(plan).toMatchObject({ period: "all", dateRange: { from, to } });
     expect(completed.spec.elements.root.props.subtitle).toContain(`${from} – ${to}`);
+  });
+
+  it("keeps the requested twelve-month payroll-tax trend instead of narrowing it to the canvas month", async () => {
+    vi.stubEnv("AI_GATEWAY_API_KEY", "");
+    vi.stubEnv("VERCEL_OIDC_TOKEN", "");
+    const month = demoToday.slice(0, 7);
+    const lastDay = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+    const intent = "Gráfico de líneas de pagos de TSS e INFOTEP patronales mes a mes durante los últimos 12 meses";
+    const { response, completed } = await compose(intent, { from: `${month}-01`, to: `${month}-${String(lastDay).padStart(2, "0")}`, label: "Mes seleccionado" });
+    const plan = completed?.spec?.state?.business?.plan;
+    const range = requestedDateRange(intent);
+
+    expect(response.status).toBe(200);
+    expect(plan).toMatchObject({ source: "payrollTaxPayments", dateRange: range });
+    expect(range?.from.startsWith(month)).toBe(false);
+    expect(completed?.spec?.elements?.chart?.props?.data).toHaveLength(12);
+    expect(completed?.spec?.elements?.records?.props?.data).toHaveLength(24);
   });
 
   it("uses one selected full month for the requested combined expense and payroll pie", async () => {

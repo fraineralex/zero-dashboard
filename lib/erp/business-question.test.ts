@@ -724,6 +724,17 @@ describe("business questions preserve measures, scope and supporting records", (
     expect(requestedDateRange("Ventas entre 2026-09-18 y 2026-09-23")).toEqual({ from: "2026-09-18", to: "2026-09-23" });
   });
 
+  it("resolves a relative month window to complete monthly buckets through today", () => {
+    const intent = "Gráfico de líneas de pagos de TSS e INFOTEP patronales mes a mes durante los últimos 12 meses";
+    const range = requestedDateRange(intent, "2026-09-29");
+    expect(range).toEqual({ from: "2025-10-01", to: "2026-09-29" });
+    const plan = planBusinessQuestion(intent)!;
+    expect(plan).toMatchObject({ source: "payrollTaxPayments", period: "all", dateRange: range, timeGrain: "month", view: "line" });
+    const spec = buildBusinessSpec(plan);
+    expect(spec.elements.chart.props.data).toHaveLength(12);
+    expect(spec.elements.records.props.data).toHaveLength(24);
+  });
+
   it("assembles two same-unit measures in one generated chart and backing table", () => {
     const plan = { source: "payrollRuns" as const, period: "all" as const, groupBy: "period", measures: [{ field: "gross", label: "Nómina bruta" }, { field: "net", label: "Nómina neta" }], view: "line" as const, limit: 12, title: "Evolución de nómina bruta y neta" };
     expect(validateBusinessPlan(plan)).toBeNull();

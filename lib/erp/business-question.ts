@@ -113,6 +113,14 @@ export function requestedDateRange(intent: string, today = demoToday): BusinessP
     const last = new Date(Date.UTC(Number(namedMonth[2]), month, 0)).getUTCDate();
     return { from: `${namedMonth[2]}-${String(month).padStart(2, "0")}-01`, to: `${namedMonth[2]}-${String(month).padStart(2, "0")}-${String(last).padStart(2, "0")}` };
   }
+  const latestMonths = text.match(/\bultimos?\s+(\d{1,3})\s+mes(?:es)?\b/);
+  if (latestMonths) {
+    const count = Number(latestMonths[1]);
+    if (count < 1 || count > 120) return undefined;
+    const [year, month] = today.slice(0, 7).split("-").map(Number);
+    const from = new Date(Date.UTC(year, month - count, 1)).toISOString().slice(0, 10);
+    return { from, to: today };
+  }
   const latestDays = text.match(/\bultimos?\s+(\d{1,3})\s+dias?\b/);
   if (latestDays) {
     const days = Number(latestDays[1]);
@@ -227,6 +235,7 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
   const sources = discoverBusinessSources(intent);
   if (isMonthlyPayrollTaxPaymentTrend(intent)) return {
     source: "payrollTaxPayments", period: "all",
+    ...(requestedDateRange(intent) ? { dateRange: requestedDateRange(intent) } : {}),
     measures: [{ field: "amount", label: "Pago patronal" }],
     groupBy: "date", timeGrain: "month", seriesBy: "type", view: "line", limit: 30,
     title: "Pagos patronales de TSS e INFOTEP por mes",
