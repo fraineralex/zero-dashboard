@@ -70,7 +70,7 @@ function chartConfig(series: Series[]): ChartConfig {
 export function LineChartCard({ props }: { props: BaseCardProps & { data: ChartRow[]; xKey: string; series: Series[]; format?: string; action?: string } }) {
   const navigate = useDashboardStore((state) => state.navigate);
   const formats = new Set(props.series.map((item) => item.format ?? props.format ?? "number"));
-  const normalized = formats.size > 1;
+  const normalized = formats.size > 1 && !props.series.some((item) => item.axis !== undefined);
   const normalizedKeys = new Map(props.series.map((item) => [item.key, `${item.key}Normalized`]));
   const normalizedColumns = new Map(props.series.map((item) => [item.key, normalizedSeriesValues(props.data, item.key)]));
   const chartData = normalized ? props.data.map((row, index) => ({

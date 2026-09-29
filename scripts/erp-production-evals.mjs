@@ -668,6 +668,22 @@ const scenarios = [
     },
   },
   {
+    name: "monthly sales lines show units and invoiced amount on separate axes",
+    intent: "Gráfico de líneas por mes de ventas de este año: unidades vendidas e importe facturado, en ejes separados",
+    verify(spec) {
+      const plan = spec.state?.business?.plan;
+      const chart = findBlock(spec, "LineChartCard");
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      assert(plan?.source === "salesLines" && plan.groupBy === "date" && plan.timeGrain === "month" && plan.view === "line", "the chart must retain monthly sales-line history for the requested year");
+      assert(plan.measures?.map((measure) => measure.field).join(",") === "quantity,subtotal", "both units and invoiced amount must be measures from the same sales lines");
+      assert(plan.measures[0].axis === "left" && plan.measures[1].axis === "right", "the count and currency measures must use explicitly distinct axes");
+      assert(chart?.props.series?.some((series) => series.key === "quantity" && series.axis === "left") && chart.props.series.some((series) => series.key === "subtotal" && series.axis === "right"), "each requested line must appear on its own labeled axis");
+      assert(Array.isArray(rows) && rows.length > 0 && rows.every((row) => row.date && Number.isFinite(Number(row.quantity)) && Number.isFinite(Number(row.subtotal))), "the evidence table must reconcile each monthly point to quantity and revenue");
+      assert(chart.props.data.length === rows.length, "chart and table must expose the same monthly periods");
+    },
+  },
+  {
     name: "payroll, purchases, and sales on a comparable period",
     intent: "Gráfico mostrando nómina vs compras vs ventas",
     verify(spec) {

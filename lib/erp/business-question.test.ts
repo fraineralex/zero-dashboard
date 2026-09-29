@@ -848,6 +848,36 @@ describe("business questions preserve measures, scope and supporting records", (
     expect(dashboardCatalog.validate(spec).success).toBe(true);
     expect(validateBusinessPlan({ ...plan, source: "salesLines", groupBy: "product", measures: [{ field: "subtotal", label: "Ventas" }, { field: "quantity", label: "Unidades" }], view: "bar" })).toContain("mezclar importes y conteos");
   });
+  it("renders requested monthly units and sales on independent, correctly labeled axes", () => {
+    const intent = "Gráfico de líneas por mes de ventas de este año: unidades vendidas e importe facturado, en ejes separados";
+    const plan = planBusinessQuestion(intent);
+    expect(plan).toMatchObject({ source: "salesLines", groupBy: "date", timeGrain: "month", view: "line" });
+    expect(plan?.dateRange).toEqual({ from: "2026-01-01", to: demoToday });
+    expect(plan?.measures).toEqual([
+      { field: "quantity", label: "Unidades vendidas", aggregation: "sum", axis: "left" },
+      { field: "subtotal", label: "Importe facturado", aggregation: "sum", axis: "right" },
+    ]);
+    expect(validateBusinessPlan(plan!)).toBeNull();
+
+    const spec = buildBusinessSpec(plan!);
+    const chart = spec.elements.chart;
+    const table = spec.elements.records;
+    expect(chart.type).toBe("LineChartCard");
+    expect(chart.props.series).toEqual([
+      { key: "quantity", label: "Unidades vendidas", format: "number", axis: "left" },
+      { key: "subtotal", label: "Importe facturado", format: "dop", axis: "right" },
+    ]);
+    const rows = table.props.data as Array<{ date: string; quantity: number; subtotal: number }>;
+    const points = chart.props.data as Array<{ name: string; quantity: number; subtotal: number }>;
+    expect(points).toHaveLength(rows.length);
+    for (const row of rows) expect(points.find((point) => point.name === row.date)).toMatchObject({ quantity: row.quantity, subtotal: row.subtotal });
+    expect(table.props.columns).toEqual(expect.arrayContaining([
+      { key: "quantity", label: "Unidades vendidas" },
+      { key: "subtotal", label: "Importe facturado", format: "dop" },
+    ]));
+    expect(dashboardCatalog.validate(spec).success).toBe(true);
+    expect(requestFidelityIssue(intent, spec)).toBeNull();
+  });
   it("does not answer an absence request with tardiness-only attendance records", () => {
     const intent = "Muéstrame ausencias y tardanzas por empleado esta semana, no como resumen, necesito los nombres";
     const plan: BusinessPlan = { source: "attendance", period: "all", measures: [{ field: "count", label: "Marcaciones" }], filters: [{ field: "status", value: "Tardanza" }], groupBy: "employee", view: "table", limit: 30, title: "Asistencia por empleado" };

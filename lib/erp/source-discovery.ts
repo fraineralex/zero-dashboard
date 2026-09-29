@@ -158,6 +158,7 @@ export function discoverBusinessSources(intent: string): ErpCollection[] {
   if (/sin stock|inventario|existencias?|almac[eé]n(?:es)?/.test(text)) return ["stock"];
   if (/asistencia|marcaciones?|ponches?|puntualidad/.test(text) || isLateArrivalQuestion(intent) || isAttendanceAbsenceQuestion(intent)) return ["attendance"];
   if (/empleados?|trabajadores?/.test(text)) return ["payroll"];
+  if (/unidades?|cantidades?|volumen/.test(text) && /ventas?|vend/.test(text)) return ["salesLines"];
   if (/productos?|articulos?|skus?/.test(text) && /vendid|ventas?/.test(text)) return ["salesLines"];
   if (/productos?|articulos?|skus?/.test(text)) return ["stock", "salesLines"];
   if (/proveedores?|suplidores?/.test(text) && /factur|cuentas? por pagar|deudas?/.test(text)) return ["vendorBills"];

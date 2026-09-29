@@ -11,6 +11,12 @@ type MeasureAlias = {
   aggregation?: RequestedMeasure["aggregation"];
 };
 
+const monetaryFields = new Set([
+  "amount", "appliedAmount", "remainingAmount", "subtotal", "gross", "deductions", "net",
+  "employerCost", "employerTaxes", "tssEmployer", "infotepEmployer", "debit", "credit", "unitCost",
+  "unitCostAtSale", "costOfSales", "grossProfit",
+]);
+
 /** Business-language aliases for independently selectable measures in the ERP catalog. */
 const measureAliases: Partial<Record<ErpCollection, MeasureAlias[]>> = {
   payroll: [
@@ -75,15 +81,21 @@ export function resolveExplicitMeasures(plan: BusinessPlan, intent: string): Bus
     return existing ? { ...existing, label: measure.label, aggregation: existing.aggregation ?? measure.aggregation } : measure;
   });
   if (safeMeasures.length < 2) return plan;
-  if (safeMeasures.every((measure) => plan.measures.some((selected) => selected.field === measure.field))) return plan;
+  const mixesMoneyAndCounts = safeMeasures.some((measure) => monetaryFields.has(measure.field))
+    && safeMeasures.some((measure) => !monetaryFields.has(measure.field));
+  const alreadyComplete = safeMeasures.every((measure) => plan.measures.some((selected) => selected.field === measure.field));
+  if (alreadyComplete && !(plan.view === "line" && mixesMoneyAndCounts)) return plan;
+  const measures = plan.view === "line" && mixesMoneyAndCounts
+    ? safeMeasures.map((measure) => ({ ...measure, axis: monetaryFields.has(measure.field) ? "right" as const : "left" as const }))
+    : safeMeasures;
   const dimensionLabels: Record<string, string> = {
     department: "departamento", customer: "cliente", supplier: "proveedor", product: "producto",
     employee: "empleado", salesperson: "vendedor", cashier: "cajera", register: "caja",
     date: "día", period: "mes", category: "categoría", account: "cuenta", warehouse: "almacén",
   };
   const dimensions = [plan.groupBy, plan.seriesBy].filter((field): field is string => Boolean(field)).map((field) => dimensionLabels[field] ?? field);
-  const title = `${safeMeasures.map((measure) => measure.label).join(" · ")}${dimensions.length ? ` por ${dimensions.join(" y ")}` : ""}`;
-  return { ...plan, measures: safeMeasures, title };
+  const title = `${measures.map((measure) => measure.label).join(" · ")}${dimensions.length ? ` por ${dimensions.join(" y ")}` : ""}`;
+  return { ...plan, measures, title };
 }
 
 export function explicitMeasureRequestIssue(plan: BusinessPlan, intent: string): string | null {
