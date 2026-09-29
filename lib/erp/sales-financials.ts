@@ -20,6 +20,15 @@ export function isGrossMarginPercentage(intent: string): boolean {
   return /margen|rentab(?:ilidad|le)/.test(text);
 }
 
+function requestedSalesFinancialMeasures(intent: string): BusinessPlan["measures"] {
+  const text = normalizeErpQuestion(intent);
+  const requested: BusinessPlan["measures"] = [];
+  if (/\bventas?\b|\bingresos?\b|\bfacturacion\b/.test(text)) requested.push({ field: "subtotal", label: "Ventas", aggregation: "sum" });
+  if (/\bcostos? de ventas\b|\bcostos? de lo vendido\b|\bcostos? vendidos\b/.test(text)) requested.push({ field: "costOfSales", label: "Costo de ventas", aggregation: "sum" });
+  if (/\butilidad bruta\b|\bganancia bruta\b/.test(text)) requested.push({ field: "grossProfit", label: "Utilidad bruta", aggregation: "sum" });
+  return requested;
+}
+
 function requestedProductCount(intent: string): number | undefined {
   const match = normalizeErpQuestion(intent).match(/\b(?:top|ultim[oa]s?|primer[oa]s?|los|las)?\s*(\d{1,2})\s+(?:productos?|articulos?)\b/);
   return match ? Math.min(30, Math.max(1, Number(match[1]))) : undefined;
@@ -47,6 +56,10 @@ export function resolveSalesProfitabilityPlan(plan: BusinessPlan, intent: string
     const productDimension = /productos?|articulos?/.test(text) ? "product" : scopedPlan.groupBy ?? "product";
     const order = requestedBusinessOrder(intent, scopedPlan);
     return { ...scopedPlan, measures, derived: undefined, groupBy: productDimension, view: "scatter", limit: requestedProductCount(intent) ?? 30, ...(order ? { orderBy: order } : {}) };
+  }
+  const explicitlyRequestedMeasures = requestedSalesFinancialMeasures(intent);
+  if (!percentage && explicitlyRequestedMeasures.length > 1) {
+    return { ...scopedPlan, measures: explicitlyRequestedMeasures, derived: undefined };
   }
   const resolved: BusinessPlan = { ...scopedPlan,
     measures: [{ field: "grossProfit", label: "Utilidad bruta", aggregation: "sum" }, ...(percentage ? [{ field: "subtotal", label: "Ventas", aggregation: "sum" as const }] : [])],
@@ -79,6 +92,6 @@ export function grossMarginRequestIssue(plan: BusinessPlan | undefined, intent: 
   const field = (key: string) => plan.measures.find((measure) => (measure.as ?? measure.field) === key)?.field;
   if (isGrossMarginPercentage(intent)) {
     if (plan.derived?.kind !== "ratioPercent" || field(plan.derived.numerator) !== "grossProfit" || field(plan.derived.denominator) !== "subtotal") return "El porcentaje de margen bruto requiere utilidad bruta ÷ ventas × 100, no costo ÷ ventas ni promedio de porcentajes.";
-  } else if (plan.view === "scatter" ? field("grossProfit") !== "grossProfit" : plan.derived ? plan.derived.kind !== "difference" || field(plan.derived.numerator) !== "subtotal" || field(plan.derived.denominator) !== "costOfSales" : plan.measures[0]?.field !== "grossProfit") return "Falta la utilidad bruta solicitada: ventas menos costo de las mismas líneas.";
+  } else if (plan.view === "scatter" ? field("grossProfit") !== "grossProfit" : plan.derived ? plan.derived.kind !== "difference" || field(plan.derived.numerator) !== "subtotal" || field(plan.derived.denominator) !== "costOfSales" : !plan.measures.some((measure) => measure.field === "grossProfit")) return "Falta la utilidad bruta solicitada: ventas menos costo de las mismas líneas.";
   return null;
 }

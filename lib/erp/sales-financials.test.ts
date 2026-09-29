@@ -5,7 +5,7 @@ import { scatterRequestIssue } from "./scatter";
 import { buildBusinessSpec, executeBusinessPlan, planBusinessQuestion, validateBusinessPlan, type BusinessPlan } from "./business-question";
 import { validateBusinessRequest } from "./luna-business-planner";
 import { discoverBusinessSources } from "./source-discovery";
-import { demoErpProvider, type ErpRecord } from "./demo";
+import { demoErpProvider, demoToday, type ErpRecord } from "./demo";
 import { dashboardCatalog } from "@/lib/dashboard/catalog";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
 import { validateCanvasDesign } from "@/lib/dashboard/design-system";
@@ -102,6 +102,24 @@ describe("dynamic sales profitability uses historical row costs and truthful fin
     expect(resolveSalesProfitabilityPlan(wrong, "Utilidad neta de ventas")).toBe(wrong);
     expect(resolveSalesProfitabilityPlan({ ...wrong, source: "stock" }, intent).source).toBe("salesLines");
     expect(resolveSalesProfitabilityPlan(percent, "Utilidad bruta de ventas en pesos").derived).toBeUndefined();
+  });
+  it("preserves every explicitly requested sales, cost, and gross-profit measure in a customer table", () => {
+    const intent = "Tabla por cliente con ventas, costo de ventas y utilidad bruta de este mes";
+    const generated: BusinessPlan = { ...base, groupBy: "customer", view: "table", measures: [{ field: "grossProfit", label: "Utilidad bruta" }] };
+    const resolved = resolveSalesProfitabilityPlan(generated, intent);
+    expect(resolved.measures.map((measure) => measure.field)).toEqual(["subtotal", "costOfSales", "grossProfit"]);
+    expect(resolved.groupBy).toBe("customer");
+    expect(resolved.view).toBe("table");
+    expect(validateBusinessRequest(resolved, intent)).toBeNull();
+
+    const spec = buildBusinessSpec(resolved, provider, "2026-09-28");
+    const table = spec.elements.records;
+    expect((table.props.columns as { key: string }[]).map((column) => column.key).slice(1)).toEqual(["customer", "subtotal", "costOfSales", "grossProfit"]);
+    expect((table.props.data as Record<string, unknown>[]).map(({ customer, subtotal, costOfSales, grossProfit }) => ({ customer, subtotal, costOfSales, grossProfit }))).toEqual([
+      { customer: "Cliente B", subtotal: 1000, costOfSales: 500, grossProfit: 500 },
+      { customer: "Cliente A", subtotal: 100, costOfSales: 40, grossProfit: 60 },
+    ]);
+    expect(requestFidelityIssue(intent, buildBusinessSpec(resolved, demoErpProvider, demoToday))).toBeNull();
   });
   it("keeps quantity and gross profit as separate scatter axes with an auditable product table", () => {
     const intent = "Explora el margen bruto por producto: relaciona las unidades vendidas con la utilidad de cada producto en un diagrama de dispersión interactivo, con una tabla para identificar cada producto";

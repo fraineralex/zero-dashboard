@@ -265,6 +265,21 @@ const scenarios = [
     },
   },
   {
+    name: "customer table preserves sales cost and gross profit together",
+    intent: "Tabla por cliente con ventas, costo de ventas y utilidad bruta de este mes",
+    verify(spec) {
+      const plan = spec.state?.business?.plan;
+      assert(plan?.source === "salesLines" && plan.groupBy === "customer" && plan.view === "table", "the request must use current-month sales lines grouped by customer");
+      assert(plan.measures.map((measure) => measure.field).join(",") === "subtotal,costOfSales,grossProfit", "all three requested financial measures must survive planning");
+      const table = findBlock(spec, "DataTable");
+      const columns = table?.props.columns;
+      const rows = table?.props.data;
+      for (const key of ["customer", "subtotal", "costOfSales", "grossProfit"]) assert(columns?.some((column) => column.key === key), `missing requested table column ${key}`);
+      assert(Array.isArray(rows) && rows.length > 0 && rows.every((row) => row.customer && Number.isFinite(Number(row.subtotal)) && Number.isFinite(Number(row.costOfSales)) && Number.isFinite(Number(row.grossProfit))), "each customer row must include sales, historical cost and gross profit");
+      assertClose(rows.reduce((sum, row) => sum + Number(row.subtotal), 0) - rows.reduce((sum, row) => sum + Number(row.costOfSales), 0), rows.reduce((sum, row) => sum + Number(row.grossProfit), 0), "gross profit must reconcile to sales minus cost");
+    },
+  },
+  {
     name: "product quantity versus gross profit scatter keeps both axes and identities",
     intent: "Explora el margen bruto por producto: relaciona las unidades vendidas con la utilidad de cada producto en un diagrama de dispersión interactivo, con una tabla para identificar cada producto",
     verify(spec, events) {
