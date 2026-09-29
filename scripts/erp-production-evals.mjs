@@ -519,6 +519,23 @@ const scenarios = [
     },
   },
   {
+    name: "seller and product sales table preserves quantity and invoiced amount",
+    intent: "Tabla de ventas por vendedor y producto con unidades vendidas e importe facturado este mes",
+    verify(spec) {
+      const plan = spec.state?.business?.plan;
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      const columns = table?.props.columns;
+      assert(plan?.source === "salesLines" && plan.period === "thisMonth" && plan.groupBy === "salesperson" && plan.seriesBy === "product" && plan.view === "table", "seller-product detail must use current-month sales lines and both requested dimensions");
+      assert(plan.measures?.map((measure) => measure.field).join(",") === "quantity,subtotal", "the table must preserve both units sold and invoiced amount");
+      assert(Array.isArray(rows) && rows.length > 0 && rows.every((row) => row.salesperson && row.product && Number.isFinite(Number(row.quantity)) && Number.isFinite(Number(row.subtotal))), "every seller-product combination must identify both entities and both values");
+      assert(columns?.some((column) => column.key === "salesperson") && columns.some((column) => column.key === "product") && columns.some((column) => column.key === "quantity") && columns.some((column) => column.key === "subtotal"), "all requested identities and measures must be visible columns");
+      const totals = table?.props.totals;
+      assertClose(Number(totals?.quantity), rows.reduce((sum, row) => sum + Number(row.quantity), 0), "visible unit total must reconcile with the full table");
+      assertClose(Number(totals?.subtotal), rows.reduce((sum, row) => sum + Number(row.subtotal), 0), "visible sales total must reconcile with the full table");
+    },
+  },
+  {
     name: "top two salespeople by current-month sales",
     intent: "Top 2 vendedores que más vendieron este mes",
     verify(spec) {

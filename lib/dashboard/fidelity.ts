@@ -113,7 +113,10 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
     if (!identifiedTickets && (businessPlan?.source !== "posTickets" || ![businessPlan.groupBy, businessPlan.seriesBy].includes("cashier"))) return "La vista no identifica ni compara a las cajeras.";
   }
   if (erpScoped && /ventas?|vend/.test(value) && /vendedor(?:es)?|vendedora(?:s)?|representantes? comerciales?|ejecutivos? de cuenta/.test(value)) {
-    if (businessPlan?.source !== "salesOrders" || businessPlan.groupBy !== "salesperson") return "La vista debe agrupar los importes de órdenes por vendedor identificado.";
+    const salesLineBreakdown = businessPlan?.source === "salesLines" && requestedBusinessDimensions(value).includes("product");
+    const sellerIsGrouped = businessPlan?.groupBy === "salesperson" || businessPlan?.seriesBy === "salesperson";
+    if (!salesLineBreakdown && (businessPlan?.source !== "salesOrders" || businessPlan.groupBy !== "salesperson")) return "La vista debe agrupar los importes de órdenes por vendedor identificado.";
+    if (salesLineBreakdown && !sellerIsGrouped) return "La vista debe conservar el vendedor junto con el detalle de producto vendido.";
     const table = Object.values(spec.elements).find((element) => element.type === "DataTable");
     if (!rows(table).length || !rows(table).every((row) => Boolean(row.salesperson)) || !table?.props.columns || !(table.props.columns as { label?: unknown }[]).some((column) => /vendedor/i.test(String(column.label)))) return "Falta mostrar el nombre del vendedor en los resultados.";
   }

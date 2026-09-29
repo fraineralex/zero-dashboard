@@ -209,7 +209,7 @@ export function CustomerHeader({ props }: { props: { name: string; segment: stri
   return <section className="entity-header span-wide"><div className="entity-monogram">AC</div><div className="entity-copy"><p>{props.segment}</p><h2>{props.name}</h2><span>{props.detail}</span></div><span className="risk-badge">{props.status}</span></section>;
 }
 
-export function DataTable({ props }: { props: BaseCardProps & TablePresentation & { data: Record<string, unknown>[]; columns: TableColumn[]; rowAction?: string; currency?: string; total?: number } }) {
+export function DataTable({ props }: { props: BaseCardProps & TablePresentation & { data: Record<string, unknown>[]; columns: TableColumn[]; rowAction?: string; currency?: string; total?: number; totals?: Record<string, number> } }) {
   const openCustomer = useDashboardStore((state) => state.openCustomer);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<{ key: string; descending: boolean } | null>(null);
@@ -249,7 +249,10 @@ export function DataTable({ props }: { props: BaseCardProps & TablePresentation 
         </article>;
       })}{visibleRows.length === 0 ? <p className="erp-mobile-empty">No hay coincidencias en esta vista.</p> : null}</div>
       {pageCount > 1 ? <div className="erp-table-pagination"><span>Página {activePage + 1} de {pageCount}</span><div><button type="button" onClick={() => setPage(Math.max(0, activePage - 1))} disabled={activePage === 0}>Anterior</button><button type="button" onClick={() => setPage(Math.min(pageCount - 1, activePage + 1))} disabled={activePage >= pageCount - 1}>Siguiente</button></div></div> : null}
-      {typeof props.total === "number" && !query ? <div className="erp-table-total"><span>Total de los {props.data.length} registros</span><strong>{formatValue(props.total, totalColumn?.format === "dop" ? "dopExact" : totalColumn?.format)}</strong></div> : null}
+      {props.totals && !query ? <div className="erp-table-totals" aria-label="Totales de las filas visibles">{Object.entries(props.totals).map(([key, value]) => {
+        const column = props.columns.find((candidate) => candidate.key === key);
+        return column ? <div className="erp-table-total-item" key={key}><span>Total {column.label}</span><strong>{formatValue(value, column.format === "dop" ? "dopExact" : column.format)}</strong></div> : null;
+      })}</div> : typeof props.total === "number" && !query ? <div className="erp-table-total"><span>Total de los {props.data.length} registros</span><strong>{formatValue(props.total, totalColumn?.format === "dop" ? "dopExact" : totalColumn?.format)}</strong></div> : null}
     </CardFrame>
   );
 }

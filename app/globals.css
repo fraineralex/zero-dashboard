@@ -364,6 +364,10 @@ th,td { height:37px; padding:0 12px 0 0; border-bottom:1px solid #eeeeec; white-
 .erp-table-total { display:flex; align-items:center; justify-content:space-between; gap:15px; padding:13px 19px 16px; border-top:1px solid var(--border); font-size:11px; }
 .erp-table-total span { color:var(--muted-foreground); }
 .erp-table-total strong { font:600 12px var(--font-geist-mono); font-variant-numeric:tabular-nums; }
+.erp-table-totals { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px 28px; padding:13px 19px 16px; border-top:1px solid var(--border); }
+.erp-table-total-item { display:flex; align-items:center; justify-content:space-between; gap:10px; min-width:155px; font-size:11px; }
+.erp-table-total-item span { color:var(--muted-foreground); }
+.erp-table-total-item strong { font:600 12px var(--font-geist-mono); font-variant-numeric:tabular-nums; }
 .erp-sort-button { display:inline-flex; align-items:center; gap:5px; width:100%; color:inherit; text-align:left; background:transparent; cursor:pointer; }
 .erp-sort-button:hover, .erp-sort-button:focus-visible { color:var(--foreground); }
 .erp-table-pagination { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 18px; border-top:1px solid var(--border); color:var(--muted-foreground); font:10px var(--font-geist-mono); }

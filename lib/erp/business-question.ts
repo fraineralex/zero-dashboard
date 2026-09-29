@@ -497,7 +497,7 @@ export function validateBusinessPlan(plan: BusinessPlan): string | null {
   const temporalFields = [plan.groupBy, plan.seriesBy].filter((field) => ["date", "period"].includes(field ?? ""));
   if (plan.timeGrain && (!Object.hasOwn(timeLabels, plan.timeGrain) || temporalFields.length !== 1 || temporalFields.includes("period") && ["day", "week"].includes(plan.timeGrain))) return "La agrupación temporal requiere una fecha real con la precisión solicitada.";
   if (plan.seriesBy && (!plan.groupBy || !fields.dimensions.includes(plan.seriesBy) || plan.seriesBy === plan.groupBy)) return "La segunda dimensión debe pertenecer al modelo y ser distinta del eje principal.";
-  if (plan.seriesBy && (plan.measures.length !== (plan.derived ? 2 : 1) || plan.view === "summary")) return "El desglose bidimensional requiere una medida o cálculo y una tabla o gráfico.";
+  if (plan.seriesBy && (plan.view === "summary" || plan.view !== "table" && plan.measures.length !== (plan.derived ? 2 : 1))) return "El desglose bidimensional requiere una medida o cálculo y una tabla o gráfico.";
   if (plan.seriesBy && plan.orderBy && plan.orderBy.field === plan.measures[0].field && plan.measures[0].aggregation && plan.measures[0].aggregation !== "sum") return "El ranking de grupos cruzados requiere una medida aditiva para no sumar promedios ni conteos distintos.";
   if (plan.seriesBy && plan.measures[0].aggregation === "distinctCount" && plan.view === "pie" && !subsetPie) return "Las entidades distintas pueden repetirse entre categorías; no forman partes aditivas de una tarta.";
   if (plan.comparePreviousMonth && (plan.period !== "thisMonth" || plan.groupBy || plan.measures.length !== 1)) return "La comparación requiere una medida mensual sin agrupación.";
@@ -677,9 +677,20 @@ function buildBusinessView(plan: BusinessPlan, provider: ErpReadProvider, today:
       })) }));
       add("chart", plan.view === "line" ? "LineChartCard" : "BarChartCard", { title: `${measure.label} por ${groupLabel} y ${seriesLabel}`, description: `${disclosure}Una serie por ${seriesLabel}${plan.view === "line" && keys.length === 1 ? " · solo un intervalo con registros; no permite inferir una tendencia" : ""} · datos simulados`, data: chartData, xKey: "name", series, format, ...(plan.view === "bar" ? { horizontal: true } : {}), span: "wide" });
     }
-    if (!matrixView) add("records", "DataTable", { title: `Detalle por ${groupLabel} y ${seriesLabel}`, description: `${disclosure}${keys.length} grupos y ${selected.length} combinaciones · datos simulados`, data: selected,
-      columns: [{ key: primary, label: groupLabel[0].toUpperCase() + groupLabel.slice(1) }, { key: secondary, label: seriesLabel[0].toUpperCase() + seriesLabel.slice(1) }, { key: measureKey, label: measure.label, format }, ...(plan.view === "pie" ? [{ key: "share", label: "% dentro del grupo", format: "percent" }] : [])],
-      ...(monetary ? { currency: "DOP" } : {}), ...(!measure.aggregation || measure.aggregation === "sum" ? { total: selectedTotal } : {}), span: "wide" });
+    if (!matrixView) {
+      const measureColumns = plan.measures.map((selectedMeasure) => ({
+        key: businessMeasureKey(selectedMeasure),
+        label: selectedMeasure.label,
+        format: moneyFields.has(selectedMeasure.field) ? "dop" : "number",
+      }));
+      const totals = plan.view === "table" && keys.length === buckets.size && plan.measures.length > 1 && plan.measures.every((selectedMeasure) => !selectedMeasure.aggregation || selectedMeasure.aggregation === "sum")
+        ? Object.fromEntries(plan.measures.map((selectedMeasure) => [businessMeasureKey(selectedMeasure), selected.reduce((sum, row) => sum + Number(row[businessMeasureKey(selectedMeasure)] ?? 0), 0)]))
+        : undefined;
+      add("records", "DataTable", { title: `Detalle por ${groupLabel} y ${seriesLabel}`, description: `${disclosure}${keys.length} grupos y ${selected.length} combinaciones · datos simulados`, data: selected,
+        columns: [{ key: primary, label: groupLabel[0].toUpperCase() + groupLabel.slice(1) }, { key: secondary, label: seriesLabel[0].toUpperCase() + seriesLabel.slice(1) }, ...measureColumns, ...(plan.view === "pie" ? [{ key: "share", label: "% dentro del grupo", format: "percent" }] : [])],
+        ...(plan.measures.some((selectedMeasure) => moneyFields.has(selectedMeasure.field)) ? { currency: "DOP" } : {}),
+        ...(totals ? { totals } : !plan.derived && plan.measures.length === 1 && (!measure.aggregation || measure.aggregation === "sum") ? { total: selectedTotal } : {}), span: "wide" });
+    }
   } else if (plan.groupBy) {
     const selected: ErpRecord[] = result.grouped.slice(0, plan.limit).map((row, index) => ({ id: String(row[plan.groupBy!] ?? index), rank: index + 1, ...row }));
     const measure = plan.measures[0];

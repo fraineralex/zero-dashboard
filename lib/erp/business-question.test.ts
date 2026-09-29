@@ -3,11 +3,44 @@ import { applyBusinessContextPeriod, buildBusinessSpec, businessFidelityIssue, b
 import { demoErpProvider, demoToday } from "@/lib/erp/demo";
 import { buildErpSpec } from "@/lib/erp/intent";
 import { requestFidelityIssue, unavailableSpec } from "@/lib/dashboard/fidelity";
-import { dashboardCatalog } from "@/lib/dashboard/catalog";
+import { dashboardCatalog, dataTablePropsSchema } from "@/lib/dashboard/catalog";
 import { validateCanvasDesign } from "@/lib/dashboard/design-system";
 import { requestedBusinessDimensions } from "@/lib/erp/source-discovery";
 
 describe("business questions preserve measures, scope and supporting records", () => {
+  it("renders multiple sales measures for every seller-product pair in a cross-dimensional table", () => {
+    const intent = "Tabla de ventas por vendedor y producto con unidades vendidas e importe facturado este mes";
+    const plan: BusinessPlan = {
+      source: "salesLines", period: "thisMonth", groupBy: "salesperson", seriesBy: "product", view: "table", limit: 30,
+      title: "Unidades vendidas y ventas por vendedor y producto",
+      measures: [
+        { field: "quantity", label: "Unidades vendidas", aggregation: "sum" },
+        { field: "subtotal", label: "Importe facturado", aggregation: "sum" },
+      ],
+    };
+    expect(validateBusinessPlan(plan)).toBeNull();
+    expect(requestFidelityIssue(intent, buildBusinessSpec(plan))).toBeNull();
+
+    const table = buildBusinessSpec(plan).elements.records;
+    expect(table.props.columns).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: "salesperson", label: "Vendedor" }),
+      expect.objectContaining({ key: "product", label: "Producto" }),
+      expect.objectContaining({ key: "quantity", label: "Unidades vendidas" }),
+      expect.objectContaining({ key: "subtotal", label: "Importe facturado" }),
+    ]));
+    const rows = table.props.data as { salesperson: string; product: string; quantity: number; subtotal: number }[];
+    const expected = executeBusinessPlan(plan).grouped;
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows).toHaveLength(expected.length);
+    expect(rows.every((row) => row.salesperson && row.product && Number.isFinite(row.quantity) && Number.isFinite(row.subtotal))).toBe(true);
+    expect(rows.reduce((sum, row) => sum + row.subtotal, 0)).toBe(expected.reduce((sum, row) => sum + Number(row.subtotal), 0));
+    expect(table.props.totals).toEqual({
+      quantity: expected.reduce((sum, row) => sum + Number(row.quantity), 0),
+      subtotal: expected.reduce((sum, row) => sum + Number(row.subtotal), 0),
+    });
+    expect(dataTablePropsSchema.safeParse(table.props).success).toBe(true);
+  });
+
   it("groups current-month journal entries by account with separate debit and credit totals", () => {
     const intent = "Muéstrame los asientos contables de este mes por cuenta, con débito y crédito, en una tabla";
     const plan = planBusinessQuestion(intent);
