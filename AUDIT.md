@@ -1,5 +1,25 @@
 # Auditoría funcional del canvas ERP — 25 septiembre 2026
 
+## Seguimiento de producción — 29 septiembre 2026
+
+Se reprodujo la consulta original: “grafico de tarta que distribuya las
+categorias de gastos e nominas. sario, comisiones, horas extra, impuestos,
+etc”. La captura inicial mostraba únicamente cinco categorías de gastos. En
+la versión actual, la comprobación de producción por API y navegador mostró
+un gráfico circular con diez porciones: cinco de gastos y cinco de nómina,
+más una tabla de respaldo con módulo, base, importe y porcentaje para cada
+rubro. El total visible reconcilia con las diez filas.
+
+La regresión completa de producción quedó en 25/25 escenarios. Durante ella
+se detectó y corrigió un límite de los tickets POS simulados: cerca de la
+medianoche de Santo Domingo, los registros recientes podían caer en el día
+anterior y dejar vacía la consulta de “hoy”. Se añadió una prueba controlada
+a las 00:02; las pruebas locales terminaron en 336/336 y el build pasó.
+
+Esto verifica los fallos observados, no cobertura universal. Siguen vigentes
+los límites de los puntos 1–6 siguientes, en especial que no hay una conexión
+real a Odoo ni almacenamiento compartido de recetas.
+
 ## Objetivo y método
 
 Se contrastó la pregunta con el origen, el período, los filtros, la medida,
