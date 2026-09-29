@@ -16,6 +16,7 @@ import { measureDifferenceRequestIssue } from "@/lib/erp/measure-difference";
 import { rowProductRequestIssue } from "@/lib/erp/row-product";
 import { requestedScatterView, scatterRequestIssue } from "@/lib/erp/scatter";
 import { relationshipRequestIssue } from "@/lib/erp/relationships";
+import { demoToday } from "@/lib/erp/demo";
 
 const normalize = normalizeErpQuestion;
 const rows = (element: DashboardElement | undefined) => Array.isArray(element?.props.data) ? element.props.data as Record<string, unknown>[] : [];
@@ -134,16 +135,26 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
   if (erp) {
     if (/\b(?:202[0-5]|202[7-9])\b|\b(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|octubre|noviembre|diciembre)\b/.test(value)) return "Los registros ERP simulados cubren solo septiembre de 2026.";
     if (/\b(?:hoy|ayer|today|yesterday|esta semana|semana pasada)\b/.test(value)) return "Los registros ERP simulados no cubren con precisión ese período relativo.";
-    const metadata = spec.state?.erp as { collection?: string } | undefined;
+    const metadata = spec.state?.erp as { collection?: string; mode?: string; asOf?: string } | undefined;
     const table = Object.values(spec.elements).find((element) => element.type === "DataTable");
     const records = rows(table);
     if (metadata?.collection !== erp.collection || !table) return "La respuesta no corresponde al módulo ERP solicitado.";
-    if (records.length !== (erp.mode === "low" ? records.length : erp.count)) return `Se solicitaron ${erp.count} registros y la vista muestra otra cantidad.`;
+    const explicitRecordCount = /\b(?:top|ultim[oa]s?|primer[oa]s?)\s+\d{1,2}\b|\b\d{1,2}\s+(?:facturas?|invoices?)\b/.test(value);
+    if (records.length !== (erp.mode === "low" || erp.mode === "overdue" && !explicitRecordCount ? records.length : erp.count)) return `Se solicitaron ${erp.count} registros y la vista muestra otra cantidad.`;
     if (erp.collection === "stock" && erp.mode === "low") {
       if (records.some((row) => typeof row.available !== "number" || typeof row.minimum !== "number" || row.available >= row.minimum)) return "La lista de reposición debe excluir productos que ya alcanzaron su mínimo.";
       if (/faltan|faltante|reponer|reposici|minimo/.test(value)) {
         const columns = table.props.columns as { key?: unknown; label?: unknown }[] | undefined;
         if (!columns?.some((column) => column.key === "missingUnits" && /faltantes/i.test(String(column.label))) || records.some((row) => row.missingUnits !== Number(row.minimum) - Number(row.available))) return "Falta calcular las unidades necesarias para alcanzar el mínimo de cada producto.";
+      }
+    }
+    if (["vendorBills", "customerInvoices"].includes(erp.collection) && /vencid|atrasad|past due/.test(value)) {
+      const expectedStatus = erp.collection === "vendorBills" ? "Pendiente" : "Por cobrar";
+      const asOf = metadata?.asOf ?? demoToday;
+      if (metadata?.mode !== "overdue" || records.some((row) => row.status !== expectedStatus || typeof row.due !== "string" || row.due >= asOf)) return "La vista debe incluir únicamente facturas abiertas cuya fecha de vencimiento ya pasó.";
+      if (/d[ií]as? de atraso|antig[uü]edad/.test(value)) {
+        const columns = table.props.columns as { key?: unknown; label?: unknown }[] | undefined;
+        if (!columns?.some((column) => column.key === "daysPastDue" && /d[ií]as de atraso/i.test(String(column.label))) || records.some((row) => row.daysPastDue !== Math.floor((Date.parse(`${asOf}T00:00:00Z`) - Date.parse(`${String(row.due)}T00:00:00Z`)) / 86_400_000))) return "Falta calcular los días de atraso de cada factura desde su vencimiento hasta la fecha de corte.";
       }
     }
     if (/grafic[oa]|visualizacion/.test(value) && !Object.values(spec.elements).some((element) => ["PieChartCard", "BarChartCard", "LineChartCard", "AreaChartCard", "ComparisonChart"].includes(element.type))) return "Se pidió un gráfico, pero la vista solo muestra una tabla.";

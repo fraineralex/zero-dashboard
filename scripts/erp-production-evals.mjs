@@ -668,6 +668,20 @@ const scenarios = [
       assert(!findBlock(spec, "DataTable"), "do not substitute attendance punctuality as an absenteeism rate");
     },
   },
+  {
+    name: "overdue supplier invoices include per-invoice days past due",
+    intent: "Lista cada factura de proveedor que está vencida, con su fecha de vencimiento, monto y días de atraso",
+    verify(spec) {
+      const erp = spec.state?.erp;
+      assert(erp?.collection === "vendorBills" && erp.mode === "overdue", "the view must use supplier bills and the overdue filter");
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      const columns = table?.props.columns;
+      assert(Array.isArray(rows) && rows.length > 0 && rows.every((row) => row.id && row.supplier && row.status === "Pendiente" && row.due < today && Number(row.amount) > 0), "every overdue bill must remain individually identified and open");
+      assert(Array.isArray(columns) && columns.some((column) => /d[ií]as de atraso/i.test(String(column.label))), "the table must include the requested derived aging column");
+      assert(rows.every((row) => Number(row.daysPastDue) > 0), "each overdue invoice must show positive days past due");
+    },
+  },
 ];
 
 function assert(condition, message) {

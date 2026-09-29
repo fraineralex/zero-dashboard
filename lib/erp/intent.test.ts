@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildErpSpec, parseErpIntent } from "@/lib/erp/intent";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
-import { demoDateForIndex } from "@/lib/erp/demo";
+import { demoDateForIndex, demoErpProvider, demoToday } from "@/lib/erp/demo";
 
 const cases = [
   ["Últimas 10 órdenes de compra a proveedores", "purchaseOrders", "supplier"],
@@ -52,6 +52,24 @@ describe("ERP request fidelity", () => {
     expect(visibleColumns.map((column) => column.key)).toContain("missingUnits");
     expect(visibleColumns.map((column) => column.key)).toEqual(expect.arrayContaining(["id", "product", "warehouse", "available", "minimum"]));
     expect(requestFidelityIssue(intent, result)).toBeNull();
+  });
+
+  it("filters overdue supplier bills to open documents and computes days past due", () => {
+    const intent = "Lista cada factura de proveedor que está vencida, con su fecha de vencimiento, monto y días de atraso";
+    const query = parseErpIntent(intent);
+    expect(query).toMatchObject({ collection: "vendorBills", mode: "overdue", count: 30 });
+    const result = buildErpSpec(intent)!;
+    const records = result.elements.records.props.data as Record<string, unknown>[];
+    const columns = result.elements.records.props.columns as { key: string; label: string }[];
+    expect(result.state?.erp).toMatchObject({ collection: "vendorBills", mode: "overdue", count: 4, asOf: demoToday });
+    expect(records).toHaveLength(4);
+    expect(records.every((row) => row.id && row.supplier && row.status === "Pendiente" && String(row.due) < demoToday && Number(row.amount) > 0)).toBe(true);
+    expect(records.every((row) => row.daysPastDue === Math.floor((Date.parse(`${demoToday}T00:00:00Z`) - Date.parse(`${String(row.due)}T00:00:00Z`)) / 86_400_000))).toBe(true);
+    expect(records.map((row) => Number(row.daysPastDue))).toEqual(records.map((row) => Number(row.daysPastDue)).toSorted((a, b) => b - a));
+    expect(columns).toContainEqual({ key: "daysPastDue", label: "Días de atraso" });
+    expect(requestFidelityIssue(intent, result)).toBeNull();
+    expect(requestFidelityIssue(intent, buildErpSpec("Últimas 10 facturas de proveedores")!)).toContain("únicamente facturas abiertas");
+    expect(demoErpProvider.list("vendorBills").filter((row) => row.status === "Pendiente" && String(row.due) < demoToday)).toHaveLength(4);
   });
 
   it("never accepts a customer table as an answer to supplier purchases", () => {
