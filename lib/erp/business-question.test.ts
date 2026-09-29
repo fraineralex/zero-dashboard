@@ -57,6 +57,21 @@ describe("business questions preserve measures, scope and supporting records", (
     const employerCost = Number(demoErpProvider.list("payrollRuns").find((row) => row.period === "2026-09")?.employerCost);
     expect(rows.reduce((sum, row) => sum + plan!.measures.reduce((measureSum, measure) => measureSum + Number(row[businessMeasureKey(measure)]), 0), 0)).toBe(employerCost);
   });
+  it("shows monthly employer tax payments as separate, auditable lines", () => {
+    const intent = "Gráfico de líneas de pagos de TSS e INFOTEP patronales mes a mes durante los últimos 12 meses";
+    const plan = planBusinessQuestion(intent)!;
+    expect(plan).toMatchObject({ source: "payrollTaxPayments", period: "all", groupBy: "date", timeGrain: "month", seriesBy: "type", view: "line" });
+    expect(validateBusinessPlan(plan)).toBeNull();
+    const spec = buildBusinessSpec(plan);
+    expect(requestFidelityIssue(intent, spec)).toBeNull();
+    const chart = spec.elements.chart;
+    expect(chart.props.data).toHaveLength(12);
+    expect(chart.props.series).toEqual([
+      expect.objectContaining({ label: "INFOTEP patronal" }),
+      expect.objectContaining({ label: "TSS patronal" }),
+    ]);
+    expect(spec.elements.records.props.data).toHaveLength(24);
+  });
   it("derives monthly customer invoice series from dates without inventing missing months", () => {
     const plan: BusinessPlan = { source: "customerInvoices", period: "all", groupBy: "date", timeGrain: "month", seriesBy: "customer", measures: [{ field: "amount", label: "Facturado" }], view: "line", limit: 30, title: "Facturación mensual por cliente" };
     const spec = buildBusinessSpec(plan);

@@ -63,6 +63,18 @@ export function requestedBusinessTimeGrain(intent: string): BusinessTimeGrain | 
   return undefined;
 }
 
+export function isPayrollTaxPaymentQuestion(intent: string): boolean {
+  const text = normalizeErpQuestion(intent);
+  return /\b(?:tss|infotep)\b/.test(text) && /\b(?:pagos?|pagado|pagada|pagaron|desembolsos?|abonos?)\b/.test(text);
+}
+
+export function isMonthlyPayrollTaxPaymentTrend(intent: string): boolean {
+  const text = normalizeErpQuestion(intent);
+  return isPayrollTaxPaymentQuestion(intent)
+    && /\btss\b.*\binfotep\b|\binfotep\b.*\btss\b/.test(text)
+    && requestedBusinessTimeGrain(intent) === "month";
+}
+
 export function isLateArrivalQuestion(intent: string): boolean {
   const text = normalizeErpQuestion(intent);
   return /\b(?:tardanzas?\w*|llegadas?\s+tarde|llegaron\s+tarde|llegar\s+tarde)\b/.test(text);
@@ -81,12 +93,14 @@ export function requestedBusinessDimensions(intent: string): string[] {
     ["warehouse", /almacenes|almacen/], ["product", /productos?|articulos?/],
     ["customer", /clientes?/], ["supplier", /proveedor(?:es)?|suplidor(?:es)?/],
     ["status", /estados?/], ["date", /por (?:dia|fecha)|cada dia|diari[oa]/],
+    ["type", /\btss\b.*\binfotep\b|\binfotep\b.*\btss\b|por tipo de impuesto/],
     ["period", /por mes|cada mes|mes a mes|mensual/],
     ["week", /por semana|cada semana|semanal/], ["quarter", /por trimestre|cada trimestre|trimestral/],
     ["year", /por ano|cada ano|anual/],
   ];
   const grain = requestedBusinessTimeGrain(intent);
   const dimensions = new Set(aliases.filter(([field, pattern]) => (!["period", "week", "quarter", "year"].includes(field) || Boolean(grain)) && pattern.test(["date", "period", "week", "quarter", "year"].includes(field) ? text : breakdown)).map(([field]) => field));
+  if (/\btss\b.*\binfotep\b|\binfotep\b.*\btss\b/.test(text)) dimensions.add("type");
   if (dimensions.has("salesperson")) dimensions.delete("employee");
   if (/\bnombres?\b/.test(columns) && (/\b(?:empleados?|trabajadores?|personas?|personal)\b/.test(text) || /\bdepartamentos?\b/.test(columns))) dimensions.add("employee");
   if (/\b(?:departamentos?|areas?)\b/.test(columns)) dimensions.add("department");
@@ -123,6 +137,7 @@ export function discoverBusinessSources(intent: string): ErpCollection[] {
   if (payrollCostDetailCategory(intent)) return ["payrollCostLines"];
   if (/cajer[oa]s?/.test(text) || /ventas? de la ultima hora|ventas? en la ultima hora/.test(text)) return ["posTickets"];
   if (/notas? de credito|devolucion(?:es)? de factur/.test(text)) return ["creditNotes"];
+  if (isPayrollTaxPaymentQuestion(intent)) return ["payrollTaxPayments"];
   if (/\b(?:tss|infotep)\b/.test(text)) return ["payrollTaxPayments", "payrollRuns"];
   if (/impuesto|aportes?|patronal/.test(text) && /nomina|salarios?|sueldos?|personal/.test(text)) return ["payrollTaxPayments", "payrollRuns"];
   if (/nomina|salarios?|sueldos?|remuneracion|personal/.test(text) && /departamentos?|empleados?/.test(text)) return ["payroll"];

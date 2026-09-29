@@ -347,6 +347,24 @@ const scenarios = [
     },
   },
   {
+    name: "monthly employer TSS and INFOTEP payments remain distinct from accrued payroll taxes",
+    intent: "Gráfico de líneas de pagos de TSS e INFOTEP patronales mes a mes durante los últimos 12 meses",
+    verify(spec) {
+      const plan = spec.state?.business?.plan;
+      assert(plan?.source === "payrollTaxPayments", "the query asks for payments, not accrued payroll-run employer taxes");
+      assert(plan.view === "line" && plan.timeGrain === "month" && plan.groupBy === "date" && plan.seriesBy === "type", "the chart must show monthly payment trends as two distinct tax series");
+      const chart = findBlock(spec, "LineChartCard");
+      const data = chart?.props.data;
+      const series = chart?.props.series;
+      assert(Array.isArray(data) && data.length === 12, "expected twelve monthly buckets from the one-year payment history");
+      assert(Array.isArray(series) && series.length === 2, "TSS and INFOTEP must remain separate chart lines");
+      assert(series.some((item) => /TSS patronal/i.test(String(item.label))) && series.some((item) => /INFOTEP patronal/i.test(String(item.label))), "the two lines must identify the employer-paid tax type");
+      const rows = findBlock(spec, "DataTable")?.props.data;
+      assert(Array.isArray(rows) && rows.length === 24 && rows.every((row) => row.date && row.type && Number(row.amount) > 0), "the table must audit each monthly payment by date and employer tax type");
+      assertClose(data.reduce((sum, row) => sum + Number(row.series0 ?? 0) + Number(row.series1 ?? 0), 0), rows.reduce((sum, row) => sum + Number(row.amount), 0), "the trend must reconcile to payment detail");
+    },
+  },
+  {
     name: "credit notes issued and consumed this month",
     intent: "Qué monto se ha hecho en notas de crédito este mes y cuáles han sido consumidas de ellas",
     verify(spec) {

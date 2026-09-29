@@ -14,6 +14,11 @@ describe("semantic ERP source discovery", () => {
     expect(isPayrollCostBreakdownQuestion(intent)).toBe(true);
     expect(discoverBusinessSources(intent)).toContain("payrollCostLines");
   });
+  it("routes explicit TSS and INFOTEP payments to paid records only", () => {
+    const intent = "Gráfico de líneas de pagos de TSS e INFOTEP patronales mes a mes durante los últimos 12 meses";
+    expect(discoverBusinessSources(intent)).toEqual(["payrollTaxPayments"]);
+    expect(requestedBusinessDimensions(intent)).toEqual(["type", "period"]);
+  });
   it("extracts only the payroll components explicitly requested for a departmental table", () => {
     expect(requestedPayrollComponentCategories("Tabla con salario base, comisiones y horas extra por departamento para septiembre de 2026")).toEqual(["Salario base", "Comisiones", "Horas extra"]);
     expect(requestedPayrollComponentCategories("Impuestos patronales de nómina por departamento")).toEqual(["TSS patronal", "INFOTEP patronal"]);

@@ -40,6 +40,8 @@ Una variante lingüística del mismo análisis pidió la composición “en anil
 
 Al probar una tarta por caja registradora y método de pago, la semántica del plan y el canvas sí conservaban ambas dimensiones, pero los doce tickets demo asignaban caja, cajera y medio de pago con el mismo índice. Cada caja quedaba artificialmente asociada a un único método, haciendo inútil el porcentaje solicitado aunque la suma diera 100 %. Se desacoplaron las dimensiones de la muestra con una rotación determinista. En producción, cada una de las tres cajas muestra una tarta con tres métodos; la tabla contiene nueve combinaciones, los porcentajes suman 100 % por caja y cada gráfico concilia con sus filas. Verificación visual en navegador y batería completa: 35/35; suite local: 356/356; TypeScript, ESLint y build exitosos.
 
+La reproducción de seguimiento volvió a confirmar en producción la solicitud original de tarta mixta de gastos y componentes de nómina (1/1 escenario). Una consulta distinta de tendencia mensual de pagos patronales TSS e INFOTEP falló: se confundían pagos con devengo y el planificador descartaba el cruce fecha-mes más tipo de impuesto. Se restringió esa solicitud al ledger de pagos, se añadió una composición determinista con dos líneas mensuales y tabla de 24 pagos, y se amplió la agrupación temporal para fuentes con fechas diarias. Verificación local: 358/358 pruebas, TypeScript, ESLint y build exitosos. La corrección de tendencia está pendiente de despliegue y verificación de producción; no se cuenta como resuelta todavía.
+
 Esto verifica los fallos observados, no cobertura universal. Siguen vigentes
 los límites de los puntos 1–6 siguientes, en especial que no hay una conexión
 real a Odoo ni almacenamiento compartido de recetas.

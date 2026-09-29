@@ -1,7 +1,7 @@
 import { demoErpProvider, demoToday, type ErpCollection, type ErpReadProvider, type ErpRecord } from "@/lib/erp/demo";
 import { erpFields } from "@/lib/erp/query";
 import { isPieChartQuestion, normalizeErpQuestion, requestedPieChartStyle } from "@/lib/erp/question-language";
-import { discoverBusinessSources, isLateArrivalQuestion, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, payrollCostDetailCategory, requestedBusinessDimensions, requestedBusinessTimeGrain, requestedPayrollComponentCategories, type BusinessTimeGrain } from "@/lib/erp/source-discovery";
+import { discoverBusinessSources, isLateArrivalQuestion, isMonthlyPayrollDepartmentQuestion, isMonthlyPayrollTaxPaymentTrend, isPayrollCostBreakdownQuestion, payrollCostDetailCategory, requestedBusinessDimensions, requestedBusinessTimeGrain, requestedPayrollComponentCategories, type BusinessTimeGrain } from "@/lib/erp/source-discovery";
 import type { DashboardElement, DashboardSpec } from "@/types/analytics";
 import { requestedMatrixView } from "@/lib/erp/source-discovery";
 import { compareBusinessRows, requestedBusinessOrder, requestedOrderMode, type BusinessOrder } from "@/lib/erp/business-order";
@@ -171,7 +171,15 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
   const text = normal(intent);
   const requestedGrain = requestedBusinessTimeGrain(intent);
   const sources = discoverBusinessSources(intent);
-  if (requestedGrain && requestedGrain !== "day" && !(requestedGrain === "month" && sources.length === 1 && dateFields[sources[0]] === "period")) return null;
+  if (isMonthlyPayrollTaxPaymentTrend(intent)) return {
+    source: "payrollTaxPayments", period: "all",
+    measures: [{ field: "amount", label: "Pago patronal" }],
+    groupBy: "date", timeGrain: "month", seriesBy: "type", view: "line", limit: 30,
+    title: "Pagos patronales de TSS e INFOTEP por mes",
+  };
+  const supportsGrain = (source: (typeof sources)[number]) => dateFields[source] === "date"
+    || dateFields[source] === "period" && ["month", "quarter", "year"].includes(requestedGrain ?? "");
+  if (requestedGrain && (!sources.length || sources.some((source) => !supportsGrain(source)))) return null;
   const requestedDimensions = requestedBusinessDimensions(intent);
   if (isLateArrivalQuestion(intent) && /tabla|lista|nombre|departamento/.test(text) && requestedDimensions.includes("employee") && requestedDimensions.includes("department")) return {
     source: "attendance", period: /\bhoy\b/.test(text) ? "today" : /\bayer\b/.test(text) ? "yesterday" : /este mes|mes actual/.test(text) ? "thisMonth" : "all",
