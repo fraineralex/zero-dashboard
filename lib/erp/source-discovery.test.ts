@@ -17,6 +17,7 @@ describe("semantic ERP source discovery", () => {
   it("extracts only the payroll components explicitly requested for a departmental table", () => {
     expect(requestedPayrollComponentCategories("Tabla con salario base, comisiones y horas extra por departamento para septiembre de 2026")).toEqual(["Salario base", "Comisiones", "Horas extra"]);
     expect(requestedPayrollComponentCategories("Impuestos patronales de nómina por departamento")).toEqual(["TSS patronal", "INFOTEP patronal"]);
+    expect(requestedPayrollComponentCategories("Salario base, comisiones, horas extra e impuestos patronales")).toEqual(["Salario base", "Comisiones", "Horas extra", "TSS patronal", "INFOTEP patronal"]);
   });
   it("treats remuneration and partidas as payroll cost-category language", () => {
     const intent = "Gráfico circular con el reparto por partidas de remuneraciones: salario, comisiones, horas extra e impuestos patronales";

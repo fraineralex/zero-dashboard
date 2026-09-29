@@ -39,6 +39,15 @@ describe("business questions preserve measures, scope and supporting records", (
     expect(table.props.data).toHaveLength(4);
     expect(table.props.description).toContain("Asignación demo proporcional al salario bruto; no es un costo real por centro contable");
   });
+  it("keeps all five payroll components when tax contributions are included", () => {
+    const intent = "Tabla de salario base, comisiones, horas extra e impuestos patronales por departamento para septiembre de 2026";
+    const plan = planBusinessQuestion(intent);
+    expect(plan?.measures.map((measure) => measure.label)).toEqual(["Salario base", "Comisiones", "Horas extra", "TSS patronal", "INFOTEP patronal"]);
+    expect(validateBusinessPlan(plan!)).toBeNull();
+    const table = buildBusinessSpec(plan!).elements.records;
+    expect(table.props.columns).toHaveLength(7);
+    expect(table.props.data).toHaveLength(4);
+  });
   it("derives monthly customer invoice series from dates without inventing missing months", () => {
     const plan: BusinessPlan = { source: "customerInvoices", period: "all", groupBy: "date", timeGrain: "month", seriesBy: "customer", measures: [{ field: "amount", label: "Facturado" }], view: "line", limit: 30, title: "Facturación mensual por cliente" };
     const spec = buildBusinessSpec(plan);
