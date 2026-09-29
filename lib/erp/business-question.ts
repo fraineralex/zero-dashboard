@@ -8,7 +8,7 @@ import { compareBusinessRows, requestedBusinessOrder, requestedOrderMode, type B
 import { isMeasureRatioQuestion, measureRatioRequestIssue } from "@/lib/erp/measure-ratio";
 import { isMeasureDifferenceQuestion, measureDifferenceRequestIssue } from "@/lib/erp/measure-difference";
 import { buildRowProductSpec, isInventoryValueQuestion, rowProductRequestIssue, validateRowProduct } from "@/lib/erp/row-product";
-import { calculateSalesFinancials, grossMarginDisclosure, grossMarginRequestIssue, isGrossMarginQuestion, salesFinancialFields } from "./sales-financials";
+import { calculateSalesFinancials, grossMarginDisclosure, grossMarginRequestIssue, isGrossMarginPercentage, isGrossMarginQuestion, resolveSalesProfitabilityPlan, salesFinancialFields } from "./sales-financials";
 import { accountingPieRequestIssue, accountingRatioPartition, assertAccountingPartitionRecords } from "./ratio-partition";
 import { requestedScatterView } from "./scatter";
 import { assertRelatedGroupIdentity, businessFields, enrichBusinessRows, relatedFields, relationships, requestedRelationships, validateRelationships, type RelationshipId } from "./relationships";
@@ -153,7 +153,19 @@ export function requestedTimeRange(intent: string, now = new Date()): BusinessPl
 /** Fast plans for common wording; the executor and renderer below are shared with generated plans. */
 export function planBusinessQuestion(intent: string): BusinessPlan | null {
   if (requestedRelationships(intent).length) return null;
-  if (requestedScatterView(intent)) return null;
+  if (requestedScatterView(intent)) {
+    const text = normal(intent);
+    const dateRange = requestedDateRange(intent);
+    const unsupportedInterval = /\b(?:esta semana|semana pasada|ultimos? \d+ dias|ano (?:actual|pasado)|este trimestre)\b/.test(text) && !dateRange;
+    if (isGrossMarginQuestion(intent) && !isGrossMarginPercentage(intent) && /unidades|cantidad|volumen/.test(text) && /\b(?:utilidad|ganancia)\b/.test(text) && /productos?|articulos?/.test(text) && !requestedBusinessTimeGrain(intent) && !unsupportedInterval) {
+      const period = /\bhoy\b/.test(text) ? "today" : /\bayer\b/.test(text) ? "yesterday" : /mes anterior|mes pasado/.test(text) ? "previousMonth" : /este mes|mes actual/.test(text) ? "thisMonth" : "all";
+      return resolveSalesProfitabilityPlan({ source: "salesLines", period, ...(dateRange ? { dateRange } : {}), groupBy: "product", measures: [
+        { field: "quantity", label: "Unidades vendidas", aggregation: "sum" },
+        { field: "grossProfit", label: "Utilidad bruta", aggregation: "sum" },
+      ], view: "scatter", limit: 30, title: "Unidades y utilidad bruta por producto" }, intent);
+    }
+    return null;
+  }
   if (isMeasureRatioQuestion(intent) || isMeasureDifferenceQuestion(intent) || isInventoryValueQuestion(intent) || isGrossMarginQuestion(intent)) return null;
   const mode = requestedOrderMode(intent);
   // Existing prepared plans cover descending rankings and recency, not inverse selections.

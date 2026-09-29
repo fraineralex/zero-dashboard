@@ -105,7 +105,12 @@ describe("dynamic sales profitability uses historical row costs and truthful fin
   });
   it("keeps quantity and gross profit as separate scatter axes with an auditable product table", () => {
     const intent = "Explora el margen bruto por producto: relaciona las unidades vendidas con la utilidad de cada producto en un diagrama de dispersión interactivo, con una tabla para identificar cada producto";
-    const generated: BusinessPlan = { ...base, source: "salesOrders", groupBy: "date", measures: [{ field: "quantity", label: "Unidades vendidas" }, { field: "subtotal", label: "Utilidad" }], view: "table" };
+    const prepared = planBusinessQuestion(intent);
+    expect(prepared).toMatchObject({ source: "salesLines", period: "all", groupBy: "product", view: "scatter", measures: [{ field: "quantity" }, { field: "grossProfit" }] });
+    expect(validateBusinessRequest(prepared!, intent)).toBeNull();
+    expect(requestFidelityIssue(intent, buildBusinessSpec(prepared!))).toBeNull();
+
+    const generated: BusinessPlan = { ...base, source: "salesOrders", period: "all", groupBy: "date", measures: [{ field: "quantity", label: "Unidades vendidas" }, { field: "subtotal", label: "Utilidad" }], view: "table" };
     const resolved = resolveSalesProfitabilityPlan(generated, intent);
     expect(isGrossMarginPercentage(intent)).toBe(false);
     expect(resolved.source).toBe("salesLines");

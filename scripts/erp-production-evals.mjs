@@ -267,9 +267,11 @@ const scenarios = [
   {
     name: "product quantity versus gross profit scatter keeps both axes and identities",
     intent: "Explora el margen bruto por producto: relaciona las unidades vendidas con la utilidad de cada producto en un diagrama de dispersión interactivo, con una tabla para identificar cada producto",
-    verify(spec) {
+    verify(spec, events) {
       const plan = spec.state?.business?.plan;
       assert(plan?.source === "salesLines" && plan.groupBy === "product" && plan.view === "scatter", "the requested product scatter must use sales lines grouped by product");
+      const diagnostics = events.find((event) => event.diagnostics)?.diagnostics;
+      assert(diagnostics?.stopReason === "erp-data-contract", "this unambiguous field and chart combination should use the deterministic plan rather than wait for a generated plan");
       assert(plan.measures.map((measure) => measure.field).join(",") === "quantity,grossProfit" && !plan.derived, "quantity and calculated gross profit must remain separate axes, not a percentage ratio");
       const chart = findBlock(spec, "ScatterChartCard");
       const points = chart?.props.data;
