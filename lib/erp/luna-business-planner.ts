@@ -15,7 +15,7 @@ import { isMeasureDifferenceQuestion, measureDifferenceRequestIssue } from "@/li
 import { isInventoryValueQuestion, rowProductRequestIssue } from "@/lib/erp/row-product";
 import { grossMarginRequestIssue, isGrossMarginQuestion, isGrossMarginPercentage, resolveSalesProfitabilityPlan } from "./sales-financials";
 import { accountingPieRequestIssue, requestedAccountingPie } from "./ratio-partition";
-import { businessSources, discoverBusinessSources, isLateArrivalQuestion, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, looksLikeBusinessQuestion, payrollCostDetailCategory, requestedBusinessDimensions, requestedBusinessTimeGrain, sourceDescriptions } from "@/lib/erp/source-discovery";
+import { businessSources, discoverBusinessSources, isLateArrivalQuestion, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, looksLikeBusinessQuestion, payrollCostDetailCategory, requestedBusinessDimensions, requestedBusinessTimeGrain, requestedPayrollComponentCategories, sourceDescriptions } from "@/lib/erp/source-discovery";
 
 const sourceNames = businessSources;
 const filterSchema = z.object({ field: z.string(), op: z.enum(["eq", "lt", "lte", "gt", "gte"]), value: z.union([z.string(), z.number()]) });
@@ -123,7 +123,9 @@ export function validateBusinessRequest(plan: BusinessPlan, intent: string): str
   if (isPayrollCostBreakdownQuestion(intent) && !monthlyDepartment && !plan.derived && (plan.source !== "payrollCostLines" || plan.groupBy !== "category" || plan.measures.length !== 1 || plan.measures[0].field !== "amount")) return "El desglose debe usar componentes aditivos del costo de nómina, no gastos generales ni nómina por empleado.";
   const payrollCategory = payrollCostDetailCategory(intent);
   if (payrollCategory && !isPayrollCostBreakdownQuestion(intent) && (plan.source !== "payrollCostLines" || !plan.filters?.some((filter) => filter.field === "category" && filter.op === "eq" && filter.value === payrollCategory))) return "La consulta debe filtrar el componente de nómina solicitado.";
-  if (monthlyDepartment && (plan.source !== "payrollCostAllocations" || !dimensions.includes("department") || plan.measures.length !== 1 || plan.measures[0].field !== "amount")) return "El costo mensual por departamento requiere las asignaciones mensuales del centro de costo.";
+  if (monthlyDepartment && (plan.source !== "payrollCostAllocations" || !dimensions.includes("department") || !plan.measures.length || plan.measures.some((measure) => measure.field !== "amount"))) return "El costo mensual por departamento requiere las asignaciones mensuales del centro de costo.";
+  const payrollComponents = requestedPayrollComponentCategories(intent);
+  if (monthlyDepartment && payrollComponents.length >= 2 && (plan.groupBy !== "department" || plan.view !== "table" || plan.measures.length !== payrollComponents.length || payrollComponents.some((category) => !plan.measures.some((measure) => measure.field === "amount" && measure.label === category && measure.filters?.some((filter) => filter.field === "category" && filter.value === category))))) return "La tabla debe conservar una columna por cada rubro de nómina solicitado y filtrar únicamente esos componentes.";
   if (monthlyDepartment && /\bnet[oa]\b/.test(text)) return "La asignación mensual demo no incluye nómina neta por departamento.";
   if (monthlyDepartment && /\bbrut[oa]\b/.test(text) && !plan.filters?.some((filter) => filter.field === "basis" && filter.value === "Remuneración bruta")) return "La nómina bruta por departamento debe excluir aportes patronales.";
   if (/\b(?:lineas?|tendencia|evolucion)\b/.test(text) && plan.view !== "line") return "Se pidió una evolución temporal.";

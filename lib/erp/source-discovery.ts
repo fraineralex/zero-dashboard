@@ -31,6 +31,18 @@ export function isMonthlyPayrollDepartmentQuestion(intent: string): boolean {
     && /este mes|mes actual|mes anterior|mes pasado|por mes|mes a mes|mensual|trimestre|trimestral|por ano|anual|evolucion|tendencia|categorias?|componentes?|20\d{2}-(?:0[1-9]|1[0-2])|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre/.test(text);
 }
 
+export function requestedPayrollComponentCategories(intent: string): string[] {
+  const text = normalizeErpQuestion(intent);
+  const categories: string[] = [];
+  if (/salario base|sueldo base|salarios?|sueldos?/.test(text)) categories.push("Salario base");
+  if (/comisiones?/.test(text)) categories.push("Comisiones");
+  if (/horas? extras?|sobretiempo|horas extraordinarias/.test(text)) categories.push("Horas extra");
+  if (/\btss\b/.test(text)) categories.push("TSS patronal");
+  if (/infotep/.test(text)) categories.push("INFOTEP patronal");
+  if (/impuestos?|aportes?|cargas sociales/.test(text) && !categories.some((category) => ["TSS patronal", "INFOTEP patronal"].includes(category))) categories.push("TSS patronal", "INFOTEP patronal");
+  return [...new Set(categories)];
+}
+
 export type BusinessTimeGrain = "day" | "week" | "month" | "quarter" | "year";
 
 export function requestedMatrixView(intent: string): "matrix" | "heatmap" | undefined {

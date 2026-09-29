@@ -182,6 +182,22 @@ const scenarios = [
     },
   },
   {
+    name: "payroll components by department preserve requested measures",
+    intent: "Tabla con salario base, comisiones y horas extra por departamento para septiembre de 2026",
+    verify(spec, events) {
+      const diagnostics = events.find((event) => event.diagnostics)?.diagnostics;
+      assert(diagnostics?.stopReason === "validated-business-query-plan", "the exact two-dimensional request should use a validated business plan instead of being refused");
+      const plan = spec.state?.business?.plan;
+      assert(plan?.source === "payrollCostAllocations" && plan.month === "2026-09" && plan.groupBy === "department" && plan.view === "table", "the table must use department allocations for the requested month");
+      assert(plan.measures?.map((measure) => measure.label).join(",") === "Salario base,Comisiones,Horas extra", "each explicitly requested payroll category must be its own measure");
+      assert(plan.measures.every((measure) => measure.filters?.some((filter) => filter.field === "category" && filter.value === measure.label)), "each measure must be filtered to its exact payroll component");
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      assert(Array.isArray(rows) && rows.length === 4 && rows.every((row) => row.department && ["Salario base", "Comisiones", "Horas extra"].every((category) => Number.isFinite(Number(row[`payroll_${category.toLowerCase().replaceAll(" ", "_")}`])))), "each department must show the three requested component amounts");
+      assert(/asignaci[oó]n demo proporcional al salario bruto; no es un costo real por centro contable/i.test(String(table.props.description)), "the demo allocation method must be disclosed instead of presented as actual cost-center accounting");
+    },
+  },
+  {
     name: "gross margin products respect explicit descending order",
     intent: "Muestra el margen bruto por producto de este mes, ordenado de mayor a menor, en una tabla",
     verify(spec) {

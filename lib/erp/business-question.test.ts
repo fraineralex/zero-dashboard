@@ -16,6 +16,29 @@ describe("business questions preserve measures, scope and supporting records", (
       expect(validateCanvasDesign(spec)).toBeNull();
     }
   });
+  it("builds one explicit payroll component column per requested department measure", () => {
+    const intent = "Tabla con salario base, comisiones y horas extra por departamento para septiembre de 2026";
+    const plan = planBusinessQuestion(intent);
+    expect(plan).toMatchObject({ source: "payrollCostAllocations", period: "all", month: "2026-09", groupBy: "department", view: "table", limit: 30 });
+    expect(plan?.measures.map((measure) => ({ label: measure.label, category: measure.filters?.[0]?.value }))).toEqual([
+      { label: "Salario base", category: "Salario base" },
+      { label: "Comisiones", category: "Comisiones" },
+      { label: "Horas extra", category: "Horas extra" },
+    ]);
+    expect(validateBusinessPlan(plan!)).toBeNull();
+    const spec = buildBusinessSpec(plan!);
+    const table = spec.elements.records;
+    expect(requestFidelityIssue(intent, spec)).toBeNull();
+    expect(validateCanvasDesign(spec)).toBeNull();
+    expect(table.props.columns).toEqual(expect.arrayContaining([
+      expect.objectContaining({ label: "Departamento" }),
+      expect.objectContaining({ label: "Salario base" }),
+      expect.objectContaining({ label: "Comisiones" }),
+      expect.objectContaining({ label: "Horas extra" }),
+    ]));
+    expect(table.props.data).toHaveLength(4);
+    expect(table.props.description).toContain("Asignación demo proporcional al salario bruto; no es un costo real por centro contable");
+  });
   it("derives monthly customer invoice series from dates without inventing missing months", () => {
     const plan: BusinessPlan = { source: "customerInvoices", period: "all", groupBy: "date", timeGrain: "month", seriesBy: "customer", measures: [{ field: "amount", label: "Facturado" }], view: "line", limit: 30, title: "Facturación mensual por cliente" };
     const spec = buildBusinessSpec(plan);

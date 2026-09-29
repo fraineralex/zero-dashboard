@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { businessSources, discoverBusinessSources, isLateArrivalQuestion, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, looksLikeBusinessQuestion, requestedBusinessDimensions } from "@/lib/erp/source-discovery";
+import { businessSources, discoverBusinessSources, isLateArrivalQuestion, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, looksLikeBusinessQuestion, requestedBusinessDimensions, requestedPayrollComponentCategories } from "@/lib/erp/source-discovery";
 
 describe("semantic ERP source discovery", () => {
   it("separates payroll cost components from general operating expenses", () => {
@@ -13,6 +13,10 @@ describe("semantic ERP source discovery", () => {
     const intent = "¿Qué porcentaje del gasto total corresponde a salarios, comisiones, horas extra e impuestos patronales?";
     expect(isPayrollCostBreakdownQuestion(intent)).toBe(true);
     expect(discoverBusinessSources(intent)).toContain("payrollCostLines");
+  });
+  it("extracts only the payroll components explicitly requested for a departmental table", () => {
+    expect(requestedPayrollComponentCategories("Tabla con salario base, comisiones y horas extra por departamento para septiembre de 2026")).toEqual(["Salario base", "Comisiones", "Horas extra"]);
+    expect(requestedPayrollComponentCategories("Impuestos patronales de nómina por departamento")).toEqual(["TSS patronal", "INFOTEP patronal"]);
   });
   it("treats remuneration and partidas as payroll cost-category language", () => {
     const intent = "Gráfico circular con el reparto por partidas de remuneraciones: salario, comisiones, horas extra e impuestos patronales";

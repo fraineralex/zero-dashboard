@@ -1,7 +1,7 @@
 import { demoErpProvider, demoToday, type ErpCollection, type ErpReadProvider, type ErpRecord } from "@/lib/erp/demo";
 import { erpFields } from "@/lib/erp/query";
 import { normalizeErpQuestion } from "@/lib/erp/question-language";
-import { discoverBusinessSources, isLateArrivalQuestion, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, payrollCostDetailCategory, requestedBusinessDimensions, requestedBusinessTimeGrain, type BusinessTimeGrain } from "@/lib/erp/source-discovery";
+import { discoverBusinessSources, isLateArrivalQuestion, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, payrollCostDetailCategory, requestedBusinessDimensions, requestedBusinessTimeGrain, requestedPayrollComponentCategories, type BusinessTimeGrain } from "@/lib/erp/source-discovery";
 import type { DashboardElement, DashboardSpec } from "@/types/analytics";
 import { requestedMatrixView } from "@/lib/erp/source-discovery";
 import { compareBusinessRows, requestedBusinessOrder, requestedOrderMode, type BusinessOrder } from "@/lib/erp/business-order";
@@ -182,7 +182,17 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
     view: /tarta|torta|pastel|circular|\bpie\b|\bdonut\b|\bdona\b/.test(text) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar",
     limit: Math.min(30, Math.max(1, Number(text.match(/\b(?:top|primer[oa]s?)\s+(\d{1,2})\s+(?:vendedor(?:es)?|vendedora(?:s)?)\b/)?.[1] ?? 30))), title: "Órdenes de venta por vendedor",
   };
-  if (isMonthlyPayrollDepartmentQuestion(intent)) return null;
+  if (isMonthlyPayrollDepartmentQuestion(intent)) {
+    const components = requestedPayrollComponentCategories(intent);
+    if (components.length < 2 || !/\b(?:tabla|lista|listado)\b/.test(text)) return null;
+    const month = requestedFullMonth(intent);
+    const period = month ? "all" as const : /mes anterior|mes pasado/.test(text) ? "previousMonth" as const : "thisMonth" as const;
+    return {
+      source: "payrollCostAllocations", period, ...(month ? { month } : {}),
+      measures: components.map((category) => ({ field: "amount", as: `payroll_${category.toLowerCase().replaceAll(" ", "_")}`, label: category, filters: [{ field: "category", value: category }] })),
+      groupBy: "department", view: "table", limit: 30, title: "Componentes de nómina por departamento",
+    };
+  }
   if (isPayrollCostBreakdownQuestion(intent)) return {
     source: "payrollCostLines", period: /mes anterior|mes pasado/.test(text) ? "previousMonth" : "thisMonth",
     measures: [{ field: "amount", label: "Costo empresa de nómina" }], groupBy: "category",
@@ -547,7 +557,8 @@ function buildBusinessView(plan: BusinessPlan, provider: ErpReadProvider, today:
     if (plan.view !== "table") add("chart", plan.view === "pie" ? "PieChartCard" : plan.view === "line" ? "LineChartCard" : "BarChartCard", plan.view === "pie"
       ? { title: `${measure.label} por ${groupLabel}`, description: plan.source === "payrollCostLines" ? "Salario + comisiones + horas extra = bruto; TSS e INFOTEP son aportes patronales, no ISR retenido · datos simulados" : plan.source === "payrollCostAllocations" ? "Asignación demo proporcional al salario bruto; suma igual al costo empresarial mensual · datos simulados" : `Cada porción muestra su porcentaje del total · ${plan.source === "payroll" ? "bruto o neto según la medida · " : ""}datos simulados`, data: chartData, nameKey: "name", valueKey: "value", format, unitLabel: `Total de ${measure.label.toLowerCase()}`, span: "wide" }
       : { title: `${plan.measures.map((series) => series.label).join(" vs ")} por ${groupLabel}`, description: plan.view === "line" ? selected.length === 1 ? "Solo un intervalo con registros; no permite inferir una tendencia" : "Evolución cronológica de las medidas" : "Mayor valor de la primera medida primero · detalle exacto en la tabla", data: chartData, xKey: "name", series: plan.measures.map((series) => ({ key: businessMeasureKey(series), label: series.label, format: moneyFields.has(series.field) && series.aggregation !== "distinctCount" ? "dop" : "number" })), format, ...(plan.view === "bar" ? { horizontal: true } : {}), span: "wide" });
-    add("records", "DataTable", { title: `Detalle por ${groupLabel}`, description: `${selected.length} grupos · ${sourceLabels[plan.source] ?? "registros ERP"} · datos simulados`, data: selected, columns: [{ key: "rank", label: "#" }, { key: plan.groupBy, label: groupLabel[0].toUpperCase() + groupLabel.slice(1) }, ...plan.measures.map((series) => ({ key: businessMeasureKey(series), label: series.label, ...(moneyFields.has(series.field) && series.aggregation !== "distinctCount" ? { format: "dop" } : {}) })), ...(plan.view === "pie" || plan.groupBy === "cashier" ? [{ key: "share", label: "% del total", format: "percent" }] : [])], ...(monetary && plan.measures.length === 1 && (!measure.aggregation || measure.aggregation === "sum") ? { currency: "DOP", total: selectedTotal } : monetary ? { currency: "DOP" } : {}), span: "wide" });
+    const sourceDisclosure = plan.source === "payrollCostAllocations" ? "Asignación demo proporcional al salario bruto; no es un costo real por centro contable" : `${sourceLabels[plan.source] ?? "registros ERP"} · datos simulados`;
+    add("records", "DataTable", { title: `Detalle por ${groupLabel}`, description: `${selected.length} grupos · ${sourceDisclosure}`, data: selected, columns: [{ key: "rank", label: "#" }, { key: plan.groupBy, label: groupLabel[0].toUpperCase() + groupLabel.slice(1) }, ...plan.measures.map((series) => ({ key: businessMeasureKey(series), label: series.label, ...(moneyFields.has(series.field) && series.aggregation !== "distinctCount" ? { format: "dop" } : {}) })), ...(plan.view === "pie" || plan.groupBy === "cashier" ? [{ key: "share", label: "% del total", format: "percent" }] : [])], ...(monetary && plan.measures.length === 1 && (!measure.aggregation || measure.aggregation === "sum") ? { currency: "DOP", total: selectedTotal } : monetary ? { currency: "DOP" } : {}), span: "wide" });
   } else {
     const rows = [...result.rows].sort((a, b) => plan.orderBy ? compareBusinessRows(a, b, plan.orderBy) : String(b.soldAt ?? b.date ?? b.period).localeCompare(String(a.soldAt ?? a.date ?? a.period))).slice(0, plan.limit);
     for (const [index, measure] of (plan.relations?.length && plan.view === "table" ? [] : plan.measures).entries()) {
