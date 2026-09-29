@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildErpSpec, parseErpIntent } from "@/lib/erp/intent";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
+import { demoDateForIndex } from "@/lib/erp/demo";
 
 const cases = [
   ["Últimas 10 órdenes de compra a proveedores", "purchaseOrders", "supplier"],
@@ -33,7 +34,7 @@ describe("ERP request fidelity", () => {
     const result = buildErpSpec("Últimas 10 órdenes de compra a proveedores")!;
     const rows = result.elements.records.props.data as Record<string, unknown>[];
     expect(rows).toHaveLength(10);
-    expect(rows[0]).toMatchObject({ id: "PO-2026-0147", date: "2026-09-23", supplier: "Distribuidora Cibao SRL" });
+    expect(rows[0]).toMatchObject({ id: "PO-2026-0147", date: demoDateForIndex(0), supplier: "Distribuidora Cibao SRL" });
     expect(rows.every((row, index) => index === 0 || String(rows[index - 1].date) >= String(row.date))).toBe(true);
     expect(result.elements.records.props.currency).toBe("DOP");
     expect((result.elements.records.props.columns as { key: string }[]).map((column) => column.key)).toEqual(["id", "date", "supplier", "items", "amount", "status"]);

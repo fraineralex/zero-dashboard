@@ -97,9 +97,13 @@ export const demoPosTickets = Array.from({ length: 12 }, (_, index) => ({
 /** Live-looking demo receipts; timestamps are simulated, never presented as real transactions. */
 function currentPosTickets(): ErpRecord[] {
   const now = Math.floor(Date.now() / 60_000) * 60_000;
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santo_Domingo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
+  const minutesSinceMidnight = Number(today.slice(11, 13)) * 60 + Number(today.slice(14, 16));
   return demoPosTickets.map((ticket, index) => {
     if (index >= 4) return ticket;
-    const instant = new Date(now - [5, 15, 27, 40][index] * 60_000);
+    // At local midnight, don't push every simulated "live" sale into yesterday.
+    const minutesAgo = Math.min([5, 15, 27, 40][index], minutesSinceMidnight);
+    const instant = new Date(now - minutesAgo * 60_000);
     const local = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santo_Domingo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(instant);
     return { ...ticket, date: local.slice(0, 10), soldAt: instant.toISOString(), soldAtLocal: local.slice(11) };
   });

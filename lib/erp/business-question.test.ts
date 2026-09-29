@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildBusinessSpec, businessFidelityIssue, executeBusinessPlan, planBusinessQuestion, requestedDateRange, requestedFullMonth, requestedTimeRange, validateBusinessPlan, type BusinessPlan } from "@/lib/erp/business-question";
 import { demoErpProvider, demoToday } from "@/lib/erp/demo";
 import { buildErpSpec } from "@/lib/erp/intent";
@@ -223,6 +223,22 @@ describe("business questions preserve measures, scope and supporting records", (
     expect(records).toHaveLength(expected.size);
     expect(records.map((row) => [row.cashier, row.amount])).toEqual([...expected.entries()].sort((left, right) => right[1] - left[1]));
     expect(requestFidelityIssue(intent, spec)).toBeNull();
+  });
+
+  it("keeps simulated POS sales on today just after Dominican midnight", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(`${demoToday}T04:02:00.000Z`));
+    try {
+      const intent = "Muéstrame las cajeras que más vendieron hoy con su nombre y monto total";
+      const plan = planBusinessQuestion(intent)!;
+      const spec = buildBusinessSpec(plan);
+      const detail = Object.values(spec.elements).find((element) => element.type === "DataTable")!;
+      const rows = detail.props.data as Record<string, unknown>[];
+      expect(rows.map((row) => row.cashier)).toEqual(["Ana Martínez", "Laura Gómez", "Sofía Castillo"]);
+      expect(requestFidelityIssue(intent, spec)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("identifies salespeople and reconciles their orders for the requested month", () => {
