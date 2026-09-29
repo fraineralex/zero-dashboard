@@ -401,6 +401,20 @@ const scenarios = [
     },
   },
   {
+    name: "POS sales are grouped by requested cash register",
+    intent: "Tabla de ventas de punto de venta por caja registradora este mes",
+    verify(spec) {
+      const plan = spec.state?.business?.plan;
+      assert(plan?.source === "posTickets" && plan.period === "thisMonth" && plan.groupBy === "register", "sales must be filtered to the current month and grouped by register, not cashier or ticket");
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      const columns = table?.props.columns;
+      assert(Array.isArray(rows) && rows.length > 0 && rows.every((row) => row.register && Number(row.amount) > 0), "every result must identify a register and its POS sales");
+      assert(Array.isArray(columns) && columns.some((column) => column.key === "register" && /caja/i.test(String(column.label))), "the requested register identity must be visible");
+      assertClose(rows.reduce((sum, row) => sum + Number(row.amount), 0), Number(table.props.total), "register totals must reconcile to the visible total");
+    },
+  },
+  {
     name: "only products with zero available stock",
     intent: "Productos sin stock",
     verify(spec) {

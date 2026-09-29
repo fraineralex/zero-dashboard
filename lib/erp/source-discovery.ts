@@ -77,7 +77,7 @@ export function requestedBusinessDimensions(intent: string): string[] {
   const aliases: [string, RegExp][] = [
     ["employee", /\b(?:nombres?|empleados?|trabajadores?|personas?)\b/], ["department", /\bdepartamentos?\b/], ["category", /\b(?:categorias?|rubros?|componentes?)\b/],
     ["salesperson", /vendedor(?:es)?|vendedora(?:s)?|representantes? comerciales?|ejecutivos? de cuenta/],
-    ["cashier", /cajer[oa]s?/], ["paymentMethod", /metodos? de pago|formas? de pago/],
+    ["cashier", /cajer[oa]s?/], ["register", /cajas? (?:registradoras?|del punto de venta|pos)/], ["paymentMethod", /metodos? de pago|formas? de pago/],
     ["warehouse", /almacenes|almacen/], ["product", /productos?|articulos?/],
     ["customer", /clientes?/], ["supplier", /proveedor(?:es)?|suplidor(?:es)?/],
     ["status", /estados?/], ["date", /por (?:dia|fecha)|cada dia|diari[oa]/],

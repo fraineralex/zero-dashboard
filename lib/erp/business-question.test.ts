@@ -266,6 +266,20 @@ describe("business questions preserve measures, scope and supporting records", (
     expect(requestFidelityIssue(intent, spec)).toBeNull();
   });
 
+  it("groups POS sales by the requested register instead of listing generic tickets", () => {
+    const intent = "Tabla de ventas de punto de venta por caja registradora este mes";
+    expect(requestedBusinessDimensions(intent)).toEqual(["register"]);
+    const plan = planBusinessQuestion(intent)!;
+    expect(plan).toMatchObject({ source: "posTickets", period: "thisMonth", groupBy: "register", view: "table" });
+    const spec = buildBusinessSpec(plan);
+    expect(requestFidelityIssue(intent, spec)).toBeNull();
+    const detail = Object.values(spec.elements).find((element) => element.type === "DataTable")!;
+    const rows = detail.props.data as Record<string, unknown>[];
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((row) => row.register && Number(row.amount) > 0)).toBe(true);
+    expect((detail.props.columns as { key: string; label: string }[]).some((column) => column.key === "register" && /caja/i.test(column.label))).toBe(true);
+  });
+
   it("keeps simulated POS sales on today just after Dominican midnight", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(`${demoToday}T04:02:00.000Z`));

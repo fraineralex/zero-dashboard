@@ -55,7 +55,7 @@ const normal = normalizeErpQuestion;
 const money = (value: number) => new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(value);
 const number = (value: number) => new Intl.NumberFormat("es-DO", { maximumFractionDigits: 2 }).format(value);
 const moneyFields = new Set(["amount", "appliedAmount", "remainingAmount", "subtotal", "gross", "deductions", "net", "employerCost", "employerTaxes", "tssEmployer", "infotepEmployer", "debit", "credit", "unitCost", ...salesFinancialFields, ...Object.values(relationships).flatMap((relation) => Object.entries(relation.fields).filter(([, field]) => field.monetary).map(([key]) => key))]);
-const groupLabels: Record<string, string> = { customer: "cliente", supplier: "proveedor", product: "producto", productId: "SKU", id: "Referencia", category: "categoría", date: "día", period: "mes", paymentMethod: "método de pago", status: "estado", department: "departamento", cashier: "cajera", salesperson: "vendedor" };
+const groupLabels: Record<string, string> = { customer: "cliente", supplier: "proveedor", product: "producto", productId: "SKU", id: "Referencia", category: "categoría", date: "día", period: "mes", paymentMethod: "método de pago", status: "estado", department: "departamento", cashier: "cajera", register: "caja", salesperson: "vendedor" };
 const timeLabels: Record<BusinessTimeGrain, string> = { day: "día", week: "semana (inicio lunes)", month: "mes", quarter: "trimestre", year: "año" };
 const timeDimensions: Record<BusinessTimeGrain, string> = { day: "date", week: "week", month: "period", quarter: "quarter", year: "year" };
 export const businessPlanDimensions = (plan: BusinessPlan) => [plan.groupBy, plan.seriesBy].filter(Boolean).map((field) => plan.timeGrain && ["date", "period"].includes(field!) ? timeDimensions[plan.timeGrain] : field === "stockWarehouse" ? "warehouse" : ["orderStatus", "invoiceStatus", "stockStatus"].includes(field!) ? "status" : field);
@@ -217,6 +217,10 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
     view: /tarta|pastel|circular|\bpie\b|\bdonut\b/.test(text) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar",
     limit: 20, title: "Cobros de punto de venta por cajera",
   };
+  if (sources[0] === "posTickets" && requestedDimensions.includes("register") && /(?:\bpor|\bcada)\b/.test(text)) {
+    const composed = planCompositionalQuestion(intent);
+    if (composed) return composed;
+  }
   if (/\b(?:promedio|media|average|unicos?|distintos?|diferentes?|unique)\b/.test(text) || requestedDateRange(intent)) return planCompositionalQuestion(intent);
   if (/pagadas?|pagaron/.test(text) && /\bhoy\b|\bayer\b/.test(text)) return null;
   if (/cuentas? por cobrar/.test(text) && /cuentas? por pagar/.test(text) && /vs|versus|compara|comparacion/.test(text)) return null;
@@ -318,7 +322,7 @@ function planCompositionalQuestion(intent: string): BusinessPlan | null {
   const wantsBar = /\bbarras?\b/.test(text);
   if ((wantsPie || wantsLine || wantsBar) && !groupBy) return null;
   const wantsRecords = /\b(?:lista|listado|tabla|registros?|recientes?|nombres?|detalles?)\b/.test(text) || /\bultimos?\s+\d{1,2}\s+(?:tickets?|facturas?|productos?|clientes?|proveedores?|ordenes?)\b/.test(text);
-  const view: BusinessPlan["view"] = wantsPie ? "pie" : wantsLine ? "line" : wantsBar ? "bar" : groupBy ? "bar" : wantsRecords ? "table" : "summary";
+  const view: BusinessPlan["view"] = wantsPie ? "pie" : wantsLine ? "line" : wantsBar ? "bar" : wantsRecords ? "table" : groupBy ? "bar" : "summary";
   if (wantsLine && !["date", "period"].includes(groupBy ?? "")) return null;
   const aggregation: BusinessPlan["measures"][number]["aggregation"] = /\b(?:promedio|media|average)\b/.test(text) ? "average" : /\b(?:unicos?|distintos?|diferentes?|unique)\b/.test(text) ? "distinctCount" : "sum";
   const measureBySource: Partial<Record<ErpCollection, string>> = {
