@@ -17,6 +17,7 @@ import { uiCompositionStrategy } from "@/lib/ui-memory/strategy";
 import { findUiRecipe } from "@/lib/ui-memory/registry";
 import type { AnalyticsContext, DashboardSpec } from "@/types/analytics";
 import { combineAnalyticalViews, splitAnalyticalRequest } from "@/lib/dashboard/compound";
+import { safeCompositionFailure } from "@/lib/dashboard/safe-diagnostics";
 
 export const runtime = "nodejs";
 export const maxDuration = 45;
@@ -58,15 +59,7 @@ function ndjson(value: unknown) {
 }
 
 function logCompositionFailure(stage: string, error: unknown) {
-  const detail = error && typeof error === "object" ? error as { name?: string; message?: string; statusCode?: number; code?: string } : null;
-  const safeMessage = detail?.message?.replace(/Bearer\s+\S+|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, "[redacted]").slice(0, 240);
-  console.warn("Canvas composition failure", {
-    stage,
-    name: detail?.name ?? "unknown",
-    message: safeMessage ?? null,
-    statusCode: detail?.statusCode ?? null,
-    code: detail?.code ?? null,
-  });
+  console.warn("Canvas composition failure", safeCompositionFailure(stage, error));
 }
 
 export async function POST(request: Request) {
