@@ -483,6 +483,20 @@ const scenarios = [
     },
   },
   {
+    name: "last-hour POS sales by cashier retain the names and requested amounts",
+    intent: "Muestra las ventas del punto de venta de la última hora por cajera, con sus nombres y montos",
+    verify(spec) {
+      const plan = spec.state?.business?.plan;
+      assert(plan?.source === "posTickets" && plan.groupBy === "cashier" && plan.period === "all", "the plan must group POS receipts by cashier rather than compare unrelated modules");
+      assert(plan.timeRange && !plan.dateRange && Date.parse(plan.timeRange.to) - Date.parse(plan.timeRange.from) === 3_600_000, "the requested last-hour receipt window must remain explicit");
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      const columns = table?.props.columns;
+      assert(Array.isArray(rows) && rows.length > 0 && rows.every((row) => row.cashier && Number(row.amount) > 0), "the result must show named cashiers with their collected amounts");
+      assert(Array.isArray(columns) && columns.some((column) => /cajera/i.test(String(column.label))) && columns.some((column) => /ventas pos cobradas/i.test(String(column.label))), "the table must label both requested identity and measure");
+    },
+  },
+  {
     name: "POS sales are grouped by requested cash register",
     intent: "Tabla de ventas de punto de venta por caja registradora este mes",
     verify(spec) {

@@ -418,6 +418,28 @@ describe("business questions preserve measures, scope and supporting records", (
     expect(requestFidelityIssue(intent, buildErpSpec("facturas de clientes")!)).toContain("hora exacta");
   });
 
+  it("keeps cashier identities and requested amounts when POS sales are scoped to the last hour", () => {
+    const intent = "Muestra las ventas del punto de venta de la última hora por cajera, con sus nombres y montos";
+    const plan = planBusinessQuestion(intent)!;
+    expect(plan).toMatchObject({ source: "posTickets", period: "all", timeRange: expect.any(Object), groupBy: "cashier", view: "table" });
+    const spec = buildBusinessSpec(plan);
+    const records = spec.elements.records.props.data as Record<string, unknown>[];
+    expect(records.length).toBeGreaterThan(0);
+    expect(records.every((row) => row.cashier && Number(row.amount) > 0)).toBe(true);
+    const expected = new Map<string, number>();
+    for (const ticket of demoErpProvider.list("posTickets")) {
+      if (String(ticket.soldAt ?? "") < plan.timeRange!.from || String(ticket.soldAt ?? "") > plan.timeRange!.to) continue;
+      const cashier = String(ticket.cashier);
+      expected.set(cashier, (expected.get(cashier) ?? 0) + Number(ticket.amount));
+    }
+    expect(records.map((row) => [row.cashier, row.amount])).toEqual([...expected.entries()].sort((left, right) => right[1] - left[1]));
+    expect(spec.elements.records.props.columns).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: "cashier", label: "Cajera" }),
+      expect.objectContaining({ key: "amount", label: "Ventas POS cobradas" }),
+    ]));
+    expect(requestFidelityIssue(intent, spec)).toBeNull();
+  });
+
   it("builds a named same-day late-arrival table with every requested identity column", () => {
     const intent = "Tabla de empleados que llegaron tarde hoy con nombre y departamento";
     const plan = planBusinessQuestion(intent)!;

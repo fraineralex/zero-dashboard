@@ -13,6 +13,10 @@ describe("cross-module business plan", () => {
     { source: "expenseEntries", field: "amount", label: "Gastos generales", filters: [] },
   ] };
 
+  it("does not mistake sales from POS plus requested names and amounts for a cross-module comparison", () => {
+    expect(isMultiBusinessQuestion("Muestra las ventas del punto de venta de la última hora por cajera, con sus nombres y montos")).toBe(false);
+  });
+
   it("unifies categories from two independently queried sources into the requested pie", () => {
     const question = "Gráfico de tarta de gastos operativos y componentes de nómina este mes";
     const selected: MultiBusinessPlan = { month: plan.month, view: "pie", title: "Gastos operativos y componentes de nómina", metrics: [

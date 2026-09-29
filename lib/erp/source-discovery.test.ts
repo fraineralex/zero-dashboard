@@ -76,6 +76,11 @@ describe("semantic ERP source discovery", () => {
     expect(requestedBusinessDimensions("Tabla de productos con SKU, nombre, stock disponible y mínimo")).not.toContain("employee");
     expect(isLateArrivalQuestion("Listado de tardanzas por área esta semana")).toBe(true);
   });
+  it("treats names requested for cashier sales as cashier identity, not a second employee dimension", () => {
+    const intent = "Muestra las ventas del punto de venta de la última hora por cajera, con sus nombres y montos";
+    expect(requestedBusinessDimensions(intent)).toEqual(["cashier"]);
+    expect(discoverBusinessSources(intent)).toEqual(["posTickets"]);
+  });
 
   it.each([
     "Tasa de ausentismo por departamento durante esta semana",

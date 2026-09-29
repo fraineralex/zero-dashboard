@@ -31,8 +31,14 @@ export type MultiBusinessPlan = {
 
 type CalculationContract = { terms: { family: BusinessFamily; coefficient: 1 | -1 }[]; percentageOf?: BusinessFamily };
 
+function canonicalizeBusinessAliases(phrase: string): string {
+  return phrase
+    .replace(/\bventas?\s+(?:(?:de|del|de la)\s+)?(?:punto\s+de\s+venta|pos)\b/g, "pos")
+    .replace(/\bpunto\s+de\s+venta\b/g, "pos");
+}
+
 function familiesInPhrase(phrase: string): BusinessFamily[] {
-  const text = phrase.replace(/punto de venta/g, "pos");
+  const text = canonicalizeBusinessAliases(phrase);
   const families: [BusinessFamily, RegExp][] = [["payroll", /nomina|planilla|salarios?|sueldos?/], ["expenses", /gastos?|egresos?/], ["billing", /facturacion|facturas? de clientes?/], ["purchases", /compras?|adquisiciones?/], ["sales", /\bventas?\b/], ["pos", /\bpos\b|tickets?/]];
   return families.filter(([, pattern]) => pattern.test(text)).map(([family]) => family);
 }
@@ -187,12 +193,13 @@ export function isMultiBusinessQuestion(intent: string): boolean {
   const text = normalizeErpQuestion(intent);
   // Independent operating expenses and payroll costs are different sources even without "vs".
   if (independentExpenses(intent) && payrollCostMention(text)) return true;
+  const moduleText = canonicalizeBusinessAliases(text);
   // A temporal comparison must not be consumed by a prepared single-month layout.
-  if ((isMonthlyEvolution(intent) || requestedComparisonRange(intent) || requestedComparisonCalendar(intent)) && patterns.filter((pattern) => pattern.test(text.replace(/punto de venta|ventas? pos/g, "pos"))).length >= 2) return true;
+  if ((isMonthlyEvolution(intent) || requestedComparisonRange(intent) || requestedComparisonCalendar(intent)) && patterns.filter((pattern) => pattern.test(moduleText)).length >= 2) return true;
   if (requestedComparisonSources(intent).length || isCrossModuleComparison(intent)) return false;
   if (/compras?/.test(text) && /ventas?/.test(text) && !/nomina|planilla|gastos?|facturaci[oó]n|punto de venta|\bpos\b/.test(text)) return false;
   if (!/\b(?:vs|versus|contra|compara|compare|comparar|comparacion)\b|frente a|\by\b|junto|combin|incluy/.test(text)) return false;
-  return patterns.filter((pattern) => pattern.test(text)).length >= 2;
+  return patterns.filter((pattern) => pattern.test(moduleText)).length >= 2;
 }
 
 export function requestedMultiView(intent: string): MultiBusinessPlan["view"] {

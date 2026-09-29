@@ -286,10 +286,15 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
     title: `${payrollCategory} de nómina`,
   };
   const timeRange = requestedTimeRange(intent);
-  if (timeRange && /ventas?|cobros?|tickets?|punto de venta|\bpos\b/.test(text)) return {
-    source: "posTickets", period: "all", timeRange, measures: [{ field: "amount", label: "Ventas POS cobradas" }],
-    view: "summary", limit: 30, title: "Ventas cobradas en la última hora",
-  };
+  if (timeRange && /ventas?|cobros?|tickets?|punto de venta|\bpos\b/.test(text)) {
+    const cashierBreakdown = /cajer[oa]s?/.test(text);
+    return {
+      source: "posTickets", period: "all", timeRange, measures: [{ field: "amount", label: "Ventas POS cobradas" }],
+      ...(cashierBreakdown ? { groupBy: "cashier" } : {}),
+      view: cashierBreakdown ? (isPieChartQuestion(intent) ? "pie" : /tabla|lista|nombres?/.test(text) ? "table" : "bar") : "summary",
+      limit: 30, title: cashierBreakdown ? "Ventas POS por cajera en la última hora" : "Ventas cobradas en la última hora",
+    };
+  }
   if (/cajer[oa]s?/.test(text) && /factur|vend|ventas?|cobr|ingres/.test(text)) return {
     source: "posTickets", period: /\bhoy\b/.test(text) ? "today" : /\bayer\b/.test(text) ? "yesterday" : /este mes|mes actual/.test(text) ? "thisMonth" : /mes anterior|mes pasado/.test(text) ? "previousMonth" : "all", measures: [{ field: "amount", label: "Cobrado en POS" }], groupBy: "cashier",
     view: isPieChartQuestion(intent) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar",

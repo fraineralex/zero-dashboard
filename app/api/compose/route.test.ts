@@ -33,6 +33,25 @@ describe("POST /api/compose", () => {
     expect(completed.spec.elements.root.props.subtitle).toContain(`${from} – ${to}`);
   });
 
+  it("composes last-hour POS sales by cashier without treating the request as a cross-module comparison", async () => {
+    vi.stubEnv("AI_GATEWAY_API_KEY", "");
+    vi.stubEnv("VERCEL_OIDC_TOKEN", "");
+    const month = demoToday.slice(0, 7);
+    const lastDay = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+    const intent = "Muestra las ventas del punto de venta de la última hora por cajera, con sus nombres y montos";
+    const { response, completed, events } = await compose(intent, { from: `${month}-01`, to: `${month}-${String(lastDay).padStart(2, "0")}`, label: "Mes seleccionado" });
+    const plan = completed?.spec?.state?.business?.plan;
+    const table = completed?.spec?.elements?.records;
+    const rows = table?.props?.data as { cashier: string; amount: number }[];
+
+    expect(response.status).toBe(200);
+    expect(plan).toMatchObject({ source: "posTickets", period: "all", groupBy: "cashier", view: "table" });
+    expect(Date.parse(plan.timeRange.to) - Date.parse(plan.timeRange.from)).toBe(3_600_000);
+    expect(events.some((event) => event.diagnostics?.stopReason === "multi-business-plan-rejected")).toBe(false);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((row) => row.cashier && row.amount > 0)).toBe(true);
+  });
+
   it("keeps the requested twelve-month payroll-tax trend instead of narrowing it to the canvas month", async () => {
     vi.stubEnv("AI_GATEWAY_API_KEY", "");
     vi.stubEnv("VERCEL_OIDC_TOKEN", "");
