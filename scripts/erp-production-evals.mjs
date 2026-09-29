@@ -36,6 +36,23 @@ const scenarios = [
     },
   },
   {
+    name: "novel payroll and operating expense paraphrase retains every category share",
+    intent: "Como gráfico de pastel: reparte todos los egresos de este mes entre cada gasto operativo y los componentes de la planilla (sueldo base, comisiones, horas extra, TSS e INFOTEP), con el porcentaje que representa cada rubro del total.",
+    verify(spec) {
+      const plan = spec.state?.multiBusiness?.plan;
+      assert(plan?.view === "pie" && plan.metrics?.length === 2, "the paraphrase must compose a single part-to-whole view from both requested cost sources");
+      assert(plan.metrics.some((metric) => metric.source === "expenseEntries" && metric.groupBy === "category"), "operating expenses must keep their real category dimension");
+      assert(plan.metrics.some((metric) => metric.source === "payrollCostLines" && metric.groupBy === "category"), "payroll must expand into additive employer-cost components");
+      const slices = findBlock(spec, "PieChartCard")?.props.data;
+      const rows = findBlock(spec, "DataTable")?.props.data;
+      assert(Array.isArray(slices) && slices.length === 10 && Array.isArray(rows) && rows.length === 10, "one pie and its audit table must preserve all five expense and five payroll categories");
+      for (const label of ["Logística · Gastos", "Salario base · Nómina", "Comisiones · Nómina", "Horas extra · Nómina", "TSS patronal · Nómina", "INFOTEP patronal · Nómina"]) assert(slices.some((row) => row.name === label), `missing requested slice ${label}`);
+      assert(rows.every((row) => Number(row.share) > 0 && row.module), "each slice must show a positive share and identify its source module");
+      assertClose(rows.reduce((sum, row) => sum + Number(row.share), 0), 100, "all component shares must reconcile to 100 percent");
+      assertClose(rows.reduce((sum, row) => sum + Number(row.value), 0), 924420, "the ten categories must reconcile to the selected RD$ pool");
+    },
+  },
+  {
     name: "mixed expense and payroll cost composition preserves donut geometry",
     intent: "Composición en anillo de gastos operativos y costo de nómina por rubro este mes",
     verify(spec) {
