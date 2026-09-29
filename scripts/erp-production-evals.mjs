@@ -668,6 +668,23 @@ const scenarios = [
     },
   },
   {
+    name: "monthly purchase and operating expense trend has complete source history",
+    intent: "Compara la evolución mensual de compras y gastos operativos de los últimos 6 meses en líneas",
+    verify(spec) {
+      const plan = spec.state?.multiBusiness?.plan;
+      const chart = findBlock(spec, "LineChartCard");
+      const data = chart?.props.data;
+      const series = chart?.props.series;
+      const rows = findBlock(spec, "DataTable")?.props.data;
+      assert(plan?.range && plan.range.to === today.slice(0, 7), "the range must end in the current month");
+      assert(plan.range.from === (() => { const date = new Date(Date.UTC(year, month - 1 - 5, 1)); return date.toISOString().slice(0, 7); })(), "the range must cover exactly the requested six calendar months");
+      assert(plan.metrics?.some((metric) => metric.source === "purchaseOrders") && plan.metrics.some((metric) => metric.source === "expenseEntries"), "both requested ERP sources must be present in the server plan");
+      assert(Array.isArray(series) && series.length === 2 && Array.isArray(data) && data.length === 6, "the line chart must show two measures over six aligned months");
+      assert(data.every((row) => series.every((item) => Number.isFinite(Number(row[item.key])) && Number(row[item.key]) > 0)), "each month must contain source-backed purchase and expense totals");
+      assert(Array.isArray(rows) && rows.length === 12 && rows.every((row) => Number(row.value) > 0 && Number(row.records) > 0 && row.coverage === "Con registros"), "the evidence table must show positive, covered source totals for both measures in all six months");
+    },
+  },
+  {
     name: "monthly sales lines show units and invoiced amount on separate axes",
     intent: "Gráfico de líneas por mes de ventas de este año: unidades vendidas e importe facturado, en ejes separados",
     verify(spec) {

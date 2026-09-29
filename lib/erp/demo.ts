@@ -97,6 +97,41 @@ const salesLines = salesOrders.flatMap((order, orderIndex) => {
     return { id: `${order.id}-L${lineIndex + 1}`, orderId: order.id, date: order.date, customer: order.customer, salesperson: order.salesperson, productId: `SKU-${3201 + productIndex}`, product: products[productIndex], quantity, subtotal, unitCostAtSale, costOfSales, grossProfit: subtotal - costOfSales };
   });
 });
+const currentPurchaseOrders = suppliers.map((supplier, index) => ({ id: `PO-${demoYear}-${String(147 - index).padStart(4, "0")}`, date: date(index), supplier, items: 3 + index % 6, amount: 45800 + (11 - index) * 7190, status: ["Por aprobar", "Confirmada", "Recibida", "En tránsito"][index % 4] }));
+/** Synthetic transactional history makes cross-module monthly trends useful and auditable in the demo. */
+const historicalPurchaseOrders = demoRollingMonths(currentMonth, 12).slice(0, -1).flatMap(({ period }, monthIndex) => suppliers.map((supplier, supplierIndex) => ({
+  id: `PO-${period.replace("-", "")}-${String(supplierIndex + 1).padStart(3, "0")}`,
+  date: `${period}-${String(5 + (supplierIndex * 2) % 20).padStart(2, "0")}`,
+  supplier,
+  items: 3 + supplierIndex % 6,
+  amount: Math.round((45800 + (11 - supplierIndex) * 7190) * (0.72 + monthIndex * 0.026)),
+  status: ["Por aprobar", "Confirmada", "Recibida", "En tránsito"][supplierIndex % 4],
+})));
+const purchaseOrders = [...currentPurchaseOrders, ...historicalPurchaseOrders];
+const expenseDefinitions = [
+  { category: "Alquiler", description: "Local comercial", amount: 12500 },
+  { category: "Servicios", description: "Electricidad", amount: 14250 },
+  { category: "Logística", description: "Transporte", amount: 16000 },
+  { category: "Marketing", description: "Campaña digital", amount: 17750 },
+  { category: "Mantenimiento", description: "Equipos", amount: 19500 },
+  { category: "Servicios", description: "Internet", amount: 21250 },
+  { category: "Logística", description: "Entregas", amount: 23000 },
+  { category: "Alquiler", description: "Almacén", amount: 24750 },
+];
+const currentExpenseEntries = expenseDefinitions.map((expense, index) => ({
+  id: `EXP-${demoYear}-${String(81 - index).padStart(4, "0")}`,
+  date: date(index),
+  ...expense,
+  status: "Registrado",
+}));
+const historicalExpenseEntries = demoRollingMonths(currentMonth, 12).slice(0, -1).flatMap(({ period }, monthIndex) => expenseDefinitions.map((expense, expenseIndex) => ({
+  id: `EXP-${period.replace("-", "")}-${String(expenseIndex + 1).padStart(3, "0")}`,
+  date: `${period}-${String(4 + (expenseIndex * 3) % 22).padStart(2, "0")}`,
+  ...expense,
+  amount: Math.round(expense.amount * (0.74 + monthIndex * 0.024)),
+  status: "Registrado",
+})));
+const expenseEntries = [...currentExpenseEntries, ...historicalExpenseEntries];
 
 /** Sample POS tickets, deliberately separate from quotations/orders and recurring revenue. */
 export const demoPosTickets = Array.from({ length: 12 }, (_, index) => ({
@@ -126,7 +161,7 @@ function currentPosTickets(): ErpRecord[] {
 }
 
 const data: Record<ErpCollection, ErpRecord[]> = {
-  purchaseOrders: suppliers.map((supplier, index) => ({ id: `PO-${demoYear}-${String(147 - index).padStart(4, "0")}`, date: date(index), supplier, items: 3 + index % 6, amount: 45800 + (11 - index) * 7190, status: ["Por aprobar", "Confirmada", "Recibida", "En tránsito"][index % 4] })),
+  purchaseOrders,
   salesOrders,
   salesLines,
   vendorBills: suppliers.map((supplier, index) => {
@@ -151,11 +186,7 @@ const data: Record<ErpCollection, ErpRecord[]> = {
     { id: "NC-DEMO-004", date: noteDate(0), customer: customers[3], invoiceId: `INV-${demoYear}-0324`, amount: 7100, appliedAmount: 7100, remainingAmount: 0, status: "Aplicada" },
   ],
   posTickets: demoPosTickets,
-  expenseEntries: ["Alquiler", "Servicios", "Logística", "Marketing", "Mantenimiento", "Servicios", "Logística", "Alquiler"].map((category, index) => ({
-    id: `EXP-2026-${String(81 - index).padStart(4, "0")}`, date: date(index), category,
-    description: ["Local comercial", "Electricidad", "Transporte", "Campaña digital", "Equipos", "Internet", "Entregas", "Almacén"][index],
-    amount: 12500 + index * 1750, status: "Registrado",
-  })),
+  expenseEntries,
   journalEntries: Array.from({ length: 12 }, (_, index) => {
     const group = Math.floor(index / 2);
     const customerSide = group < 3;

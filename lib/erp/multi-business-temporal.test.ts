@@ -28,7 +28,7 @@ describe("aligned cross-module monthly series", () => {
     expect(requestedComparisonRange(intent)).toBeUndefined();
   });
 
-  it("renders named monthly series and source-backed gaps instead of a generic rejection", () => {
+  it("renders aligned monthly series with source-backed values instead of a generic rejection", () => {
     expect(isMultiBusinessQuestion(question)).toBe(true);
     expect(validateMultiBusinessPlan(plan, question)).toBeNull();
     const spec = buildMultiBusinessSpec(plan, question);
@@ -37,10 +37,10 @@ describe("aligned cross-module monthly series", () => {
     const data = spec.elements.chart.props.data as Record<string, unknown>[];
     expect(data.map((row) => row.month)).toEqual(["2026-07", "2026-08", "2026-09"]);
     expect(data.map((row) => row.measure0)).toEqual(["2026-07", "2026-08", "2026-09"].map((month) => demoErpProvider.list("payrollRuns").find((row) => row.period === month)!.employerCost));
-    expect(data.map((row) => row.measure1)).toEqual([null, null, 149000]);
+    expect(data.map((row) => row.measure1)).toEqual(["2026-07", "2026-08", "2026-09"].map((month) => demoErpProvider.list("expenseEntries").filter((row) => String(row.date).startsWith(month)).reduce((sum, row) => sum + Number(row.amount), 0)));
     const rows = spec.elements.records.props.data as { value: number | null; coverage: string; records: number }[];
     expect(rows).toHaveLength(6);
-    expect(rows.filter((row) => row.value === null).every((row) => row.coverage === "Sin registros" && row.records === 0)).toBe(true);
+    expect(rows.every((row) => row.value !== null && row.coverage === "Con registros" && row.records > 0)).toBe(true);
     expect(spec.elements.records.props.total).toBeUndefined();
     expect(validateCanvasDesign(spec)).toBeNull();
     expect(dashboardCatalog.validate(spec).success).toBe(true);
@@ -86,7 +86,18 @@ describe("aligned cross-module monthly series", () => {
     expect(validateMultiBusinessPlan(selected, intent)).toBeNull();
     expect(validateMultiBusinessPlan({ ...selected, metrics: [{ ...selected.metrics[0], groupBy: "category" }, ...selected.metrics.slice(1)] }, intent)).toContain("desglose");
     const spec = buildMultiBusinessSpec(selected, intent);
-    expect((spec.elements.chart.props.series as unknown[])).toHaveLength(3);
+    const series = spec.elements.chart.props.series as { key: string; label: string }[];
+    expect(series).toHaveLength(3);
+    expect(series.map((item) => item.label)).toEqual(["Costo de nómina", "Órdenes de compra", "Órdenes de venta"]);
+    const chartRows = spec.elements.chart.props.data as Record<string, unknown>[];
+    expect(chartRows.map((row) => row.month)).toEqual(["2026-07", "2026-08", "2026-09"]);
+    for (const row of chartRows) for (const item of series) expect(Number.isFinite(Number(row[item.key])) && Number(row[item.key]) > 0).toBe(true);
+    const evidence = spec.elements.records.props.data as { name: string; value: number | null; records: number; coverage: string }[];
+    expect(evidence).toHaveLength(9);
+    expect(evidence.every((row) => row.value !== null && row.value > 0 && row.records > 0 && row.coverage === "Con registros")).toBe(true);
+    const historicalPurchases = demoErpProvider.list("purchaseOrders").filter((row) => String(row.date).startsWith("2026-07"));
+    expect(historicalPurchases).toHaveLength(12);
+    expect(evidence.filter((row) => row.name === series[1].label && row.value !== null).map((row) => row.value)).toEqual(["2026-07", "2026-08", "2026-09"].map((month) => demoErpProvider.list("purchaseOrders").filter((row) => String(row.date).startsWith(month)).reduce((sum, row) => sum + Number(row.amount), 0)));
     expect(requestFidelityIssue(intent, spec)).toBeNull();
   });
 

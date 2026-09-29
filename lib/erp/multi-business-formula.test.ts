@@ -62,7 +62,7 @@ describe("source-backed business formulas", () => {
     expect(requestFidelityIssue(question, spec)).toBeNull();
   });
 
-  it("uses the same formula per month, exposing gaps without filling incomplete arithmetic", () => {
+  it("uses the same formula per month when every source has historical records", () => {
     const question = "Líneas de ventas menos compras y costo de nómina últimos 3 meses";
     const selected: MultiBusinessPlan = { ...plan, range: requestedComparisonRange(question), view: "line" };
     const spec = buildMultiBusinessSpec(selected, question);
@@ -75,7 +75,7 @@ describe("source-backed business formulas", () => {
       return payroll === undefined || !sales || !purchases ? null : sales - purchases - Number(payroll);
     });
     expect((spec.elements.chart.props.data as { value: number | null }[]).map((row) => row.value)).toEqual(expected);
-    expect((spec.elements.results.props.data as { coverage: string }[])[0].coverage).toBe("Faltan operandos verificables");
+    expect((spec.elements.results.props.data as { coverage: string }[]).every((row) => row.coverage === "Cálculo verificado")).toBe(true);
     expect((spec.elements.chart.props.series as unknown[])).toHaveLength(1);
     expect(requestFidelityIssue(question, spec)).toBeNull();
   });

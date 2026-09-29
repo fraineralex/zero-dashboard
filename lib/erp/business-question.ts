@@ -115,6 +115,13 @@ export function requestedDateRange(intent: string, today = demoToday): BusinessP
     const last = new Date(Date.UTC(Number(namedMonth[2]), month, 0)).getUTCDate();
     return { from: `${namedMonth[2]}-${String(month).padStart(2, "0")}-01`, to: `${namedMonth[2]}-${String(month).padStart(2, "0")}-${String(last).padStart(2, "0")}` };
   }
+  const monthOnly = text.match(new RegExp(`\\b(${monthNames})\\b`));
+  if (monthOnly) {
+    const year = today.slice(0, 4);
+    const month = months[monthOnly[1]];
+    const last = new Date(Date.UTC(Number(year), month, 0)).getUTCDate();
+    return { from: `${year}-${String(month).padStart(2, "0")}-01`, to: `${year}-${String(month).padStart(2, "0")}-${String(last).padStart(2, "0")}` };
+  }
   const latestMonths = text.match(/\bultimos?\s+(\d{1,3})\s+mes(?:es)?\b/);
   if (latestMonths) {
     const count = Number(latestMonths[1]);

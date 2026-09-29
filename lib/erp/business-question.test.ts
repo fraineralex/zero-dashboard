@@ -690,7 +690,7 @@ describe("business questions preserve measures, scope and supporting records", (
     expect(spec.elements.chart.type).toBe("BarChartCard");
     const rows = spec.elements.records.props.data as { category: string; amount: number }[];
     expect(rows.length).toBeGreaterThan(1);
-    expect(rows.reduce((sum, row) => sum + row.amount, 0)).toBe(demoErpProvider.list("expenseEntries").reduce((sum, row) => sum + Number(row.amount), 0));
+    expect(rows.reduce((sum, row) => sum + row.amount, 0)).toBe(demoErpProvider.list("expenseEntries").filter((row) => String(row.date).startsWith(demoToday.slice(0, 7))).reduce((sum, row) => sum + Number(row.amount), 0));
     expect(businessFidelityIssue(intent, spec)).toBeNull();
   });
 
@@ -824,6 +824,7 @@ describe("business questions preserve measures, scope and supporting records", (
   it("derives explicit dates and named-month ranges without inventing a period", () => {
     expect(requestedDateRange("Ventas del 3 al 12 de septiembre de 2026")).toEqual({ from: "2026-09-03", to: "2026-09-12" });
     expect(requestedDateRange("Compras de febrero de 2026")).toEqual({ from: "2026-02-01", to: "2026-02-28" });
+    expect(requestedDateRange("Órdenes de compra de agosto", "2026-09-29")).toEqual({ from: "2026-08-01", to: "2026-08-31" });
     expect(requestedDateRange("Ventas entre 2026-09-18 y 2026-09-23")).toEqual({ from: "2026-09-18", to: "2026-09-23" });
   });
 

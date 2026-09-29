@@ -205,7 +205,7 @@ describe("cross-module business plan", () => {
     const rows = buildMultiBusinessSpec(selected, question).elements.records.props.data as { value: number; records: number }[];
     expect(rows).toHaveLength(2);
     expect(rows[0].value).toBe(demoErpProvider.list("payrollCostLines").find((row) => row.period === "2026-09" && row.category === "Comisiones")?.amount);
-    expect(rows[1].value).toBe(demoErpProvider.list("expenseEntries").filter((row) => row.category === "Logística").reduce((sum, row) => sum + Number(row.amount), 0));
+    expect(rows[1].value).toBe(demoErpProvider.list("expenseEntries").filter((row) => String(row.date).startsWith("2026-09") && row.category === "Logística").reduce((sum, row) => sum + Number(row.amount), 0));
   });
 
   it("rejects wrong modules, unrequested filters, pie charts and unaligned periods", () => {

@@ -103,11 +103,16 @@ describe("ERP request fidelity", () => {
     expect(requestFidelityIssue(request, result)).toBeNull();
   });
 
-  it("does not silently replace unavailable count or month", () => {
+  it("honors historical counts and month-only requests when the ERP sample contains them", () => {
     const tooMany = "Últimas 20 órdenes de compra a proveedores";
     const pastMonth = "Órdenes de compra a proveedores de agosto";
-    expect(requestFidelityIssue(tooMany, buildErpSpec(tooMany)!)).toContain("20 registros");
-    expect(requestFidelityIssue(pastMonth, buildErpSpec(pastMonth)!)).toContain("septiembre de 2026");
+    const topTwenty = buildErpSpec(tooMany)!;
+    expect(topTwenty.elements.records.props.data).toHaveLength(20);
+    expect(requestFidelityIssue(tooMany, topTwenty)).toBeNull();
+    const august = buildErpSpec(pastMonth)!;
+    expect(august.elements.records.props.data).toHaveLength(12);
+    expect(august.elements.root.props.subtitle).toContain("2026-08-01 – 2026-08-31");
+    expect(requestFidelityIssue(pastMonth, august)).toBeNull();
   });
 
   it("does not present an incomplete sample as a formal financial statement", () => {
