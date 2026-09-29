@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildBusinessSpec, businessFidelityIssue, businessMeasureKey, executeBusinessPlan, planBusinessQuestion, requestedDateRange, requestedFullMonth, requestedTimeRange, validateBusinessPlan, type BusinessPlan } from "@/lib/erp/business-question";
+import { buildBusinessSpec, businessFidelityIssue, businessMeasureKey, businessSourceAvailabilityIssue, executeBusinessPlan, planBusinessQuestion, requestedDateRange, requestedFullMonth, requestedTimeRange, validateBusinessPlan, type BusinessPlan } from "@/lib/erp/business-question";
 import { demoErpProvider, demoToday } from "@/lib/erp/demo";
 import { buildErpSpec } from "@/lib/erp/intent";
 import { requestFidelityIssue, unavailableSpec } from "@/lib/dashboard/fidelity";
@@ -726,5 +726,6 @@ describe("business questions preserve measures, scope and supporting records", (
     expect(requestFidelityIssue(intent, unavailableSpec("generic model rejection"))).toContain("calendario laboral");
     const misleadingSpec = { ...spec, state: { business: { plan: { source: "payroll" } } } } as typeof spec;
     expect(businessFidelityIssue(intent, misleadingSpec)).toContain("calendario laboral");
+    expect(businessSourceAvailabilityIssue("Tasa de ausentismo por departamento durante esta semana")).toContain("jornadas u horas programadas");
   });
 });

@@ -657,6 +657,17 @@ const scenarios = [
       assert(!findBlock(spec, "DataTable"), "do not present tardiness-only rows as an answer to absences plus tardiness");
     },
   },
+  {
+    name: "absenteeism rate is rejected without scheduled-work denominator",
+    intent: "Tasa de ausentismo por departamento durante esta semana",
+    verify(spec, events) {
+      const diagnostics = events.map((event) => event.diagnostics).filter(Boolean);
+      assert(diagnostics.some((item) => item.stopReason === "request-not-answerable"), "the app must reject a rate without absence and scheduled-work data");
+      const finding = findBlock(spec, "FindingCard");
+      assert(/ausencias/i.test(String(finding?.props.body)) && /jornadas u horas programadas/i.test(String(finding?.props.body)), "explain that a work schedule is required for the denominator");
+      assert(!findBlock(spec, "DataTable"), "do not substitute attendance punctuality as an absenteeism rate");
+    },
+  },
 ];
 
 function assert(condition, message) {

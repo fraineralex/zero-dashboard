@@ -1,7 +1,7 @@
 import { demoErpProvider, demoToday, type ErpCollection, type ErpReadProvider, type ErpRecord } from "@/lib/erp/demo";
 import { erpFields } from "@/lib/erp/query";
 import { isPieChartQuestion, normalizeErpQuestion, requestedPieChartStyle } from "@/lib/erp/question-language";
-import { discoverBusinessSources, isLateArrivalQuestion, isMonthlyPayrollDepartmentQuestion, isMonthlyPayrollTaxPaymentTrend, isPayrollCostBreakdownQuestion, payrollCostDetailCategory, requestedBusinessDimensions, requestedBusinessTimeGrain, requestedPayrollComponentCategories, type BusinessTimeGrain } from "@/lib/erp/source-discovery";
+import { discoverBusinessSources, isAttendanceAbsenceQuestion, isLateArrivalQuestion, isMonthlyPayrollDepartmentQuestion, isMonthlyPayrollTaxPaymentTrend, isPayrollCostBreakdownQuestion, payrollCostDetailCategory, requestedBusinessDimensions, requestedBusinessTimeGrain, requestedPayrollComponentCategories, type BusinessTimeGrain } from "@/lib/erp/source-discovery";
 import type { DashboardElement, DashboardSpec } from "@/types/analytics";
 import { requestedMatrixView } from "@/lib/erp/source-discovery";
 import { compareBusinessRows, requestedBusinessOrder, requestedOrderMode, type BusinessOrder } from "@/lib/erp/business-order";
@@ -768,8 +768,8 @@ export function businessFidelityIssue(intent: string, spec: DashboardSpec): stri
 
 /** Reject requests whose required business evidence is absent before a model can guess another source. */
 export function businessSourceAvailabilityIssue(intent: string): string | null {
-  if (/\bausencias?\b/.test(normal(intent)) && !demoErpProvider.list("attendance").some((row) => normalizeErpQuestion(String(row.status ?? "")) === "ausente")) {
-    return "No hay una fuente verificable de ausencias: las marcaciones disponibles no distinguen una falta de un día sin registro. Hace falta cruzar el calendario laboral o el módulo de ausencias.";
+  if (isAttendanceAbsenceQuestion(intent) && !demoErpProvider.list("attendance").some((row) => normalizeErpQuestion(String(row.status ?? "")) === "ausente")) {
+    return "No hay una fuente verificable de ausencias: las marcaciones disponibles no distinguen una falta de un día sin registro. Hace falta cruzar el calendario laboral o el módulo de ausencias; para calcular una tasa también se necesitan jornadas u horas programadas.";
   }
   return null;
 }

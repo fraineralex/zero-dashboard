@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { businessSources, discoverBusinessSources, isLateArrivalQuestion, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, looksLikeBusinessQuestion, requestedBusinessDimensions, requestedPayrollComponentCategories } from "@/lib/erp/source-discovery";
+import { businessSources, discoverBusinessSources, isAttendanceAbsenceQuestion, isLateArrivalQuestion, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, looksLikeBusinessQuestion, requestedBusinessDimensions, requestedPayrollComponentCategories } from "@/lib/erp/source-discovery";
 
 describe("semantic ERP source discovery", () => {
   it("separates payroll cost components from general operating expenses", () => {
@@ -75,6 +75,16 @@ describe("semantic ERP source discovery", () => {
     expect(requestedBusinessDimensions(intent)).toEqual(["employee", "department"]);
     expect(requestedBusinessDimensions("Tabla de productos con SKU, nombre, stock disponible y mínimo")).not.toContain("employee");
     expect(isLateArrivalQuestion("Listado de tardanzas por área esta semana")).toBe(true);
+  });
+
+  it.each([
+    "Tasa de ausentismo por departamento durante esta semana",
+    "Inasistencias por empleado",
+    "Faltas injustificadas del personal por área",
+  ])("routes unsupported absence terminology to attendance: %s", (intent) => {
+    expect(isAttendanceAbsenceQuestion(intent)).toBe(true);
+    expect(discoverBusinessSources(intent)).toEqual(["attendance"]);
+    expect(looksLikeBusinessQuestion(intent)).toBe(true);
   });
 
   it("does not mistake personal payroll for a request to list people", () => {

@@ -80,6 +80,12 @@ export function isLateArrivalQuestion(intent: string): boolean {
   return /\b(?:tardanzas?\w*|llegadas?\s+tarde|llegaron\s+tarde|llegar\s+tarde)\b/.test(text);
 }
 
+export function isAttendanceAbsenceQuestion(intent: string): boolean {
+  const text = normalizeErpQuestion(intent);
+  return /\b(?:ausencias?|ausentismo|inasistencias?)\b/.test(text)
+    || /\bfaltas?\b/.test(text) && /emplead|personal|trabajador|laboral|asistencia|departamento/.test(text);
+}
+
 /** Explicit breakdown dimensions and explicitly requested table identity columns. */
 export function requestedBusinessDimensions(intent: string): string[] {
   const text = normalizeErpQuestion(intent);
@@ -147,7 +153,7 @@ export function discoverBusinessSources(intent: string): ErpCollection[] {
   if (/gastos?|egresos?|desembolsos?/.test(text)) return ["expenseEntries"];
   if (/punto de venta|\bpos\b|tickets?|cajas? registrador/.test(text)) return ["posTickets"];
   if (/sin stock|inventario|existencias?|almac[eé]n(?:es)?/.test(text)) return ["stock"];
-  if (/asistencia|marcaciones?|ponches?|puntualidad/.test(text) || isLateArrivalQuestion(intent)) return ["attendance"];
+  if (/asistencia|marcaciones?|ponches?|puntualidad/.test(text) || isLateArrivalQuestion(intent) || isAttendanceAbsenceQuestion(intent)) return ["attendance"];
   if (/empleados?|trabajadores?/.test(text)) return ["payroll"];
   if (/productos?|articulos?|skus?/.test(text) && /vendid|ventas?/.test(text)) return ["salesLines"];
   if (/productos?|articulos?|skus?/.test(text)) return ["stock", "salesLines"];
@@ -166,5 +172,5 @@ export function looksLikeBusinessQuestion(intent: string): boolean {
   // Visualization names and direct catalog-domain phrases must reach semantic planning,
   // even when users omit an introductory verb such as "muéstrame" or "gráfico".
   if (isPieChartQuestion(intent) || /\b(?:matriz|pivot|heatmap)\b|notas? de credito|asientos?|libro diario|ponches?|marcaciones?/.test(text)) return true;
-  return /\b(?:muestr\w*|ensen\w*|dame|quiero|necesito|grafic\w*|tabla|lista|top|cuanto\w*|cual\w*|quien\w*|como|que|compar\w*|analiz\w*|distribucion|porcentaje|participacion|tendencia|evolucion|total|promedio|ultim\w*|ventas?|compras?|nomina|inventario|facturas?|clientes?|proveedores?|suplidores?|productos?|gastos?|contabilidad|asistencia|stock|tardanzas?|tss|infotep|cajer[oa]s?)\b/.test(text);
+  return /\b(?:muestr\w*|ensen\w*|dame|quiero|necesito|grafic\w*|tabla|lista|top|cuanto\w*|cual\w*|quien\w*|como|que|compar\w*|analiz\w*|distribucion|porcentaje|participacion|tendencia|evolucion|total|promedio|ultim\w*|ventas?|compras?|nomina|inventario|facturas?|clientes?|proveedores?|suplidores?|productos?|gastos?|contabilidad|asistencia|ausentismo|inasistencias?|faltas?|stock|tardanzas?|tss|infotep|cajer[oa]s?)\b/.test(text);
 }
