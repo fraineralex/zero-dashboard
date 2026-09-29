@@ -2,7 +2,7 @@ import { demoErpProvider, demoToday, type ErpCollection, type ErpReadProvider } 
 import { executeBusinessPlan, validateBusinessPlan, type BusinessPlan } from "@/lib/erp/business-question";
 import { requestedComparisonSources } from "@/lib/erp/comparison";
 import { erpFields, isCrossModuleComparison } from "@/lib/erp/query";
-import { normalizeErpQuestion } from "@/lib/erp/question-language";
+import { isPieChartQuestion, normalizeErpQuestion, requestedPieChartStyle } from "@/lib/erp/question-language";
 import { compileSignedExpression, withoutCalendarAnnotations, type BusinessFamily } from "@/lib/erp/signed-expression";
 import type { DashboardElement, DashboardSpec } from "@/types/analytics";
 import { isPosSubsetQuestion } from "@/lib/erp/measure-ratio";
@@ -23,6 +23,7 @@ export type MultiBusinessPlan = {
   metrics: MultiBusinessMetric[];
   derived?: { kind: "ratioPercent"; numerator: number; denominator: number } | { kind: "formula"; terms: { metric: number; coefficient: 1 | -1 }[]; denominator?: number };
   view?: "bar" | "pie" | "table" | "line";
+  chartStyle?: "donut";
   range?: { from: string; to: string };
   calendar?: ComparisonCalendar;
   title: string;
@@ -196,7 +197,7 @@ export function isMultiBusinessQuestion(intent: string): boolean {
 
 export function requestedMultiView(intent: string): MultiBusinessPlan["view"] {
   const text = normalizeErpQuestion(intent);
-  if (/tarta|torta|pastel|circular|\bpie\b|\bdonut\b|\bdona\b/.test(text)) return "pie";
+  if (isPieChartQuestion(intent)) return "pie";
   if (/\btabla\b|\blista(?:do)?\b/.test(text)) return "table";
   if (/barras?/.test(text)) return "bar";
   if (isMonthlyEvolution(intent)) return "line";
@@ -268,6 +269,7 @@ export function deterministicCostCompositionPlan(intent: string): MultiBusinessP
   const categories = wantsCategories(intent);
   const parallelShares = /que porcentaje .{0,100}\b(?:y|e)\b.{0,50}que porcentaje/.test(text);
   const view = requestedView ?? (asksForShare ? "pie" : undefined);
+  const chartStyle = view === "pie" ? requestedPieChartStyle(intent) : undefined;
   if (!isMultiBusinessQuestion(intent) || !payroll || !operatingExpense) return null;
   if (requestedComparisonCalendar(intent)) return null;
   const fullMonth = /\b20\d{2}-(?:0[1-9]|1[0-2])\b/.test(text)
@@ -282,6 +284,7 @@ export function deterministicCostCompositionPlan(intent: string): MultiBusinessP
     const plan: MultiBusinessPlan = {
       month,
       view: "pie",
+      chartStyle,
       title: "Participación de nómina y gastos operativos",
       metrics: [
         { source: "payrollRuns", field: "employerCost", label: "Costo empresa de nómina", filters: [] },
@@ -294,6 +297,7 @@ export function deterministicCostCompositionPlan(intent: string): MultiBusinessP
   const plan: MultiBusinessPlan = {
     month,
     view,
+    chartStyle,
     title: view === "pie" ? "Distribución de gastos y nómina por categoría" : "Gastos y nómina por categoría",
     metrics: [
       { source: "expenseEntries", field: "amount", label: "Gastos operativos", filters: [], groupBy: "category" },
@@ -343,6 +347,8 @@ export function validateMultiBusinessPlan(plan: MultiBusinessPlan, intent: strin
     if (!plan.range || plan.range.from !== requestedRange.from || plan.range.to !== requestedRange.to || plan.month !== requestedRange.to) return "El intervalo mensual no coincide con la solicitud.";
   } else if (plan.range || requestedComparisonMonth(intent) !== plan.month) return "El mes no coincide con la solicitud o el intervalo no es mensual.";
   const view = plan.view ?? "bar";
+  if (plan.chartStyle && view !== "pie") return "El estilo de anillo solo se admite en un gráfico circular.";
+  if (requestedPieChartStyle(intent) && plan.chartStyle !== requestedPieChartStyle(intent)) return "Se pidió un gráfico de anillo y no se conservó el orificio central.";
   const requestedView = requestedMultiView(intent);
   if (!["bar", "pie", "table", "line"].includes(view) || requestedView && view !== requestedView) return "La visualización no coincide con la tabla, barras, líneas o tarta solicitada.";
   if (view === "line" && !plan.range && !plan.calendar) return "Las líneas requieren un intervalo temporal alineado.";
@@ -592,7 +598,7 @@ export function buildMultiBusinessSpec(plan: MultiBusinessPlan, intent: string, 
   return { root: "root", state: { multiBusiness: { plan, source: "demo", today } }, elements: {
     root: { type: "AnalysisGrid", props: { title: plan.title, subtitle: `${month} · importes en RD$ de fuentes distintas · datos simulados`, periodLabel: month }, children: [...(plan.derived ? ["ratio"] : []), ...(showChart ? ["chart"] : []), "records"] },
     ...(numerator && denominator ? { ratio: element("MetricCard", { label: `${numerator.name} como proporción de ${denominator.name.toLowerCase()}`, value: `${(numerator.value / denominator.value * 100).toFixed(2)}%`, tone: "neutral", helper: `${new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(numerator.value)} ÷ ${new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(denominator.value)} × 100`, span: "wide" }) } : {}),
-    ...(showChart ? { chart: composition ? element("PieChartCard", { title: "Composición de los costos solicitados", description: "Gastos operativos y nómina del mismo mes · categorías sin duplicar · datos simulados", data: rows, nameKey: "name", valueKey: "value", format: "dop", unitLabel: "Total de costos seleccionados", span: "wide" }) : element("BarChartCard", { title: "Comparación entre áreas", description: "Mismo mes y moneda; cada barra conserva su definición contable. No son partes de un único total.", data: rows, xKey: "name", series: [{ key: "value", label: "Importe", format: "dop" }], format: "dop", horizontal: true, span: "wide" }) } : {}),
+    ...(showChart ? { chart: composition ? element("PieChartCard", { title: "Composición de los costos solicitados", description: "Gastos operativos y nómina del mismo mes · categorías sin duplicar · datos simulados", data: rows, nameKey: "name", valueKey: "value", chartStyle: plan.chartStyle, format: "dop", unitLabel: "Total de costos seleccionados", span: "wide" }) : element("BarChartCard", { title: "Comparación entre áreas", description: "Mismo mes y moneda; cada barra conserva su definición contable. No son partes de un único total.", data: rows, xKey: "name", series: [{ key: "value", label: "Importe", format: "dop" }], format: "dop", horizontal: true, span: "wide" }) } : {}),
     records: element("DataTable", { title: "Base de cada medida", description: "Origen, definición y número de registros usados para cada importe", data: composition ? evidence.map((row) => ({ ...row, share: row.value / total * 100 })) : evidence, columns: [...(plan.derived ? [{ key: "role", label: "Fórmula" }] : []), { key: "name", label: "Medida" }, { key: "value", label: "Importe", format: "dop" }, ...(composition ? [{ key: "share", label: "% del total seleccionado", format: "percent" }] : []), { key: "basis", label: "Base de cálculo" }, { key: "records", label: "Registros" }, { key: "module", label: "Módulo" }], currency: "DOP", ...(composition ? { total } : {}), span: "wide" }),
   } };
 }

@@ -5,3 +5,11 @@ export function normalizeErpQuestion(value: string): string {
     .replace(/\bporcentage(?:s)?\b/g, "porcentaje")
     .replace(/\btortas?\b/g, "tarta");
 }
+
+export function isPieChartQuestion(value: string): boolean {
+  return /\b(?:tartas?|pastel(?:es)?|pie|donuts?|donas?|anillos?|rosquillas?)\b|grafico circular/.test(normalizeErpQuestion(value));
+}
+
+export function requestedPieChartStyle(value: string): "donut" | undefined {
+  return /\b(?:donuts?|donas?|anillos?|rosquillas?)\b/.test(normalizeErpQuestion(value)) ? "donut" : undefined;
+}

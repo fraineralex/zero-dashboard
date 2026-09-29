@@ -36,6 +36,21 @@ const scenarios = [
     },
   },
   {
+    name: "mixed expense and payroll cost composition preserves donut geometry",
+    intent: "Composición en anillo de gastos operativos y costo de nómina por rubro este mes",
+    verify(spec) {
+      const plan = spec.state?.multiBusiness?.plan;
+      assert(plan?.view === "pie" && plan.chartStyle === "donut", "ring wording must produce a donut, not a solid pie or default bars");
+      assert(plan.metrics.some((metric) => metric.source === "expenseEntries" && metric.groupBy === "category"), "expenses must be grouped by category");
+      assert(plan.metrics.some((metric) => metric.source === "payrollCostLines" && metric.groupBy === "category"), "payroll must be grouped by component category");
+      const chart = findBlock(spec, "PieChartCard");
+      assert(chart?.props.chartStyle === "donut", "the rendered chart must receive the donut style");
+      const rows = findBlock(spec, "DataTable")?.props.data;
+      assert(Array.isArray(rows) && rows.length === 10, "the chart must retain all five expense and five payroll categories");
+      assertClose(rows.reduce((sum, row) => sum + Number(row.share), 0), 100, "donut category shares must reconcile to 100%");
+    },
+  },
+  {
     name: "payroll components requested as category percentages",
     intent: "¿Qué porcentaje del gasto total corresponde a salarios, comisiones, horas extra e impuestos patronales?",
     verify(spec) {

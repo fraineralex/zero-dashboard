@@ -1,5 +1,5 @@
 import type { ErpCollection } from "@/lib/erp/demo";
-import { normalizeErpQuestion } from "@/lib/erp/question-language";
+import { isPieChartQuestion, normalizeErpQuestion } from "@/lib/erp/question-language";
 import { isMeasureRatioQuestion } from "@/lib/erp/measure-ratio";
 import { isGrossMarginQuestion } from "./sales-financials";
 
@@ -96,6 +96,7 @@ export function requestedBusinessDimensions(intent: string): string[] {
 export function isPayrollCostBreakdownQuestion(intent: string): boolean {
   const text = normalizeErpQuestion(intent);
   if (!/nomina|planilla|payroll|salarios?|sueldos?|remuneraciones?|costos? de personal/.test(text) || /\b(?:vs|versus)\b|compras?.*ventas?|ventas?.*compras?/.test(text)) return false;
+  if (/\bpor\s+(?:rubros?|categorias?|partidas?|componentes?)\b/.test(text)) return true;
   const mentions = [/salarios?|sueldos?/, /comisiones?/, /horas? extras?/, /impuestos?|aportes?|tss|infotep/].filter((pattern) => pattern.test(text)).length;
   return mentions >= 2 || mentions > 0 && /categorias?|rubros?|partidas?|componentes?|desglose|distribu|composicion|participacion|repart/.test(text) || /gastos?|costos?/.test(text) && /categorias?|rubros?|partidas?|componentes?|desglose|distribu|composicion/.test(text);
 }
@@ -148,6 +149,6 @@ export function looksLikeBusinessQuestion(intent: string): boolean {
   if (/\b(?:mrr|churn|cohort|retention|retencion|lifetime value|l[t]?v)\b|clientes?.*riesgo|riesgo.*clientes?/.test(text)) return false;
   // Visualization names and direct catalog-domain phrases must reach semantic planning,
   // even when users omit an introductory verb such as "muéstrame" or "gráfico".
-  if (/\b(?:tarta|torta|pastel|circular|pie|donut|dona|matriz|pivot|heatmap)\b|notas? de credito|asientos?|libro diario|ponches?|marcaciones?/.test(text)) return true;
+  if (isPieChartQuestion(intent) || /\b(?:matriz|pivot|heatmap)\b|notas? de credito|asientos?|libro diario|ponches?|marcaciones?/.test(text)) return true;
   return /\b(?:muestr\w*|ensen\w*|dame|quiero|necesito|grafic\w*|tabla|lista|top|cuanto\w*|cual\w*|quien\w*|como|que|compar\w*|analiz\w*|distribucion|porcentaje|participacion|tendencia|evolucion|total|promedio|ultim\w*|ventas?|compras?|nomina|inventario|facturas?|clientes?|proveedores?|suplidores?|productos?|gastos?|contabilidad|asistencia|stock|tardanzas?|tss|infotep|cajer[oa]s?)\b/.test(text);
 }

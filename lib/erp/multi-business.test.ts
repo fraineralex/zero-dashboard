@@ -55,10 +55,13 @@ describe("cross-module business plan", () => {
   it.each([
     "Gráfico circular con el reparto por partidas de gastos administrativos y remuneraciones este mes",
     "Pastel porcentual por rubro de gastos generales y nómina mensual",
+    "Composición en anillo de gastos operativos y costo de nómina por rubro este mes",
+    "Gráfico de rosquilla por partidas de gasto operativo y costo de nómina este mes",
   ])("deterministically plans clear cost compositions despite alternate wording: %s", (question) => {
     const selected = deterministicCostCompositionPlan(question);
     expect(selected).not.toBeNull();
     expect(selected?.view).toBe("pie");
+    if (/anillo|rosquilla/i.test(question)) expect(selected?.chartStyle).toBe("donut");
     expect(selected?.metrics.map(({ source, groupBy }) => [source, groupBy])).toEqual([
       ["expenseEntries", "category"], ["payrollCostLines", "category"],
     ]);
@@ -75,6 +78,7 @@ describe("cross-module business plan", () => {
     "Composición por rubro del gasto operacional y costo laboral del período actual, estilo dona",
     "Gráfico de torta: gastos y componentes de nómina separados por rubro",
     "Cómo se reparte la nómina y los gastos operativos entre salarios, comisiones, horas extra e impuestos? gráfico circular",
+    "Composición en anillo de gastos operativos y costo de nómina por rubro este mes",
   ])("keeps the requested expense and payroll category pie for paraphrase: %s", (question) => {
     const selected = deterministicCostCompositionPlan(question);
     expect(selected, "a clear cost composition must not depend on a model guess").not.toBeNull();
@@ -85,6 +89,7 @@ describe("cross-module business plan", () => {
     expect(validateMultiBusinessPlan(selected!, question)).toBeNull();
     const spec = buildMultiBusinessSpec(selected!, question);
     expect(spec.elements.chart.type).toBe("PieChartCard");
+    if (/anillo/i.test(question)) expect(spec.elements.chart.props.chartStyle).toBe("donut");
     expect(spec.elements.records.props.data).toHaveLength(10);
     expect(requestFidelityIssue(question, spec)).toBeNull();
   });

@@ -179,6 +179,19 @@ describe("business questions preserve measures, scope and supporting records", (
     expect(requestFidelityIssue(intent, buildBusinessSpec({ source: "expenseEntries", period: "thisMonth", groupBy: "category", measures: [{ field: "amount", label: "Gastos registrados" }], view: "pie", limit: 20, title: "Gastos por categoría" }))).toContain(mixedSources ? "módulos solicitados" : "consulta de negocio");
   });
 
+  it.each(["Gráfico de anillo de los componentes del costo de nómina este mes", "Gráfico de rosquilla por rubro de nómina actual"]) (
+    "renders an actual donut for payroll ring-chart wording: %s",
+    (intent) => {
+      const plan = planBusinessQuestion(intent)!;
+      expect(plan).toMatchObject({ source: "payrollCostLines", groupBy: "category", view: "pie", chartStyle: "donut" });
+      const spec = buildBusinessSpec(plan);
+      expect(spec.elements.chart.type).toBe("PieChartCard");
+      expect(spec.elements.chart.props.chartStyle).toBe("donut");
+      expect(requestFidelityIssue(intent, spec)).toBeNull();
+      expect(validateBusinessPlan({ ...plan, view: "bar" })).toContain("anillo");
+    },
+  );
+
   it("reconciles each monthly payroll component ledger with gross pay and employer contributions", () => {
     for (const run of demoErpProvider.list("payrollRuns")) {
       const lines = demoErpProvider.list("payrollCostLines").filter((row) => row.period === run.period);

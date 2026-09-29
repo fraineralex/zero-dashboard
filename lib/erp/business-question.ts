@@ -1,6 +1,6 @@
 import { demoErpProvider, demoToday, type ErpCollection, type ErpReadProvider, type ErpRecord } from "@/lib/erp/demo";
 import { erpFields } from "@/lib/erp/query";
-import { normalizeErpQuestion } from "@/lib/erp/question-language";
+import { isPieChartQuestion, normalizeErpQuestion, requestedPieChartStyle } from "@/lib/erp/question-language";
 import { discoverBusinessSources, isLateArrivalQuestion, isMonthlyPayrollDepartmentQuestion, isPayrollCostBreakdownQuestion, payrollCostDetailCategory, requestedBusinessDimensions, requestedBusinessTimeGrain, requestedPayrollComponentCategories, type BusinessTimeGrain } from "@/lib/erp/source-discovery";
 import type { DashboardElement, DashboardSpec } from "@/types/analytics";
 import { requestedMatrixView } from "@/lib/erp/source-discovery";
@@ -29,6 +29,7 @@ export type BusinessPlan = {
   comparePreviousMonth?: boolean;
   orderBy?: BusinessOrder;
   view: "summary" | "bar" | "pie" | "line" | "table" | "matrix" | "heatmap" | "scatter";
+  chartStyle?: "donut";
   limit: number;
   title: string;
 };
@@ -159,8 +160,10 @@ export function planBusinessQuestion(intent: string): BusinessPlan | null {
   if (mode === "lowest" || mode === "earliest") return null;
   const plan = preparedBusinessQuestion(intent);
   if (!plan) return null;
-  const orderBy = requestedBusinessOrder(intent, plan);
-  return orderBy ? { ...plan, orderBy } : plan;
+  const chartStyle = plan.view === "pie" ? requestedPieChartStyle(intent) : undefined;
+  const styledPlan = chartStyle ? { ...plan, chartStyle } : plan;
+  const orderBy = requestedBusinessOrder(intent, styledPlan);
+  return orderBy ? { ...styledPlan, orderBy } : styledPlan;
 }
 
 function preparedBusinessQuestion(intent: string): BusinessPlan | null {
@@ -179,7 +182,7 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
   if (/ventas?|vend/.test(text) && /vendedor(?:es)?|vendedora(?:s)?|representantes? comerciales?|ejecutivos? de cuenta/.test(text)) return {
     source: "salesOrders", period: /\bhoy\b/.test(text) ? "today" : /\bayer\b/.test(text) ? "yesterday" : /este mes|mes actual/.test(text) ? "thisMonth" : /mes anterior|mes pasado/.test(text) ? "previousMonth" : "all",
     measures: [{ field: "amount", label: "Importe de órdenes de venta" }], groupBy: "salesperson",
-    view: /tarta|torta|pastel|circular|\bpie\b|\bdonut\b|\bdona\b/.test(text) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar",
+    view: isPieChartQuestion(intent) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar",
     limit: Math.min(30, Math.max(1, Number(text.match(/\b(?:top|primer[oa]s?)\s+(\d{1,2})\s+(?:vendedor(?:es)?|vendedora(?:s)?)\b/)?.[1] ?? 30))), title: "Órdenes de venta por vendedor",
   };
   if (isMonthlyPayrollDepartmentQuestion(intent)) {
@@ -196,11 +199,11 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
   if (isPayrollCostBreakdownQuestion(intent)) return {
     source: "payrollCostLines", period: /mes anterior|mes pasado/.test(text) ? "previousMonth" : "thisMonth",
     measures: [{ field: "amount", label: "Costo empresa de nómina" }], groupBy: "category",
-    view: /tarta|torta|pastel|circular|\bpie\b|\bdonut\b|\bdona\b|porcent|distribu|participacion|repart/.test(text) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar",
+    view: isPieChartQuestion(intent) || /porcent|distribu|participacion|repart/.test(text) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar",
     limit: 20, title: "Composición del costo de nómina",
   };
   const payrollCategory = payrollCostDetailCategory(intent);
-  if (payrollCategory && !/tarta|torta|pastel|circular|\bpie\b|\bdonut\b/.test(text)) return {
+  if (payrollCategory && !isPieChartQuestion(intent)) return {
     source: "payrollCostLines", period: /mes anterior|mes pasado/.test(text) ? "previousMonth" : /tendencia|evolucion|por meses|mes a mes/.test(text) ? "all" : "thisMonth",
     measures: [{ field: "amount", label: payrollCategory }], filters: [{ field: "category", value: payrollCategory }],
     ...(/tendencia|evolucion|por meses|mes a mes/.test(text) ? { groupBy: "period" } : {}),
@@ -214,7 +217,7 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
   };
   if (/cajer[oa]s?/.test(text) && /factur|vend|ventas?|cobr|ingres/.test(text)) return {
     source: "posTickets", period: /\bhoy\b/.test(text) ? "today" : /\bayer\b/.test(text) ? "yesterday" : /este mes|mes actual/.test(text) ? "thisMonth" : /mes anterior|mes pasado/.test(text) ? "previousMonth" : "all", measures: [{ field: "amount", label: "Cobrado en POS" }], groupBy: "cashier",
-    view: /tarta|pastel|circular|\bpie\b|\bdonut\b/.test(text) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar",
+    view: isPieChartQuestion(intent) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar",
     limit: 20, title: "Cobros de punto de venta por cajera",
   };
   if (sources[0] === "posTickets" && requestedDimensions.includes("register") && /(?:\bpor|\bcada)\b/.test(text)) {
@@ -225,13 +228,13 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
   if (/pagadas?|pagaron/.test(text) && /\bhoy\b|\bayer\b/.test(text)) return null;
   if (/cuentas? por cobrar/.test(text) && /cuentas? por pagar/.test(text) && /vs|versus|compara|comparacion/.test(text)) return null;
   const requestedPeriod = /\bhoy\b/.test(text) ? "today" as const : /\bayer\b/.test(text) ? "yesterday" as const : /este mes|mes actual/.test(text) ? "thisMonth" as const : "all" as const;
-  const explicitChart = /grafic|tarta|pastel|circular|\bpie\b|\bdonut\b/.test(text);
+  const explicitChart = /grafic/.test(text) || isPieChartQuestion(intent);
   const invoiceGrouping = /por clientes?/.test(text) ? "customer" as const : /por proveedores?/.test(text) ? "supplier" as const : /por (?:fecha|d[ií]a)/.test(text) ? "date" as const : undefined;
-  const invoiceView = /tarta|pastel|circular|\bpie\b|\bdonut\b/.test(text) ? "pie" as const : /lineas?|tendencia|evolucion/.test(text) ? "line" as const : "bar" as const;
+  const invoiceView = isPieChartQuestion(intent) ? "pie" as const : /lineas?|tendencia|evolucion/.test(text) ? "line" as const : "bar" as const;
   if (/facturas?/.test(text) && explicitChart && invoiceView === "line" && invoiceGrouping !== "date") return null;
   if (/gastos?|egresos?/.test(text) && /categor[ií]a|tipo|concepto/.test(text)) return {
     source: "expenseEntries", period: /hoy/.test(text) ? "today" : /ayer/.test(text) ? "yesterday" : "thisMonth",
-    measures: [{ field: "amount", label: "Gastos registrados" }], groupBy: "category", view: /tarta|pastel|circular/.test(text) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar", limit: 20, title: "Gastos por categoría",
+    measures: [{ field: "amount", label: "Gastos registrados" }], groupBy: "category", view: isPieChartQuestion(intent) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar", limit: 20, title: "Gastos por categoría",
   };
   if (/tardanzas?|llegadas? tarde/.test(text) && /departamento|[aá]rea/.test(text)) return {
     source: "attendance", period: "all", measures: [{ field: "count", label: "Tardanzas" }], filters: [{ field: "status", value: "Tardanza" }], groupBy: "department", view: /tabla|lista/.test(text) ? "table" : "bar", limit: 20, title: "Tardanzas por departamento",
@@ -239,11 +242,11 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
   if (/nomina|salarios?|sueldos?/.test(text) && /departamentos?/.test(text) && !/crecim|variacion|aumento|disminucion|este mes|mes actual|\bhoy\b|\bayer\b/.test(text)) {
     const net = /net[oa]/.test(text);
     const share = /porcent|participacion|del total|distribucion|repart/.test(text);
-    const view = /tarta|pastel|circular|\bpie\b|\bdonut\b|\bdona\b/.test(text) ? "pie" : /tabla|lista/.test(text) ? "table" : /barras?/.test(text) ? "bar" : share ? "pie" : "bar";
+    const view = isPieChartQuestion(intent) ? "pie" : /tabla|lista/.test(text) ? "table" : /barras?/.test(text) ? "bar" : share ? "pie" : "bar";
     return { source: "payroll", period: "all", measures: [{ field: net ? "net" : "gross", label: net ? "Nómina neta" : "Nómina bruta" }], groupBy: "department", view, limit: 20, title: `${share ? "Participación de la " : ""}${net ? "nómina neta" : "nómina bruta"} por departamento` };
   }
   if (/productos?|inventario|stock/.test(text) && /sin stock|agotad|sin existencias?/.test(text) && /por almac[eé]n/.test(text)) return {
-    source: "stock", period: "all", measures: [{ field: "count", label: "Productos sin stock" }], filters: [{ field: "available", value: 0 }], groupBy: "warehouse", view: /tarta|pastel/.test(text) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar", limit: 20, title: "Productos sin stock por almacén",
+    source: "stock", period: "all", measures: [{ field: "count", label: "Productos sin stock" }], filters: [{ field: "available", value: 0 }], groupBy: "warehouse", view: isPieChartQuestion(intent) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar", limit: 20, title: "Productos sin stock por almacén",
   };
   if (/facturas?|cuentas? por pagar/.test(text) && /proveedores?|compras?|por pagar/.test(text) && /vencid|atrasad|pendient|por pagar|pagadas?/.test(text) && !(explicitChart && !invoiceGrouping)) {
     const overdue = /vencid|atrasad/.test(text);
@@ -256,19 +259,19 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
   if (/facturas?|cuentas? por cobrar|clientes?/.test(text) && /vencid|atrasad|moros/.test(text) && !/proveedor|compras?|por pagar/.test(text) && !(explicitChart && !invoiceGrouping)) return {
     source: "customerInvoices", period: "all", measures: [{ field: "amount", label: "Importe vencido" }], filters: [{ field: "status", value: "Por cobrar" }, { field: "due", op: "lt", value: demoToday }], ...(invoiceGrouping ? { groupBy: invoiceGrouping } : {}), view: explicitChart ? invoiceView : "table", limit: 30, title: "Facturas de clientes vencidas",
   };
-  if (/cuentas? por cobrar|facturas? pendientes? de clientes?|facturas? por cobrar/.test(text) && !/proveedor|compras?|por pagar|grafic|tarta|pastel|por cliente/.test(text)) return {
+  if (/cuentas? por cobrar|facturas? pendientes? de clientes?|facturas? por cobrar/.test(text) && !/proveedor|compras?|por pagar|grafic|por cliente/.test(text) && !isPieChartQuestion(intent)) return {
     source: "customerInvoices", period: "all", measures: [{ field: "amount", label: "Saldo por cobrar" }], filters: [{ field: "status", value: "Por cobrar" }], view: "table", limit: 30, title: "Cuentas por cobrar",
   };
   if (/clientes?|usuarios?/.test(text) && /factur/.test(text) && /este mes|mes actual/.test(text) && /mas|mayor|top/.test(text)) {
     const limit = Number(text.match(/\b(?:top|primeros?|las?|los?)?\s*(\d{1,2})\s+clientes?\b/)?.[1] ?? 10);
-    return { source: "customerInvoices", period: "thisMonth", measures: [{ field: "amount", label: "Facturado" }], groupBy: "customer", view: /tarta|pastel|circular/.test(text) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar", limit, title: `Clientes que más facturaron este mes` };
+    return { source: "customerInvoices", period: "thisMonth", measures: [{ field: "amount", label: "Facturado" }], groupBy: "customer", view: isPieChartQuestion(intent) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar", limit, title: `Clientes que más facturaron este mes` };
   }
   if (/punto de venta|\bpos\b|tickets? pos/.test(text) && /ayer/.test(text)) return {
     source: "posTickets", period: "yesterday", measures: [{ field: "amount", label: "Ventas cobradas" }], view: "table", limit: 30, title: "Tickets POS de ayer",
   };
-  if (/punto de venta|\bpos\b|tickets? pos/.test(text) && /metodo de pago|forma de pago/.test(text) && /grafic|tarta|pastel|circular|por metodo|por forma/.test(text)) return {
+  if (/punto de venta|\bpos\b|tickets? pos/.test(text) && /metodo de pago|forma de pago/.test(text) && (/grafic|por metodo|por forma/.test(text) || isPieChartQuestion(intent))) return {
     source: "posTickets", period: "thisMonth", measures: [{ field: "amount", label: "Ventas cobradas" }], groupBy: "paymentMethod",
-    view: /tarta|pastel|circular/.test(text) ? "pie" : "bar", limit: 12, title: "Ventas POS por método de pago",
+    view: isPieChartQuestion(intent) ? "pie" : "bar", limit: 12, title: "Ventas POS por método de pago",
   };
   if (/punto de venta|\bpos\b|tickets? pos/.test(text) && /\b(?:ultimos?\s+\d{1,2}\s+tickets?|\d{1,2}\s+ultimos?\s+tickets?|tickets?\s+(?:pos\s+)?(?:mas\s+)?recientes?)\b/.test(text) && !/promedio|media|ultimos?\s+\d+\s+dias?/.test(text)) {
     const limit = Number(text.match(/\b(\d{1,2})\s+(?:ultimos?\s+)?tickets?\b|\bultimos?\s+(\d{1,2})\s+tickets?\b/)?.[1] ?? text.match(/\bultimos?\s+(\d{1,2})\s+tickets?\b/)?.[1] ?? 10);
@@ -289,7 +292,7 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
   };
   if (/clientes?|usuarios?/.test(text) && /factur/.test(text) && /hoy/.test(text) && /mas|mayor|top/.test(text)) {
     const limit = Number(text.match(/\b(?:top|primeros?|las?|los?)?\s*(\d{1,2})\s+clientes?\b/)?.[1] ?? 10);
-    return { source: "customerInvoices", period: "today", measures: [{ field: "amount", label: "Facturado" }], groupBy: "customer", view: /tarta|pastel|circular/.test(text) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar", limit, title: "Clientes que más facturaron hoy" };
+    return { source: "customerInvoices", period: "today", measures: [{ field: "amount", label: "Facturado" }], groupBy: "customer", view: isPieChartQuestion(intent) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar", limit, title: "Clientes que más facturaron hoy" };
   }
   return null;
 }
@@ -317,7 +320,7 @@ function planCompositionalQuestion(intent: string): BusinessPlan | null {
     : /(?:\bpor|\bcada)\s+(?:los?\s+|las?\s+)?(?:metodos?|formas?)\s+de\s+pago\b/.test(text) ? "paymentMethod" : undefined;
   const groupBy = groupedDimension && fields.dimensions.includes(groupedDimension) ? groupedDimension : undefined;
   if (groupedDimension && !groupBy) return null;
-  const wantsPie = /\b(?:tarta|pastel|pie|donut|dona)\b|grafico circular/.test(text);
+  const wantsPie = isPieChartQuestion(intent);
   const wantsLine = /\b(?:lineas?|tendencia|evolucion)\b/.test(text);
   const wantsBar = /\bbarras?\b/.test(text);
   if ((wantsPie || wantsLine || wantsBar) && !groupBy) return null;
@@ -352,6 +355,7 @@ function planCompositionalQuestion(intent: string): BusinessPlan | null {
 
 export function validateBusinessPlan(plan: BusinessPlan): string | null {
   if (!Object.hasOwn(erpFields, plan.source)) return "El origen no está autorizado.";
+  if (plan.chartStyle && plan.view !== "pie") return "El estilo de anillo solo se admite en un gráfico circular.";
   const relationshipIssue = validateRelationships(plan);
   if (relationshipIssue) return relationshipIssue;
   if (plan.source === "salesLines" && plan.measures.some((measure) => measure.field === "unitCostAtSale" && !["average", "min", "max"].includes(measure.aggregation ?? "sum"))) return "El costo unitario histórico no es aditivo; usa promedio, mínimo o máximo, no la suma de precios unitarios.";
@@ -559,7 +563,7 @@ function buildBusinessView(plan: BusinessPlan, provider: ErpReadProvider, today:
     const chartData = selected.map((row) => ({ name: String(row[plan.groupBy!] ?? ""), ...Object.fromEntries(plan.measures.map((series) => [businessMeasureKey(series), Number(row[businessMeasureKey(series)] ?? 0)])), value: Number(row[measureKey] ?? 0) }));
     const groupLabel = plan.timeGrain ? timeLabels[plan.timeGrain] : groupLabels[plan.groupBy] ?? plan.groupBy;
     if (plan.view !== "table") add("chart", plan.view === "pie" ? "PieChartCard" : plan.view === "line" ? "LineChartCard" : "BarChartCard", plan.view === "pie"
-      ? { title: `${measure.label} por ${groupLabel}`, description: plan.source === "payrollCostLines" ? "Salario + comisiones + horas extra = bruto; TSS e INFOTEP son aportes patronales, no ISR retenido · datos simulados" : plan.source === "payrollCostAllocations" ? "Asignación demo proporcional al salario bruto; suma igual al costo empresarial mensual · datos simulados" : `Cada porción muestra su porcentaje del total · ${plan.source === "payroll" ? "bruto o neto según la medida · " : ""}datos simulados`, data: chartData, nameKey: "name", valueKey: "value", format, unitLabel: `Total de ${measure.label.toLowerCase()}`, span: "wide" }
+      ? { title: `${measure.label} por ${groupLabel}`, description: plan.source === "payrollCostLines" ? "Salario + comisiones + horas extra = bruto; TSS e INFOTEP son aportes patronales, no ISR retenido · datos simulados" : plan.source === "payrollCostAllocations" ? "Asignación demo proporcional al salario bruto; suma igual al costo empresarial mensual · datos simulados" : `Cada porción muestra su porcentaje del total · ${plan.source === "payroll" ? "bruto o neto según la medida · " : ""}datos simulados`, data: chartData, nameKey: "name", valueKey: "value", chartStyle: plan.chartStyle, format, unitLabel: `Total de ${measure.label.toLowerCase()}`, span: "wide" }
       : { title: `${plan.measures.map((series) => series.label).join(" vs ")} por ${groupLabel}`, description: plan.view === "line" ? selected.length === 1 ? "Solo un intervalo con registros; no permite inferir una tendencia" : "Evolución cronológica de las medidas" : "Mayor valor de la primera medida primero · detalle exacto en la tabla", data: chartData, xKey: "name", series: plan.measures.map((series) => ({ key: businessMeasureKey(series), label: series.label, format: moneyFields.has(series.field) && series.aggregation !== "distinctCount" ? "dop" : "number" })), format, ...(plan.view === "bar" ? { horizontal: true } : {}), span: "wide" });
     const sourceDisclosure = plan.source === "payrollCostAllocations" ? "Asignación demo proporcional al salario bruto; no es un costo real por centro contable" : `${sourceLabels[plan.source] ?? "registros ERP"} · datos simulados`;
     add("records", "DataTable", { title: `Detalle por ${groupLabel}`, description: `${selected.length} grupos · ${sourceDisclosure}`, data: selected, columns: [{ key: "rank", label: "#" }, { key: plan.groupBy, label: groupLabel[0].toUpperCase() + groupLabel.slice(1) }, ...plan.measures.map((series) => ({ key: businessMeasureKey(series), label: series.label, ...(moneyFields.has(series.field) && series.aggregation !== "distinctCount" ? { format: "dop" } : {}) })), ...(plan.view === "pie" || plan.groupBy === "cashier" ? [{ key: "share", label: "% del total", format: "percent" }] : [])], ...(monetary && plan.measures.length === 1 && (!measure.aggregation || measure.aggregation === "sum") ? { currency: "DOP", total: selectedTotal } : monetary ? { currency: "DOP" } : {}), span: "wide" });
@@ -725,7 +729,7 @@ export function businessFidelityIssue(intent: string, spec: DashboardSpec): stri
   if (!plan && !marker?.plan) return undefined;
   const requested = normal(intent);
   const selected = plan ?? marker?.plan;
-  if (selected && (/tarta|torta|pastel|circular|\bpie\b|\bdonut\b/.test(requested) && selected.view !== "pie" || /grafic[oa].*barras?|barras?.*grafic[oa]/.test(requested) && selected.view !== "bar" || /grafic[oa].*lineas?|lineas?.*grafic[oa]/.test(requested) && selected.view !== "line")) return "La visualización no coincide con el gráfico solicitado.";
+  if (selected && (isPieChartQuestion(intent) && selected.view !== "pie" || requestedPieChartStyle(intent) && selected.chartStyle !== requestedPieChartStyle(intent) || /grafic[oa].*barras?|barras?.*grafic[oa]/.test(requested) && selected.view !== "bar" || /grafic[oa].*lineas?|lineas?.*grafic[oa]/.test(requested) && selected.view !== "line")) return "La visualización no coincide con el gráfico solicitado.";
   if (!plan && marker?.plan) {
     const issue = validateBusinessPlan(marker.plan);
     if (issue) return issue;

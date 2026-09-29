@@ -153,7 +153,7 @@ export function BarChartCard({ props }: { props: BaseCardProps & { data: ChartRo
   );
 }
 
-export function PieChartCard({ props }: { props: BaseCardProps & { data: ChartRow[]; nameKey: string; valueKey: string; format?: string; unitLabel?: string } }) {
+export function PieChartCard({ props }: { props: BaseCardProps & { data: ChartRow[]; nameKey: string; valueKey: string; format?: string; unitLabel?: string; chartStyle?: "donut" } }) {
   const values = props.data.map((row, index) => ({ name: String(row[props.nameKey] ?? ""), value: Number(row[props.valueKey] ?? 0), color: `var(--pie-${(index % 12) + 1})` })).filter((row) => Number.isFinite(row.value) && row.value >= 0);
   // Zero parts remain identifiable in the legend; only positive parts draw arcs.
   const slices = values.filter((row) => row.value > 0);
@@ -168,7 +168,7 @@ export function PieChartCard({ props }: { props: BaseCardProps & { data: ChartRo
     {total > 0 ? <div className="pie-card-body">
       <ChartContainer config={{ value: { label: props.title } }} className="pie-graphic" aria-label={`${props.title}: ${values.map((row) => `${row.name} ${exact(row.value)}`).join(", ")}`}>
         <PieChart>
-          <Pie data={slices} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius="82%" paddingAngle={slices.length > 1 ? 1 : 0} stroke="var(--panel)" strokeWidth={slices.length > 1 ? 2 : 0} isAnimationActive={false}>
+          <Pie data={slices} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={props.chartStyle === "donut" ? "58%" : 0} outerRadius="82%" paddingAngle={slices.length > 1 ? 1 : 0} stroke="var(--panel)" strokeWidth={slices.length > 1 ? 2 : 0} isAnimationActive={false}>
             {slices.map((row) => <Cell key={row.name} fill={row.color} />)}
           </Pie>
           <ChartTooltip content={({ active, payload }) => {

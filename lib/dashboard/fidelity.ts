@@ -4,7 +4,7 @@ import { businessFidelityIssue } from "@/lib/erp/business-question";
 import { crossModuleFidelityIssue, dynamicFidelityIssue, semanticFidelityIssue } from "@/lib/erp/query";
 import { flexibleComparisonFidelityIssue } from "@/lib/erp/comparison";
 import { multiBusinessFidelityIssue } from "@/lib/erp/multi-business";
-import { normalizeErpQuestion } from "@/lib/erp/question-language";
+import { isPieChartQuestion, normalizeErpQuestion, requestedPieChartStyle } from "@/lib/erp/question-language";
 import { businessPlanDimensions, requestedDateRange, requestedFullMonth, requestedTimeRange, type BusinessPlan } from "@/lib/erp/business-question";
 import { isMonthlyPayrollDepartmentQuestion, requestedBusinessDimensions, requestedBusinessTimeGrain } from "@/lib/erp/source-discovery";
 import type { DashboardElement, DashboardSpec } from "@/types/analytics";
@@ -138,7 +138,7 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
     if (metadata?.collection !== erp.collection || !table) return "La respuesta no corresponde al módulo ERP solicitado.";
     if (records.length !== (erp.mode === "low" ? records.length : erp.count)) return `Se solicitaron ${erp.count} registros y la vista muestra otra cantidad.`;
     if (/grafic[oa]|visualizacion/.test(value) && !Object.values(spec.elements).some((element) => ["PieChartCard", "BarChartCard", "LineChartCard", "AreaChartCard", "ComparisonChart"].includes(element.type))) return "Se pidió un gráfico, pero la vista solo muestra una tabla.";
-    if (/\b(?:tarta|pastel|pie|donut|dona)\b|grafico circular/.test(value) && !Object.values(spec.elements).some((element) => element.type === "PieChartCard")) return "Se pidió un gráfico de tarta, pero la vista solo muestra registros.";
+    if (isPieChartQuestion(intent) && !Object.values(spec.elements).some((element) => element.type === "PieChartCard")) return "Se pidió un gráfico de tarta, pero la vista solo muestra registros.";
     if (/grafic[oa].*barras?|barras?.*grafic[oa]/.test(value) && !Object.values(spec.elements).some((element) => element.type === "BarChartCard")) return "Se pidió un gráfico de barras, pero la vista solo muestra registros.";
     if (/grafic[oa].*lineas?|lineas?.*grafic[oa]|tendencia|evolucion/.test(value) && !Object.values(spec.elements).some((element) => element.type === "LineChartCard")) return "Se pidió una evolución temporal, pero la vista solo muestra registros.";
     if (erp.collection === "purchaseOrders" && records.some((row) => !row.supplier || !row.id || !row.date || typeof row.amount !== "number")) return "Faltan proveedor, orden, fecha o importe de compra.";
@@ -184,7 +184,9 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
     const requestedCount = value.match(/\b(\d{1,2})\s+(?:clientes?|usuarios?|customers?|users?)\b/)?.[1];
     if (requestedCount && rows(named).length !== Number(requestedCount)) return `Se pidieron ${requestedCount} clientes, pero la tabla muestra otra cantidad.`;
   }
-  if (/\b(tarta|pastel|pie|donut|dona)\b|grafico circular/.test(value) && !find("PieChartCard")) return "Se pidió un gráfico de tarta y la vista no contiene uno.";
+  if (isPieChartQuestion(intent) && !find("PieChartCard")) return "Se pidió un gráfico de tarta y la vista no contiene uno.";
+  const requestedPieStyle = requestedPieChartStyle(intent);
+  if (requestedPieStyle && find("PieChartCard")?.props.chartStyle !== requestedPieStyle) return "Se pidió un gráfico de anillo, pero el orificio central no se conservó.";
   if (/grafico de lineas|line chart|lineas en un|grafico.*linea/.test(value) && !find("LineChartCard")) return "Se pidió un gráfico de líneas y la vista no contiene uno.";
   if (/grafico de barras|bar chart/.test(value) && !find("BarChartCard")) return "Se pidió un gráfico de barras y la vista no contiene uno.";
   if (/dia a dia|diari|por dia|cada dia|daily/.test(value) && !elements.some((element) => element.props.xKey === "day")) return "Se pidió granularidad diaria y la vista no muestra días.";

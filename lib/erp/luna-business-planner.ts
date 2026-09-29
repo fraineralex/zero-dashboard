@@ -8,7 +8,7 @@ import { demoErpProvider, demoToday, type ErpCollection } from "@/lib/erp/demo";
 import { businessPlanDimensions, matchesBusinessFilters, requestedDateRange, requestedFullMonth, requestedTimeRange, validateBusinessPlan, type BusinessPlan } from "@/lib/erp/business-question";
 import { erpFields } from "@/lib/erp/query";
 import { requestedMatrixView } from "@/lib/erp/source-discovery";
-import { normalizeErpQuestion } from "@/lib/erp/question-language";
+import { isPieChartQuestion, normalizeErpQuestion, requestedPieChartStyle } from "@/lib/erp/question-language";
 import { requestedBusinessOrder, requestedOrderMode, requestedRankingDimension } from "@/lib/erp/business-order";
 import { isConditionalShareQuestion, isMeasureRatioQuestion, isPosSubsetQuestion, measureRatioRequestIssue } from "@/lib/erp/measure-ratio";
 import { isMeasureDifferenceQuestion, measureDifferenceRequestIssue } from "@/lib/erp/measure-difference";
@@ -34,6 +34,7 @@ const schema = z.object({
   comparePreviousMonth: z.boolean(),
   orderBy: z.object({ field: z.string(), direction: z.enum(["asc", "desc"]) }).nullable().describe("Explicit ordering before limit. Lowest/least: requested measure ascending; highest/most: descending; first/earliest records: date ascending; last/latest: date descending (soldAt for POS). Null if no explicit ordering requested."),
   view: z.enum(["summary", "bar", "pie", "line", "table", "matrix", "heatmap", "scatter"]),
+  chartStyle: z.enum(["donut"]).nullable().optional(),
   limit: z.number().int().min(1).max(30),
   title: z.string().trim().min(3).max(80),
 });
@@ -118,7 +119,8 @@ export function validateBusinessRequest(plan: BusinessPlan, intent: string): str
   if (!expectedRange && plan.dateRange) return "El plan añadió un rango de fechas no solicitado.";
   if (!expectedRange && /esta semana|semana pasada|ultimos? \d+ dias|ano (?:actual|pasado)|(?:este|el) trimestre/.test(text)) return "Ese intervalo no puede calcularse con fidelidad.";
   if (/mes anterior|mes pasado/.test(text) && /crec|variacion/.test(text) && !plan.comparePreviousMonth) return "Falta comparar el mes actual con el anterior.";
-  if (/\b(?:tarta|torta|pastel|circular|pie|donut)\b/.test(text) && plan.view !== "pie") return "Se pidió un gráfico de tarta.";
+  if (isPieChartQuestion(intent) && plan.view !== "pie") return "Se pidió un gráfico de tarta.";
+  if (requestedPieChartStyle(intent) && plan.chartStyle !== requestedPieChartStyle(intent)) return "Se pidió un gráfico de anillo y el plan no conservó ese formato.";
   const monthlyDepartment = isMonthlyPayrollDepartmentQuestion(intent);
   if (isPayrollCostBreakdownQuestion(intent) && !monthlyDepartment && !plan.derived && (plan.source !== "payrollCostLines" || plan.groupBy !== "category" || plan.measures.length !== 1 || plan.measures[0].field !== "amount")) return "El desglose debe usar componentes aditivos del costo de nómina, no gastos generales ni nómina por empleado.";
   const payrollCategory = payrollCostDetailCategory(intent);
@@ -230,7 +232,7 @@ export async function planBusinessWithLuna(intent: string, signal: AbortSignal):
     const raw = { ...result.output.plan, relations: result.output.plan.relations?.length ? result.output.plan.relations : undefined };
     const fullMonth = requestedFullMonth(intent);
     const monthlySource = ["payrollRuns", "payrollCostLines", "payrollCostAllocations"].includes(raw.source);
-    const plan: BusinessPlan = { ...raw, derived: raw.derived ?? undefined, orderBy: raw.orderBy ?? undefined, measures: raw.measures.map((measure) => ({ ...measure, as: measure.as ?? undefined, filters: measure.filters.length ? measure.filters : undefined, aggregation: measure.aggregation ?? undefined })), groupBy: raw.groupBy ?? undefined, seriesBy: raw.seriesBy ?? undefined, timeGrain: raw.timeGrain ?? undefined, dateRange: fullMonth && monthlySource ? undefined : requestedDateRange(intent) ?? raw.dateRange ?? undefined, timeRange: requestedTimeRange(intent) ?? raw.timeRange ?? undefined, ...(fullMonth && monthlySource ? { month: fullMonth, period: "all" as const } : {}) };
+    const plan: BusinessPlan = { ...raw, chartStyle: raw.chartStyle ?? requestedPieChartStyle(intent), derived: raw.derived ?? undefined, orderBy: raw.orderBy ?? undefined, measures: raw.measures.map((measure) => ({ ...measure, as: measure.as ?? undefined, filters: measure.filters.length ? measure.filters : undefined, aggregation: measure.aggregation ?? undefined })), groupBy: raw.groupBy ?? undefined, seriesBy: raw.seriesBy ?? undefined, timeGrain: raw.timeGrain ?? undefined, dateRange: fullMonth && monthlySource ? undefined : requestedDateRange(intent) ?? raw.dateRange ?? undefined, timeRange: requestedTimeRange(intent) ?? raw.timeRange ?? undefined, ...(fullMonth && monthlySource ? { month: fullMonth, period: "all" as const } : {}) };
     if (plan.dateRange) plan.period = "all";
     const scopedPlan = resolveScatterPlan(resolveSalesProfitabilityPlan(resolveBusinessCalendarFilters(plan, intent), intent), intent);
     const issue = validateBusinessRequest(scopedPlan, intent);
