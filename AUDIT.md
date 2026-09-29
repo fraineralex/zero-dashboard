@@ -84,6 +84,14 @@ pendiente porque el analizador no pudo determinar su fondo.
 | Torta del porcentaje de nómina por departamento, incluso con errores de escritura | Gráfico de cuatro porciones, importes brutos y porcentajes por departamento que suman 100 %; también se comprobó la variante de nómina neta en pruebas. |
 | Facturas pagadas por cliente en tarta | Solo estado Pagada, agrupación por cliente y componente circular. |
 
+## Seguimiento de producción — 29 de septiembre de 2026
+
+Una regresión de consulta mostró que “Lista cada factura de proveedor que está vencida, con su fecha de vencimiento, monto y días de atraso” podía terminar como una lista genérica de facturas recientes. El parser ahora filtra facturas abiertas con vencimiento anterior a la fecha de corte, conserva todas las coincidencias cuando no se pide un top-N, calcula días de atraso por documento y ordena por mayor antigüedad. La validación de fidelidad rechaza una respuesta sin esos filtros o columna.
+
+El cambio se publicó en `dpl_4zrGD7ZLVHzRF85vocK4cfJP4t3p` desde commit `4345e56`. Producción pasó **43/43** evaluaciones, incluida la solicitud objetivo del gráfico circular combinado de gastos y componentes de nómina y su paráfrasis; la suite local pasó **367/367**, y ESLint, TypeScript y el build de Vercel completaron correctamente. En navegador se verificaron cuatro facturas vencidas abiertas con proveedor, monto, fecha y días de atraso; también se comprobó el gráfico circular con diez categorías identificables, tabla auditable y total conciliado de RD$924,420. No se encontraron errores de runtime en los logs consultados durante la última hora.
+
+Esta verificación confirma el conjunto actual, no el universo ilimitado de preguntas. Los datos continúan siendo simulados; siguen abiertos los límites de conexión real a Odoo, cobertura de campos/módulos y generación fuera del catálogo declarativo descritos arriba.
+
 El flujo ERP nuevo usa `BusinessPlan`: campos autorizados, filtros tipados,
 período, agrupación, medida, límite y tipo de vista. El servidor ejecuta el
 plan sobre un proveedor de solo lectura, genera componentes declarativos
