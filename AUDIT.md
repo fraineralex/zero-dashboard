@@ -30,6 +30,8 @@ suite local quedó en 339/339.
 
 La siguiente evaluación comprobó “Qué porcentaje de mis costos mensuales se va en nómina y qué porcentaje en gastos operativos? Muéstralo como gráfico de tarta”. La expresión “costos mensuales ... y ...” se interpretaba erróneamente como una evolución de varios meses y rechazaba el gráfico por falta de datos alineados. Se acotó la detección de evolución mensual a señales explícitas de serie temporal y se añadió una composición de dos porciones para las participaciones de nómina y gastos operativos. La regresión específica pasó en producción; la batería completa quedó en 29/29 y la suite local en 341/341.
 
+Una prueba exploratoria adicional encontró que “ordenado de mayor a menor” podía interpretarse como ascendente porque el clasificador priorizaba la palabra “menor”. Además, para “margen bruto por producto” el modelo podía inventar un límite de 10 filas aunque el usuario no lo pidiera. Se priorizaron las frases completas de dirección, se fijó el máximo visible de 30 productos cuando no se solicita una cantidad y se conserva el límite numérico explícito cuando sí lo hay. El evaluador confirma orden descendente y los 12 productos del catálogo demo; la batería completa quedó en 30/30, las pruebas locales en 346/346 y el build pasó.
+
 Esto verifica los fallos observados, no cobertura universal. Siguen vigentes
 los límites de los puntos 1–6 siguientes, en especial que no hay una conexión
 real a Odoo ni almacenamiento compartido de recetas.
