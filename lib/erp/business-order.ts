@@ -6,6 +6,8 @@ export type BusinessOrder = { field: string; direction: "asc" | "desc" };
 /** A request contract, independent of any prepared dashboard or model proposal. */
 export function requestedOrderMode(intent: string): "lowest" | "highest" | "earliest" | "latest" | undefined {
   const text = normalizeErpQuestion(intent);
+  if (/\b(?:de mayor a menor|descendente|mas a menos|alto a bajo)\b/.test(text)) return "highest";
+  if (/\b(?:de menor a mayor|ascendente|menos a mas|bajo a alto)\b/.test(text)) return "lowest";
   if (/\b(?:menor(?:es)?|mas baj[oa]s?|menos (?:factur\w*|vendid\w*|vend\w*|cobrad\w*|costos?|rentables?))\b/.test(text)) return "lowest";
   if (/\b(?:mayor(?:es)?|mas alt[oa]s?|mas (?:factur\w*|vendid\w*|vend\w*|cobrad\w*|dinero|capital|rentables?)|top)\b/.test(text)) return "highest";
   if (/\b(?:primer[oa]s?|mas antigu[oa]s?)\b/.test(text)) return "earliest";

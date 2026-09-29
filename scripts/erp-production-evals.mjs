@@ -182,6 +182,19 @@ const scenarios = [
     },
   },
   {
+    name: "gross margin products respect explicit descending order",
+    intent: "Muestra el margen bruto por producto de este mes, ordenado de mayor a menor, en una tabla",
+    verify(spec) {
+      const plan = spec.state?.business?.plan;
+      assert(plan?.source === "salesLines" && plan.groupBy === "product" && plan.view === "table", "the request must remain a product profitability table");
+      assert(plan.orderBy?.field === "ratioPercent" && plan.orderBy.direction === "desc", "'de mayor a menor' must compile to descending margin order");
+      const table = findBlock(spec, "DataTable", (block) => /Base del cálculo por producto/i.test(String(block.props.title)));
+      const rows = table?.props.data;
+      assert(Array.isArray(rows) && rows.length === 10 && rows.every((row) => row.product && Number.isFinite(Number(row.ratioPercent))), "each visible product must include a verifiable margin percentage");
+      for (let index = 1; index < rows.length; index++) assert(Number(rows[index - 1].ratioPercent) >= Number(rows[index].ratioPercent), "the requested descending order must be applied before the top-N limit");
+    },
+  },
+  {
     name: "latest 10 customer invoices with identities and amounts",
     intent: "Muéstrame los 10 últimos usuarios que facturaron con sus nombres y monto",
     verify(spec, events) {

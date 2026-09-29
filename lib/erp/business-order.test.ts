@@ -50,6 +50,15 @@ describe("explicit ordering is part of the query, before top-N selection", () =>
     for (const text of ["ventas de la última hora", "compras últimos 3 meses", "facturas últimos 7 días"]) expect(requestedOrderMode(text)).toBeUndefined();
     expect(requestedBusinessOrder("Últimos 5 tickets POS", { ...invoices, source: "posTickets", groupBy: undefined })).toEqual({ field: "soldAt", direction: "desc" });
   });
+  it.each([
+    ["ordenado de mayor a menor", "highest", "desc"],
+    ["en orden descendente", "highest", "desc"],
+    ["ordenado de menor a mayor", "lowest", "asc"],
+    ["en orden ascendente", "lowest", "asc"],
+  ] as const)("interprets explicit direction '%s' without matching its endpoint words first", (phrase, mode, direction) => {
+    expect(requestedOrderMode(`Margen bruto por producto ${phrase}`)).toBe(mode);
+    expect(requestedBusinessOrder(`Margen bruto por producto ${phrase}`, invoices)).toEqual({ field: "amount", direction });
+  });
   it("rejects unavailable and pre-aggregation ordering fields", () => {
     expect(validateBusinessPlan({ ...invoices, orderBy: { field: "date", direction: "asc" } })).toContain("campo disponible");
     expect(validateBusinessPlan({ ...invoices, orderBy: { field: "__proto__", direction: "asc" } })).toContain("campo disponible");
