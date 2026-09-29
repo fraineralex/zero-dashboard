@@ -13,6 +13,7 @@ import { planBusinessWithLuna, shouldPlanBusinessWithLuna } from "@/lib/erp/luna
 import { buildMultiBusinessSpec, deterministicBusinessRatioPlan, deterministicCostCompositionPlan, isMultiBusinessQuestion } from "@/lib/erp/multi-business";
 import { planMultiBusinessWithLuna } from "@/lib/erp/luna-multi-planner";
 import { deterministicCapabilityDecision, evaluateCapabilityDecision } from "@/lib/ui-memory/decision";
+import { uiCompositionStrategy } from "@/lib/ui-memory/strategy";
 import { findUiRecipe } from "@/lib/ui-memory/registry";
 import type { AnalyticsContext, DashboardSpec } from "@/types/analytics";
 import { combineAnalyticalViews, splitAnalyticalRequest } from "@/lib/dashboard/compound";
@@ -293,21 +294,26 @@ export async function POST(request: Request) {
           logCompositionFailure("jev-preflight", error);
           // Composition remains available when the optional capability preflight times out.
         }
-        if (uiMemory.decision === "reuse_recipe" && memoryRecipe) {
+        const compositionStrategy = uiCompositionStrategy(uiMemory, Boolean(memoryRecipe));
+        if (compositionStrategy === "reuse_recipe") {
           send({ type: "step", spec: fallback, diagnostics: { mode: "deterministic", candidateCount: resolved.candidates.length, resolverMs: resolved.resolverMs, stopReason: "reused-prepared-recipe", uiMemory } });
           send({ type: "complete", spec: fallback });
           return;
         }
-        try {
-          const generated = await composeWithLuna(payload.intent, resolved.candidates, fallback, AbortSignal.timeout(10_000));
-          const issue = requestFidelityIssue(payload.intent, generated);
-          if (issue) throw new Error(`Generated composition failed request fidelity: ${issue}`);
-          send({ type: "step", spec: generated, diagnostics: { mode: "luna", candidateCount: resolved.candidates.length, resolverMs: resolved.resolverMs, uiMemory } });
-          send({ type: "complete", spec: generated, diagnostics: { mode: "luna", stopReason: "validated-luna-composition", uiMemory } });
-          return;
-        } catch (error) {
-          logCompositionFailure("luna", error);
-          // Jev can still assemble prepared candidates if generation is unavailable or invalid.
+        let generatedRecipeFallback = false;
+        if (compositionStrategy === "generate_recipe") {
+          try {
+            const generated = await composeWithLuna(payload.intent, resolved.candidates, fallback, AbortSignal.timeout(10_000));
+            const issue = requestFidelityIssue(payload.intent, generated);
+            if (issue) throw new Error(`Generated composition failed request fidelity: ${issue}`);
+            send({ type: "step", spec: generated, diagnostics: { mode: "luna", candidateCount: resolved.candidates.length, resolverMs: resolved.resolverMs, stopReason: "validated-generated-recipe-composition", uiMemory } });
+            send({ type: "complete", spec: generated, diagnostics: { mode: "luna", stopReason: "validated-generated-recipe-composition", uiMemory } });
+            return;
+          } catch (error) {
+            logCompositionFailure("luna-recipe-generation", error);
+            // Keep the answer available, but mark that Jev had to fall back to an existing composition.
+            generatedRecipeFallback = true;
+          }
         }
         for await (const event of experimental_composeSpec({
           catalog: dashboardCatalog,
@@ -335,9 +341,9 @@ export async function POST(request: Request) {
             continue;
           }
           if (event.type === "step") {
-            send({ type: "step", spec: event.spec, diagnostics: { mode: "jev", candidateCount: resolved.candidates.length, resolverMs: resolved.resolverMs, uiMemory } });
+            send({ type: "step", spec: event.spec, diagnostics: { mode: "jev", candidateCount: resolved.candidates.length, resolverMs: resolved.resolverMs, ...(generatedRecipeFallback ? { stopReason: "generated-recipe-fallback-to-jev" } : {}), uiMemory } });
           } else {
-            send({ type: "complete", spec: event.spec, diagnostics: { mode: "jev", stopReason: event.stopReason, uiMemory } });
+            send({ type: "complete", spec: event.spec, diagnostics: { mode: "jev", stopReason: generatedRecipeFallback ? "generated-recipe-fallback-to-jev" : event.stopReason, uiMemory } });
           }
         }
       } catch (error) {
