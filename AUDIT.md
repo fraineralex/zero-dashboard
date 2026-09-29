@@ -96,6 +96,8 @@ Una prueba exploratoria de “unidades vendidas frente a utilidad por producto e
 
 El despliegue `dpl_35SrbVJw3zy3QZRZheQaG8wEaYdU` quedó Ready. Producción pasó **44/44** evaluaciones, incluidas las 43 anteriores y la nueva dispersión; la suite local pasó **368/368**, y ESLint, TypeScript y build pasaron. La UI mostró 12 productos identificados, unidades en X, utilidad bruta en RD$ en Y y la tabla de respaldo. Los logs de error consultados para la última hora no mostraron eventos.
 
+Para no pagar la latencia del modelo en esta pregunta inequívoca, se añadió una ruta rápida determinista que reutiliza el mismo plan validado, catálogo y renderer. Solo se activa si la solicitud nombra unidades, utilidad monetaria, producto y dispersión; las ambigüedades y otros ejes continúan por planificación semántica. En `dpl_2mGgUeAtqncofPq834eg9wJXTEUN`, las 44 evaluaciones volvieron a pasar y la ruta reportó `erp-data-contract`. La inspección del navegador midió 113 ms al primer spec y 149 ms total, con los mismos 12 productos y la tabla. Suite local: 368/368; lint sin advertencias, TypeScript y build correctos; sin errores de runtime en la hora consultada.
+
 El flujo ERP nuevo usa `BusinessPlan`: campos autorizados, filtros tipados,
 período, agrupación, medida, límite y tipo de vista. El servidor ejecuta el
 plan sobre un proveedor de solo lectura, genera componentes declarativos
