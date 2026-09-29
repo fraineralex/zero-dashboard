@@ -8,6 +8,31 @@ import { validateCanvasDesign } from "@/lib/dashboard/design-system";
 import { requestedBusinessDimensions } from "@/lib/erp/source-discovery";
 
 describe("business questions preserve measures, scope and supporting records", () => {
+  it("groups current-month journal entries by account with separate debit and credit totals", () => {
+    const intent = "Muéstrame los asientos contables de este mes por cuenta, con débito y crédito, en una tabla";
+    const plan = planBusinessQuestion(intent);
+    expect(plan).toMatchObject({ source: "journalEntries", period: "thisMonth", groupBy: "account", view: "table", title: "Débitos y créditos por cuenta" });
+    expect(plan?.measures).toEqual([{ field: "debit", label: "Débito" }, { field: "credit", label: "Crédito" }]);
+    expect(validateBusinessPlan(plan!)).toBeNull();
+
+    const spec = buildBusinessSpec(plan!);
+    const table = spec.elements.records;
+    const rows = table.props.data as Record<string, string | number>[];
+    const monthlyEntries = demoErpProvider.list("journalEntries").filter((entry) => String(entry.date).startsWith(demoToday.slice(0, 7)));
+    expect(rows).toHaveLength(new Set(monthlyEntries.map((entry) => entry.account)).size);
+    expect(table.props.columns).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: "account", label: "Cuenta" }),
+      expect.objectContaining({ key: "debit", label: "Débito" }),
+      expect.objectContaining({ key: "credit", label: "Crédito" }),
+    ]));
+    expect(rows.reduce((sum, row) => sum + Number(row.debit), 0)).toBe(monthlyEntries.reduce((sum, entry) => sum + Number(entry.debit), 0));
+    expect(rows.reduce((sum, row) => sum + Number(row.credit), 0)).toBe(monthlyEntries.reduce((sum, entry) => sum + Number(entry.credit), 0));
+    expect(requestFidelityIssue(intent, spec)).toBeNull();
+    expect(requestFidelityIssue(intent, buildBusinessSpec({ ...plan!, period: "all", groupBy: undefined }))).toContain("agrupar los movimientos por cuenta");
+    expect(requestFidelityIssue(intent, buildBusinessSpec({ ...plan!, period: "all" }))).toContain("período mensual");
+    expect(validateCanvasDesign(spec)).toBeNull();
+  });
+
   it("maps the selected full calendar month to monthly payroll sources without inventing daily precision", () => {
     const payroll: BusinessPlan = { source: "payrollCostAllocations", period: "all", measures: [{ field: "amount", label: "Costo" }], groupBy: "department", view: "pie", limit: 20, title: "Costo por departamento" };
     const intent = "Gráfico de tarta del costo de nómina por departamento";

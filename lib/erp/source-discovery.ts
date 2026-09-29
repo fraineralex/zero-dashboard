@@ -97,7 +97,7 @@ export function requestedBusinessDimensions(intent: string): string[] {
     ["salesperson", /vendedor(?:es)?|vendedora(?:s)?|representantes? comerciales?|ejecutivos? de cuenta/],
     ["cashier", /cajer[oa]s?/], ["register", /cajas? (?:registradoras?|del punto de venta|pos)/], ["paymentMethod", /metodos? de pago|formas? de pago/],
     ["warehouse", /almacenes|almacen/], ["product", /productos?|articulos?/],
-    ["customer", /clientes?/], ["supplier", /proveedor(?:es)?|suplidor(?:es)?/],
+    ["customer", /clientes?/], ["supplier", /proveedor(?:es)?|suplidor(?:es)?/], ["account", /cuentas?(?: contables?)?/],
     ["status", /estados?/], ["date", /por (?:dia|fecha)|cada dia|diari[oa]/],
     ["type", /\btss\b.*\binfotep\b|\binfotep\b.*\btss\b|por tipo de impuesto/],
     ["period", /por mes|cada mes|mes a mes|mensual/],

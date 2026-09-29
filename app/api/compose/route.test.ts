@@ -52,6 +52,29 @@ describe("POST /api/compose", () => {
     expect(rows.every((row) => row.cashier && row.amount > 0)).toBe(true);
   });
 
+  it("composes journal entries by account with monthly scope and separate debit and credit measures", async () => {
+    vi.stubEnv("AI_GATEWAY_API_KEY", "");
+    vi.stubEnv("VERCEL_OIDC_TOKEN", "");
+    const month = demoToday.slice(0, 7);
+    const lastDay = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+    const intent = "Muéstrame los asientos contables de este mes por cuenta, con débito y crédito, en una tabla";
+    const { response, completed } = await compose(intent, { from: `${month}-01`, to: `${month}-${String(lastDay).padStart(2, "0")}`, label: "Mes actual" });
+    const plan = completed?.spec?.state?.business?.plan;
+    const table = completed?.spec?.elements?.records;
+    const rows = table?.props?.data as { account: string; debit: number; credit: number }[];
+
+    expect(response.status).toBe(200);
+    expect(plan).toMatchObject({ source: "journalEntries", period: "thisMonth", groupBy: "account", view: "table" });
+    expect(plan.measures).toEqual([{ field: "debit", label: "Débito" }, { field: "credit", label: "Crédito" }]);
+    expect(table?.props?.columns).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: "account", label: "Cuenta" }),
+      expect.objectContaining({ key: "debit", label: "Débito" }),
+      expect.objectContaining({ key: "credit", label: "Crédito" }),
+    ]));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((row) => row.account && Number.isFinite(row.debit) && Number.isFinite(row.credit))).toBe(true);
+  });
+
   it("keeps the requested twelve-month payroll-tax trend instead of narrowing it to the canvas month", async () => {
     vi.stubEnv("AI_GATEWAY_API_KEY", "");
     vi.stubEnv("VERCEL_OIDC_TOKEN", "");

@@ -56,7 +56,7 @@ const normal = normalizeErpQuestion;
 const money = (value: number) => new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(value);
 const number = (value: number) => new Intl.NumberFormat("es-DO", { maximumFractionDigits: 2 }).format(value);
 const moneyFields = new Set(["amount", "appliedAmount", "remainingAmount", "subtotal", "gross", "deductions", "net", "employerCost", "employerTaxes", "tssEmployer", "infotepEmployer", "debit", "credit", "unitCost", ...salesFinancialFields, ...Object.values(relationships).flatMap((relation) => Object.entries(relation.fields).filter(([, field]) => field.monetary).map(([key]) => key))]);
-const groupLabels: Record<string, string> = { customer: "cliente", supplier: "proveedor", product: "producto", productId: "SKU", id: "Referencia", category: "categoría", date: "día", period: "mes", type: "tipo de impuesto", paymentMethod: "método de pago", status: "estado", department: "departamento", cashier: "cajera", register: "caja", salesperson: "vendedor" };
+const groupLabels: Record<string, string> = { customer: "cliente", supplier: "proveedor", product: "producto", productId: "SKU", id: "Referencia", account: "cuenta", category: "categoría", date: "día", period: "mes", type: "tipo de impuesto", paymentMethod: "método de pago", status: "estado", department: "departamento", cashier: "cajera", register: "caja", salesperson: "vendedor" };
 const timeLabels: Record<BusinessTimeGrain, string> = { day: "día", week: "semana (inicio lunes)", month: "mes", quarter: "trimestre", year: "año" };
 const timeDimensions: Record<BusinessTimeGrain, string> = { day: "date", week: "week", month: "period", quarter: "quarter", year: "year" };
 export const businessPlanDimensions = (plan: BusinessPlan) => [plan.groupBy, plan.seriesBy].filter(Boolean).map((field) => plan.timeGrain && ["date", "period"].includes(field!) ? timeDimensions[plan.timeGrain] : field === "stockWarehouse" ? "warehouse" : ["orderStatus", "invoiceStatus", "stockStatus"].includes(field!) ? "status" : field);
@@ -75,7 +75,7 @@ function timeBucket(value: unknown, grain: BusinessTimeGrain): string {
   date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
   return date.toISOString().slice(0, 10);
 }
-const sourceLabels: Partial<Record<ErpCollection, string>> = { customerInvoices: "facturas emitidas", creditNotes: "notas de crédito", posTickets: "tickets POS", expenseEntries: "gastos registrados", salesOrders: "órdenes de venta", purchaseOrders: "órdenes de compra", salesLines: "líneas de venta", payroll: "empleados de la nómina", payrollRuns: "nóminas cerradas", payrollCostLines: "componentes del costo de nómina", payrollCostAllocations: "asignaciones departamentales simuladas de nómina", attendance: "marcaciones de asistencia", stock: "productos en inventario" };
+const sourceLabels: Partial<Record<ErpCollection, string>> = { customerInvoices: "facturas emitidas", creditNotes: "notas de crédito", posTickets: "tickets POS", expenseEntries: "gastos registrados", journalEntries: "asientos del libro diario", salesOrders: "órdenes de venta", purchaseOrders: "órdenes de compra", salesLines: "líneas de venta", payroll: "empleados de la nómina", payrollRuns: "nóminas cerradas", payrollCostLines: "componentes del costo de nómina", payrollCostAllocations: "asignaciones departamentales simuladas de nómina", attendance: "marcaciones de asistencia", stock: "productos en inventario" };
 const node = (type: string, props: Record<string, unknown>): DashboardElement => ({ type, props, children: [] });
 const previousMonth = (month: string) => {
   const [year, number] = month.split("-").map(Number);
@@ -250,6 +250,7 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
     groupBy: "employee", seriesBy: "department", view: "table", limit: 30, title: "Llegadas tarde por empleado y departamento",
   };
   if (requestedDimensions.length === 1 && ["highest", "lowest"].includes(requestedOrderMode(intent) ?? "") && sources.length === 1) return planCompositionalQuestion(intent);
+  if (sources.length === 1 && sources[0] === "journalEntries" && requestedDimensions.includes("account")) return planCompositionalQuestion(intent);
   if (requestedDimensions.length > 1) {
     if (requestedMatrixView(intent)) return planCompositionalQuestion(intent);
     return null;
@@ -396,6 +397,7 @@ function planCompositionalQuestion(intent: string): BusinessPlan | null {
     : /(?:\bpor|\bcada|\bentre)\s+(?:los?\s+|las?\s+)?(?:productos?|articulos?)\b/.test(text) ? "product"
     : /(?:\bpor|\bcada|\bentre)\s+(?:los?\s+|las?\s+)?(?:clientes?|usuarios?)\b/.test(text) ? "customer"
     : /(?:\bpor|\bcada|\bentre)\s+(?:los?\s+|las?\s+)?(?:proveedores?|suplidores?)\b/.test(text) ? "supplier"
+    : /(?:\bpor|\bcada)\s+(?:las?\s+)?cuentas?(?:\s+contables?)?\b/.test(text) ? "account"
     : /(?:\bpor|\bcada|\bentre)\s+(?:los?\s+|las?\s+)?(?:categorias?|rubros?)\b/.test(text) ? "category"
     : /(?:\bpor|\bcada)\s+(?:los?\s+|las?\s+)?(?:almacenes?|bodegas?)\b/.test(text) ? "warehouse"
     : /(?:\bpor|\bcada)\s+(?:los?\s+|las?\s+)?(?:estados?|estatus)\b/.test(text) ? "status"
@@ -439,7 +441,11 @@ function planCompositionalQuestion(intent: string): BusinessPlan | null {
     ? `${label} por ${timeGrain && ["date", "period"].includes(groupBy) ? timeLabels[timeGrain] : groupLabels[groupBy] ?? groupBy} y ${timeGrain && ["date", "period"].includes(seriesBy) ? timeLabels[timeGrain] : groupLabels[seriesBy] ?? seriesBy}`
     : title;
   const matrixGrain = matrixView && [groupBy, seriesBy].some((dimension) => ["date", "period"].includes(dimension ?? "")) ? timeGrain : undefined;
-  const plan: BusinessPlan = { source, period, ...(range ? { dateRange: range } : {}), measures: [{ field: measureField, label, aggregation }], filters, ...(groupBy ? { groupBy } : {}), ...(seriesBy ? { seriesBy } : {}), ...(matrixGrain ? { timeGrain: matrixGrain } : {}), view, limit, title: matrixTitle };
+  const measures = source === "journalEntries" && /\b(?:debito|debe)\b/.test(text) && /\b(?:credito|haber)\b/.test(text)
+    ? [{ field: "debit", label: "Débito" }, { field: "credit", label: "Crédito" }]
+    : [{ field: measureField, label, aggregation }];
+  const contextualTitle = source === "journalEntries" && groupBy === "account" ? "Débitos y créditos por cuenta" : matrixTitle;
+  const plan: BusinessPlan = { source, period, ...(range ? { dateRange: range } : {}), measures, filters, ...(groupBy ? { groupBy } : {}), ...(seriesBy ? { seriesBy } : {}), ...(matrixGrain ? { timeGrain: matrixGrain } : {}), view, limit, title: contextualTitle };
   return validateBusinessPlan(plan) ? null : plan;
 }
 

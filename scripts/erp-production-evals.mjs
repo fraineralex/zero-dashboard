@@ -384,6 +384,21 @@ const scenarios = [
     },
   },
   {
+    name: "journal entries preserve account grouping, month and debit-credit measures",
+    intent: "Muéstrame los asientos contables de este mes por cuenta, con débito y crédito, en una tabla",
+    verify(spec) {
+      const plan = spec.state?.business?.plan;
+      assert(plan?.source === "journalEntries" && plan.period === "thisMonth" && plan.groupBy === "account" && plan.view === "table", "the request must be a current-month journal aggregation by account");
+      assert(plan.measures?.some((measure) => measure.field === "debit") && plan.measures?.some((measure) => measure.field === "credit"), "debit and credit must remain separate measures");
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      assert(Array.isArray(rows) && rows.length >= 2 && rows.every((row) => row.account && Number.isFinite(Number(row.debit)) && Number.isFinite(Number(row.credit))), "each account row must expose both verified amounts");
+      for (const [key, label] of [["account", "Cuenta"], ["debit", "Débito"], ["credit", "Crédito"]]) {
+        assert(table.props.columns.some((column) => column.key === key && column.label === label), `missing ${label} table column`);
+      }
+    },
+  },
+  {
     name: "employer payroll tax payments",
     intent: "Muéstrame cuánto suman los pagos de impuestos de nómina por parte de la empresa",
     verify(spec) {
