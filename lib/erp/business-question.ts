@@ -11,6 +11,7 @@ import { buildRowProductSpec, isInventoryValueQuestion, rowProductRequestIssue, 
 import { calculateSalesFinancials, grossMarginDisclosure, grossMarginRequestIssue, isGrossMarginPercentage, isGrossMarginQuestion, resolveSalesProfitabilityPlan, salesFinancialFields } from "./sales-financials";
 import { accountingPieRequestIssue, accountingRatioPartition, assertAccountingPartitionRecords } from "./ratio-partition";
 import { requestedScatterView } from "./scatter";
+import { explicitMeasureRequestIssue, resolveExplicitMeasures } from "./measure-intent";
 import { assertRelatedGroupIdentity, businessFields, enrichBusinessRows, relatedFields, relationships, requestedRelationships, validateRelationships, type RelationshipId } from "./relationships";
 
 export type BusinessPlan = {
@@ -224,7 +225,7 @@ export function planBusinessQuestion(intent: string): BusinessPlan | null {
   const plan = preparedBusinessQuestion(intent);
   if (!plan) return null;
   const chartStyle = plan.view === "pie" ? requestedPieChartStyle(intent) : undefined;
-  const styledPlan = chartStyle ? { ...plan, chartStyle } : plan;
+  const styledPlan = resolveExplicitMeasures(chartStyle ? { ...plan, chartStyle } : plan, intent);
   const orderBy = requestedBusinessOrder(intent, styledPlan);
   return orderBy ? { ...styledPlan, orderBy } : styledPlan;
 }
@@ -870,6 +871,10 @@ function emptySpec(plan: BusinessPlan, reason: string, scope: string): Dashboard
 export function businessFidelityIssue(intent: string, spec: DashboardSpec): string | null | undefined {
   const plan = planBusinessQuestion(intent);
   const marker = spec.state?.business as { plan?: BusinessPlan; today?: string; contextPeriod?: BusinessContextPeriod } | undefined;
+  if (marker?.plan) {
+    const explicitMeasuresIssue = explicitMeasureRequestIssue(marker.plan, intent);
+    if (explicitMeasuresIssue) return explicitMeasuresIssue;
+  }
   const availabilityIssue = businessSourceAvailabilityIssue(intent);
   if (availabilityIssue) return availabilityIssue;
   const partitionIssue = accountingPieRequestIssue(marker?.plan, intent);

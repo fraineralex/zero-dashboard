@@ -8,6 +8,7 @@ import { demoErpProvider, demoToday, type ErpCollection } from "@/lib/erp/demo";
 import { businessPlanDimensions, matchesBusinessFilters, requestedDateRange, requestedFullMonth, requestedTimeRange, validateBusinessPlan, type BusinessPlan } from "@/lib/erp/business-question";
 import { erpFields } from "@/lib/erp/query";
 import { requestedMatrixView } from "@/lib/erp/source-discovery";
+import { explicitMeasureRequestIssue, resolveExplicitMeasures } from "@/lib/erp/measure-intent";
 import { isPieChartQuestion, normalizeErpQuestion, requestedPieChartStyle } from "@/lib/erp/question-language";
 import { requestedBusinessOrder, requestedOrderMode, requestedRankingDimension, requestsFullRanking } from "@/lib/erp/business-order";
 import { isConditionalShareQuestion, isMeasureRatioQuestion, isPosSubsetQuestion, measureRatioRequestIssue } from "@/lib/erp/measure-ratio";
@@ -68,6 +69,8 @@ export function resolveBusinessCalendarFilters(plan: BusinessPlan, intent: strin
 export function validateBusinessRequest(plan: BusinessPlan, intent: string): string | null {
   const issue = validateBusinessPlan(plan);
   if (issue) return issue;
+  const explicitMeasuresIssue = explicitMeasureRequestIssue(plan, intent);
+  if (explicitMeasuresIssue) return explicitMeasuresIssue;
   const relationIssue = relationshipRequestIssue(plan, intent);
   if (relationIssue) return relationIssue;
   const scatterIssue = scatterRequestIssue(plan, intent);
@@ -237,7 +240,7 @@ export async function planBusinessWithLuna(intent: string, signal: AbortSignal):
     const monthlySource = ["payrollRuns", "payrollCostLines", "payrollCostAllocations"].includes(raw.source);
     const plan: BusinessPlan = { ...raw, limit: requestsFullRanking(intent) ? 30 : raw.limit, chartStyle: raw.chartStyle ?? requestedPieChartStyle(intent), derived: raw.derived ?? undefined, orderBy: raw.orderBy ?? undefined, measures: raw.measures.map((measure) => ({ ...measure, as: measure.as ?? undefined, filters: measure.filters.length ? measure.filters : undefined, aggregation: measure.aggregation ?? undefined })), groupBy: raw.groupBy ?? undefined, seriesBy: raw.seriesBy ?? undefined, timeGrain: raw.timeGrain ?? undefined, dateRange: fullMonth && monthlySource ? undefined : requestedDateRange(intent) ?? raw.dateRange ?? undefined, timeRange: requestedTimeRange(intent) ?? raw.timeRange ?? undefined, ...(fullMonth && monthlySource ? { month: fullMonth, period: "all" as const } : {}) };
     if (plan.dateRange) plan.period = "all";
-    const scopedPlan = resolveScatterPlan(resolveSalesProfitabilityPlan(resolveBusinessCalendarFilters(plan, intent), intent), intent);
+    const scopedPlan = resolveScatterPlan(resolveExplicitMeasures(resolveSalesProfitabilityPlan(resolveBusinessCalendarFilters(plan, intent), intent), intent), intent);
     const issue = validateBusinessRequest(scopedPlan, intent);
     if (!issue) return scopedPlan;
     feedback = issue;

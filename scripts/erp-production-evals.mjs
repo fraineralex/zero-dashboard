@@ -230,6 +230,22 @@ const scenarios = [
     },
   },
   {
+    name: "employee payroll table retains gross deductions and net by department",
+    intent: "Tabla de nómina por departamento con salario bruto, deducciones y salario neto",
+    verify(spec) {
+      const plan = spec.state?.business?.plan;
+      assert(plan?.source === "payroll" && plan.period === "all" && plan.groupBy === "department" && plan.view === "table", "the query must use employee payroll records grouped by department without inventing a monthly period");
+      assert(plan.measures?.map((measure) => measure.field).join(",") === "gross,deductions,net", "gross pay, deductions and net pay must all be selected");
+      assert(/N[oó]mina bruta.*Deducciones.*N[oó]mina neta.*departamento/i.test(String(plan.title)), "the title must describe all selected measures and their grouping");
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      assert(table?.props.columns?.some((column) => column.key === "gross") && table.props.columns.some((column) => column.key === "deductions") && table.props.columns.some((column) => column.key === "net"), "the table must visibly include all three requested columns");
+      assert(Array.isArray(rows) && rows.length === 4 && rows.every((row) => row.department && Number.isFinite(Number(row.gross)) && Number.isFinite(Number(row.deductions)) && Number.isFinite(Number(row.net))), "each department must have auditable gross, deduction and net values");
+      assert(rows.every((row) => Number(row.gross) - Number(row.deductions) === Number(row.net)), "gross less deductions must reconcile to net pay for each department");
+      assert(/sin período asignado/i.test(String(spec.elements.root?.props?.subtitle)), "employee-level payroll without dates must be disclosed as undated");
+    },
+  },
+  {
     name: "five payroll cost components remain individually identifiable by department",
     intent: "Tabla de salario base, comisiones, horas extra e impuestos patronales por departamento para septiembre de 2026",
     verify(spec) {
