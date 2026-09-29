@@ -18,7 +18,7 @@ describe("source-backed business formulas", () => {
     expect(requestedBusinessCalculation(intent)?.terms).toEqual([{ family: "sales", coefficient: 1 }, { family: "purchases", coefficient: -1 }, { family: "payroll", coefficient: -1 }]);
     expect(validateMultiBusinessPlan({ ...plan, derived: undefined }, intent)).toContain("Falta la fórmula");
     const spec = buildMultiBusinessSpec(plan, intent);
-    const values = [demoErpProvider.list("salesOrders").reduce((sum, row) => sum + Number(row.amount), 0), demoErpProvider.list("purchaseOrders").reduce((sum, row) => sum + Number(row.amount), 0), Number(demoErpProvider.list("payrollRuns").find((row) => row.period === plan.month)!.employerCost)];
+    const values = [demoErpProvider.list("salesOrders").filter((row) => String(row.date).startsWith(plan.month)).reduce((sum, row) => sum + Number(row.amount), 0), demoErpProvider.list("purchaseOrders").filter((row) => String(row.date).startsWith(plan.month)).reduce((sum, row) => sum + Number(row.amount), 0), Number(demoErpProvider.list("payrollRuns").find((row) => row.period === plan.month)!.employerCost)];
     expect(spec.elements.result.props.value).toBe(new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 2 }).format(values[0] - values[1] - values[2]));
     expect(spec.elements.chart).toBeUndefined();
     expect((spec.elements.records.props.data as { role: string }[]).map((row) => row.role)).toEqual(["Sumar", "Restar", "Restar"]);
@@ -67,7 +67,14 @@ describe("source-backed business formulas", () => {
     const selected: MultiBusinessPlan = { ...plan, range: requestedComparisonRange(question), view: "line" };
     const spec = buildMultiBusinessSpec(selected, question);
     expect(spec.elements.chart.type).toBe("LineChartCard");
-    expect((spec.elements.chart.props.data as { value: number | null }[]).map((row) => row.value)).toEqual([null, null, -692260]);
+    const periods = (spec.elements.chart.props.data as { month: string; value: number | null }[]).map((row) => row.month);
+    const expected = periods.map((month) => {
+      const sales = demoErpProvider.list("salesOrders").filter((row) => String(row.date).startsWith(month)).reduce((sum, row) => sum + Number(row.amount), 0);
+      const purchases = demoErpProvider.list("purchaseOrders").filter((row) => String(row.date).startsWith(month)).reduce((sum, row) => sum + Number(row.amount), 0);
+      const payroll = demoErpProvider.list("payrollRuns").find((row) => row.period === month)?.employerCost;
+      return payroll === undefined || !sales || !purchases ? null : sales - purchases - Number(payroll);
+    });
+    expect((spec.elements.chart.props.data as { value: number | null }[]).map((row) => row.value)).toEqual(expected);
     expect((spec.elements.results.props.data as { coverage: string }[])[0].coverage).toBe("Faltan operandos verificables");
     expect((spec.elements.chart.props.series as unknown[])).toHaveLength(1);
     expect(requestFidelityIssue(question, spec)).toBeNull();
@@ -79,7 +86,13 @@ describe("source-backed business formulas", () => {
     expect(validateMultiBusinessPlan(selected, question)).toBeNull();
     const spec = buildMultiBusinessSpec(selected, question);
     expect((spec.elements.chart.props.series as { format: string }[])[0].format).toBe("percent");
-    expect((spec.elements.chart.props.data as { value: number | null }[]).map((row) => row.value)).toEqual([null, null, 775420 / 1107300 * 100]);
+    const months = (spec.elements.chart.props.data as { month: string; value: number | null }[]).map((row) => row.month);
+    const expected = months.map((month) => {
+      const payroll = demoErpProvider.list("payrollRuns").find((row) => row.period === month)?.employerCost;
+      const sales = demoErpProvider.list("salesOrders").filter((row) => String(row.date).startsWith(month)).reduce((sum, row) => sum + Number(row.amount), 0);
+      return payroll === undefined || !sales ? null : Number(payroll) / sales * 100;
+    });
+    expect((spec.elements.chart.props.data as { value: number | null }[]).map((row) => row.value)).toEqual(expected);
     expect(requestFidelityIssue(question, spec)).toBeNull();
   });
 

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { buildBusinessSpec, executeBusinessPlan, planBusinessQuestion, validateBusinessPlan, type BusinessPlan } from "./business-question";
 import { validateBusinessRequest, allowedBusinessSources } from "./luna-business-planner";
-import { demoErpProvider, type ErpReadProvider } from "./demo";
+import { demoErpProvider, demoToday, type ErpReadProvider } from "./demo";
 import { businessFields, enrichBusinessRows, relationshipRequestIssue } from "./relationships";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
 import { dashboardCatalog } from "@/lib/dashboard/catalog";
@@ -51,8 +51,9 @@ describe("declared read-only relationships", () => {
     expect(validateBusinessRequest(orders, "Tabla de productos de órdenes con estado este mes")).toContain("filtro");
     const result = executeBusinessPlan(orders);
     expect(result.rows.every((row) => row.orderStatus === "Entregada")).toBe(true);
-    const orderIds = new Set(demoErpProvider.list("salesOrders").filter((order) => order.status === "Entregada").map((order) => order.id));
-    const expected = demoErpProvider.list("salesLines").filter((row) => orderIds.has(row.orderId)).reduce((sum, row) => sum + Number(row.subtotal), 0);
+    const month = demoToday.slice(0, 7);
+    const orderIds = new Set(demoErpProvider.list("salesOrders").filter((order) => String(order.date).startsWith(month) && order.status === "Entregada").map((order) => order.id));
+    const expected = demoErpProvider.list("salesLines").filter((row) => String(row.date).startsWith(month) && orderIds.has(row.orderId)).reduce((sum, row) => sum + Number(row.subtotal), 0);
     expect(result.totals.subtotal).toBe(expected);
   });
   it("rejects snapshot fanout, unknown relationships and missing numeric matches", () => {

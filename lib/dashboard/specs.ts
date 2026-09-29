@@ -3,7 +3,7 @@ import { generateDataset, MONTHS } from "@/lib/dataset/seed";
 import { buildUiMemorySpec } from "@/lib/ui-memory/registry";
 import { buildErpSpec } from "@/lib/erp/intent";
 import { buildContextualBusinessSpec, planBusinessQuestion } from "@/lib/erp/business-question";
-import { demoErpProvider } from "@/lib/erp/demo";
+import { demoErpProvider, demoMonthLabel, demoToday } from "@/lib/erp/demo";
 import type { AnalyticsContext, DashboardElement, DashboardSpec } from "@/types/analytics";
 
 const usd = (value: number, compact = true) =>
@@ -54,17 +54,30 @@ function customerRetentionExplorerSpec(intent: string): DashboardSpec | null {
 }
 
 function overviewSpec(): DashboardSpec {
-  const po = demoErpProvider.list("purchaseOrders");
-  const so = demoErpProvider.list("salesOrders");
+  const month = demoToday.slice(0, 7);
+  const po = demoErpProvider.list("purchaseOrders").filter((row) => String(row.date).startsWith(month));
+  const so = demoErpProvider.list("salesOrders").filter((row) => String(row.date).startsWith(month));
   const bills = demoErpProvider.list("vendorBills");
   const stock = demoErpProvider.list("stock");
   const dop = (value: number) => new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(value);
   const sum = (records: readonly Record<string, string | number>[]) => records.reduce((total, row) => total + Number(row.amount), 0);
-  const movement = so.map((row, index) => ({ day: String(row.date).slice(-2), ventas: row.amount, compras: po[index].amount })).reverse();
+  const dailyTotals = (rows: readonly Record<string, string | number>[]) => {
+    const totals = new Map<string, number>();
+    for (const row of rows) {
+      const day = String(row.date).slice(-2);
+      totals.set(day, (totals.get(day) ?? 0) + Number(row.amount));
+    }
+    return totals;
+  };
+  const salesByDay = dailyTotals(so);
+  const purchasesByDay = dailyTotals(po);
+  const movement = [...new Set([...salesByDay.keys(), ...purchasesByDay.keys()])]
+    .sort((left, right) => Number(left) - Number(right))
+    .map((day) => ({ day, ventas: salesByDay.get(day) ?? 0, compras: purchasesByDay.get(day) ?? 0 }));
   return spec("OverviewGrid", "Tu empresa, en una sola vista", "Empresa demo · República Dominicana · datos simulados", {
-    sales: node("MetricCard", { label: "Órdenes de venta", value: dop(sum(so)), delta: `${so.length} órdenes`, tone: "neutral", helper: "Muestra de septiembre" }),
-    purchases: node("MetricCard", { label: "Órdenes de compra", value: dop(sum(po)), delta: `${po.length} órdenes`, tone: "neutral", helper: "Muestra de septiembre" }),
-    pending: node("MetricCard", { label: "Facturas de proveedor pendientes", value: dop(sum(bills.filter((row) => row.status === "Pendiente"))), delta: "Por pagar", tone: "neutral", helper: "Muestra de septiembre" }),
+    sales: node("MetricCard", { label: "Órdenes de venta", value: dop(sum(so)), delta: `${so.length} órdenes`, tone: "neutral", helper: `Muestra de ${demoMonthLabel(month).toLowerCase()}` }),
+    purchases: node("MetricCard", { label: "Órdenes de compra", value: dop(sum(po)), delta: `${po.length} órdenes`, tone: "neutral", helper: `Muestra de ${demoMonthLabel(month).toLowerCase()}` }),
+    pending: node("MetricCard", { label: "Facturas de proveedor pendientes", value: dop(sum(bills.filter((row) => row.status === "Pendiente" && String(row.date).startsWith(month)))), delta: "Por pagar", tone: "neutral", helper: `Muestra de ${demoMonthLabel(month).toLowerCase()}` }),
     low: node("MetricCard", { label: "Productos por reponer", value: String(stock.filter((row) => Number(row.available) < Number(row.minimum)).length), delta: "Bajo mínimo", tone: "negative", helper: "Dos almacenes" }),
     trend: node("LineChartCard", { title: "Ventas y compras", description: "Órdenes registradas por día · RD$ · datos simulados", data: movement, xKey: "day", series: [{ key: "ventas", label: "Ventas" }, { key: "compras", label: "Compras" }], format: "dop", span: "wide" }),
   }, ["sales", "purchases", "pending", "low", "trend"]);

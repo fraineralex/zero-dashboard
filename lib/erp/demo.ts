@@ -30,7 +30,23 @@ export function demoRollingMonths(month = currentMonth, count = 12) {
   });
 }
 const attendanceDate = (daysBefore: number) => new Date(Date.parse(`${demoToday}T12:00:00Z`) - daysBefore * 86_400_000).toISOString().slice(0, 10);
-const salesOrders = customers.map((customer, index) => ({ id: `SO-${demoYear}-${String(291 - index).padStart(4, "0")}`, date: date(index), customer, salesperson: salespeople[index % salespeople.length], items: 2 + index % 8, amount: 32600 + (11 - index) * 10850, status: ["Por facturar", "Confirmada", "Entregada"][index % 3] }));
+const currentSalesOrders = customers.map((customer, index) => ({ id: `SO-${demoYear}-${String(291 - index).padStart(4, "0")}`, date: date(index), customer, salesperson: salespeople[index % salespeople.length], items: 2 + index % 8, amount: 32600 + (11 - index) * 10850, status: ["Por facturar", "Confirmada", "Entregada"][index % 3] }));
+/** Historical orders are synthetic demo fixtures so annual questions have real monthly buckets, not a fabricated chart fallback. */
+const historicalSalesOrders = demoRollingMonths(currentMonth, 12).slice(0, -1).flatMap(({ period }, monthIndex) => customers.map((customer, customerIndex) => {
+  const day = 4 + (customerIndex * 3) % 20;
+  const monthlyTrend = 0.68 + monthIndex * 0.032;
+  const baseline = 32600 + (11 - customerIndex) * 8500;
+  return {
+    id: `SO-${period.replace("-", "")}-${String(customerIndex + 1).padStart(3, "0")}`,
+    date: `${period}-${String(day).padStart(2, "0")}`,
+    customer,
+    salesperson: salespeople[customerIndex % salespeople.length],
+    items: 2 + customerIndex % 8,
+    amount: Math.round(baseline * monthlyTrend),
+    status: ["Por facturar", "Confirmada", "Entregada"][customerIndex % 3],
+  };
+}));
+const salesOrders = [...currentSalesOrders, ...historicalSalesOrders];
 const payroll = employees.map((employee, index) => ({ id: `EMP-${String(101 + index)}`, employee, department: ["Ventas", "Compras", "Contabilidad", "Almacén"][index % 4], gross: 42000 + (11 - index) * 2850, deductions: 3800 + index * 270, net: 38200 + (11 - index) * 2850 - index * 270, status: "Calculada" }));
 const payrollGross = payroll.reduce((sum, row) => sum + row.gross, 0);
 const payrollNet = payroll.reduce((sum, row) => sum + row.net, 0);

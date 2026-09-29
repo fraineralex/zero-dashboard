@@ -871,6 +871,8 @@ describe("business questions preserve measures, scope and supporting records", (
     ]);
     const rows = table.props.data as Array<{ date: string; quantity: number; subtotal: number }>;
     const points = chart.props.data as Array<{ name: string; quantity: number; subtotal: number }>;
+    expect(rows).toHaveLength(Number(demoToday.slice(5, 7)));
+    expect(new Set(rows.map((row) => row.date.slice(0, 7))).size).toBe(rows.length);
     expect(points).toHaveLength(rows.length);
     for (const row of rows) expect(points.find((point) => point.name === row.date)).toMatchObject({ quantity: row.quantity, subtotal: row.subtotal });
     expect(table.props.columns).toEqual(expect.arrayContaining([

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { demoErpProvider } from "@/lib/erp/demo";
+import { demoErpProvider, demoToday } from "@/lib/erp/demo";
 import { buildErpSpec } from "@/lib/erp/intent";
 import { buildDynamicErpSpec, buildSemanticErpSpec, dynamicFidelityIssue, executeErpQuery, planKnownErpQuestion, shouldPlanDynamicErp, validateDynamicErpPlan, type DynamicErpPlan } from "@/lib/erp/query";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
@@ -18,11 +18,13 @@ describe("semantic ERP queries compose the requested UI from related records", (
     "Top 5 productos más vendidos en tarta",
   ])("builds a real product-sales pie for %s", (request) => {
     const spec = ask(request);
+    const plan = planKnownErpQuestion(request)!;
+    const requestedLines = executeErpQuery(plan);
     const chart = spec.elements.chart;
     expect(chart.type).toBe("PieChartCard");
     const slices = chart.props.data as { name: string; value: number }[];
     expect(slices.some((slice) => slice.name === "Otros productos")).toBe(/Top 5/.test(request));
-    expect(slices.reduce((sum, row) => sum + row.value, 0)).toBe(demoErpProvider.list("salesLines").reduce((sum, row) => sum + Number(row.quantity), 0));
+    expect(slices.reduce((sum, row) => sum + row.value, 0)).toBe(requestedLines.reduce((sum, row) => sum + Number(row.value), 0));
     expect((spec.elements.records.props.data as { product: string }[]).every((row) => Boolean(row.product))).toBe(true);
   });
 
@@ -76,7 +78,13 @@ describe("semantic ERP queries compose the requested UI from related records", (
     const request = "Gráfico de tarta de productos más vendidos en agosto de 2026";
     const plan = planKnownErpQuestion(request)!;
     expect(plan.filters).toContainEqual({ field: "date", op: "startsWith", value: "2026-08" });
-    expect(buildSemanticErpSpec(request)).toBeNull();
+    const spec = buildSemanticErpSpec(request)!;
+    expect(spec.root && spec.elements[spec.root].props.subtitle).toContain("Agosto 2026");
+    const table = spec.elements.records.props.data as { value: number; product: string }[];
+    expect(table.length).toBeGreaterThan(0);
+    expect((spec.state?.erp as { total: number }).total).toBe(executeErpQuery(plan).reduce((sum, row) => sum + Number(row.value), 0));
+    expect(demoErpProvider.list("salesLines").some((row) => String(row.date).startsWith(demoToday.slice(0, 7)))).toBe(true);
+    expect(table.every((row) => row.product)).toBe(true);
   });
 
   it("generates a new customer-sales view from a validated semantic plan", () => {
@@ -131,8 +139,9 @@ describe("semantic ERP queries compose the requested UI from related records", (
     const bars = spec.elements.chart.props.data as { name: string; value: number }[];
     expect(bars.map((row) => row.name)).toEqual(["Costo de nómina", "Compras", "Ventas"]);
     expect(bars[0].value).toBe(demoErpProvider.list("payrollRuns").find((row) => row.period === "2026-09")?.employerCost);
-    expect(bars[1].value).toBe(demoErpProvider.list("purchaseOrders").reduce((sum, row) => sum + Number(row.amount), 0));
-    expect(bars[2].value).toBe(demoErpProvider.list("salesOrders").reduce((sum, row) => sum + Number(row.amount), 0));
+    const month = demoToday.slice(0, 7);
+    expect(bars[1].value).toBe(demoErpProvider.list("purchaseOrders").filter((row) => String(row.date).startsWith(month)).reduce((sum, row) => sum + Number(row.amount), 0));
+    expect(bars[2].value).toBe(demoErpProvider.list("salesOrders").filter((row) => String(row.date).startsWith(month)).reduce((sum, row) => sum + Number(row.amount), 0));
     expect((spec.elements.records.props.data as unknown[])).toHaveLength(3);
     expect(requestFidelityIssue(request, buildErpSpec("Muéstrame la nómina de empleados")!)).toContain("nómina, compras y ventas");
   });

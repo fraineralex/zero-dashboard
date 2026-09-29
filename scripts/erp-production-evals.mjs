@@ -682,6 +682,7 @@ const scenarios = [
       assert(plan.measures[0].axis === "left" && plan.measures[1].axis === "right", "the count and currency measures must use explicitly distinct axes");
       assert(chart?.props.series?.some((series) => series.key === "quantity" && series.axis === "left") && chart.props.series.some((series) => series.key === "subtotal" && series.axis === "right"), "each requested line must appear on its own labeled axis");
       assert(Array.isArray(rows) && rows.length > 0 && rows.every((row) => row.date && Number.isFinite(Number(row.quantity)) && Number.isFinite(Number(row.subtotal))), "the evidence table must reconcile each monthly point to quantity and revenue");
+      assert(rows.length === month, `the simulated annual history must contain one bucket for each elapsed month (${month})`);
       assert(chart.props.data.length === rows.length, "chart and table must expose the same monthly periods");
     },
   },
