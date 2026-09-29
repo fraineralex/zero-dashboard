@@ -8,7 +8,7 @@ import { requestFidelityIssue, unavailableSpec } from "@/lib/dashboard/fidelity"
 import { composeWithLuna } from "@/lib/dashboard/luna-composer";
 import { resolveCandidates } from "@/lib/dashboard/candidates";
 import { buildIntentSpec } from "@/lib/dashboard/specs";
-import { buildBusinessSpec } from "@/lib/erp/business-question";
+import { buildBusinessSpec, businessSourceAvailabilityIssue } from "@/lib/erp/business-question";
 import { planBusinessWithLuna, shouldPlanBusinessWithLuna } from "@/lib/erp/luna-business-planner";
 import { buildMultiBusinessSpec, deterministicBusinessRatioPlan, deterministicCostCompositionPlan, isMultiBusinessQuestion } from "@/lib/erp/multi-business";
 import { planMultiBusinessWithLuna } from "@/lib/erp/luna-multi-planner";
@@ -80,6 +80,7 @@ export async function POST(request: Request) {
   const resolved = resolveCandidates(context, payload.intent);
   const prepared = buildIntentSpec(payload.intent, context, payload.initialSpec);
   const preparedErp = Boolean(prepared.state?.erp || prepared.state?.business);
+  const sourceAvailabilityIssue = payload.source === "navigation" ? null : businessSourceAvailabilityIssue(payload.intent);
   const fidelityIssue = payload.source === "navigation" ? null : requestFidelityIssue(payload.intent, prepared);
   const memoryRecipe = findUiRecipe(payload.intent);
   const focusedBilling = memoryRecipe?.id === "customer-billing-ranking" || memoryRecipe?.id === "recent-customer-billing";
@@ -97,6 +98,14 @@ export async function POST(request: Request) {
   const stream = new ReadableStream({
     async start(controller) {
       const send = (value: unknown) => controller.enqueue(encoder.encode(ndjson(value)));
+      if (sourceAvailabilityIssue) {
+        const unavailable = unavailableSpec(sourceAvailabilityIssue);
+        const diagnostics = { mode: "deterministic", stopReason: "request-not-answerable", uiMemory: deterministicCapabilityDecision(memoryRecipe) };
+        send({ type: "step", spec: unavailable, diagnostics });
+        send({ type: "complete", spec: unavailable });
+        controller.close();
+        return;
+      }
       const explicitPie = Object.values(fallback.elements).some((element) => element.type === "PieChartCard");
       const comparison = (prepared.state?.erp as { collection?: string } | undefined)?.collection === "moduleComparison";
       const sections = payload.source === "navigation" ? [] : splitAnalyticalRequest(payload.intent);

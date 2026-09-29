@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildBusinessSpec, businessFidelityIssue, businessMeasureKey, executeBusinessPlan, planBusinessQuestion, requestedDateRange, requestedFullMonth, requestedTimeRange, validateBusinessPlan, type BusinessPlan } from "@/lib/erp/business-question";
 import { demoErpProvider, demoToday } from "@/lib/erp/demo";
 import { buildErpSpec } from "@/lib/erp/intent";
-import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
+import { requestFidelityIssue, unavailableSpec } from "@/lib/dashboard/fidelity";
 import { dashboardCatalog } from "@/lib/dashboard/catalog";
 import { validateCanvasDesign } from "@/lib/dashboard/design-system";
 import { requestedBusinessDimensions } from "@/lib/erp/source-discovery";
@@ -723,6 +723,7 @@ describe("business questions preserve measures, scope and supporting records", (
     const plan: BusinessPlan = { source: "attendance", period: "all", measures: [{ field: "count", label: "Marcaciones" }], filters: [{ field: "status", value: "Tardanza" }], groupBy: "employee", view: "table", limit: 30, title: "Asistencia por empleado" };
     const spec = buildBusinessSpec(plan);
     expect(businessFidelityIssue(intent, spec)).toContain("fuente verificable de ausencias");
+    expect(requestFidelityIssue(intent, unavailableSpec("generic model rejection"))).toContain("calendario laboral");
     const misleadingSpec = { ...spec, state: { business: { plan: { source: "payroll" } } } } as typeof spec;
     expect(businessFidelityIssue(intent, misleadingSpec)).toContain("calendario laboral");
   });

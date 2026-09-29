@@ -738,10 +738,8 @@ function emptySpec(plan: BusinessPlan, reason: string, scope: string): Dashboard
 export function businessFidelityIssue(intent: string, spec: DashboardSpec): string | null | undefined {
   const plan = planBusinessQuestion(intent);
   const marker = spec.state?.business as { plan?: BusinessPlan; today?: string } | undefined;
-  const normalizedIntent = normal(intent);
-  if (/\bausencias?\b/.test(normalizedIntent) && !demoErpProvider.list("attendance").some((row) => normalizeErpQuestion(String(row.status ?? "")) === "ausente")) {
-    return "No hay una fuente verificable de ausencias: las marcaciones disponibles no distinguen una falta de un día sin registro. Hace falta cruzar el calendario laboral o el módulo de ausencias.";
-  }
+  const availabilityIssue = businessSourceAvailabilityIssue(intent);
+  if (availabilityIssue) return availabilityIssue;
   const partitionIssue = accountingPieRequestIssue(marker?.plan, intent);
   if (partitionIssue) return partitionIssue;
   const marginIssue = grossMarginRequestIssue(marker?.plan, intent);
@@ -765,6 +763,14 @@ export function businessFidelityIssue(intent: string, spec: DashboardSpec): stri
   if (!marker?.plan || !businessPlansPreserveRequest(plan!, marker.plan)) return "La respuesta no conserva la consulta de negocio solicitada.";
   const expected = buildBusinessSpec(marker.plan, demoErpProvider, marker.today ?? demoToday);
   if (JSON.stringify(withoutPresentationCopy(spec.elements)) !== JSON.stringify(withoutPresentationCopy(expected.elements))) return "Las cifras, filtros o visualizaciones no coinciden con los registros del período.";
+  return null;
+}
+
+/** Reject requests whose required business evidence is absent before a model can guess another source. */
+export function businessSourceAvailabilityIssue(intent: string): string | null {
+  if (/\bausencias?\b/.test(normal(intent)) && !demoErpProvider.list("attendance").some((row) => normalizeErpQuestion(String(row.status ?? "")) === "ausente")) {
+    return "No hay una fuente verificable de ausencias: las marcaciones disponibles no distinguen una falta de un día sin registro. Hace falta cruzar el calendario laboral o el módulo de ausencias.";
+  }
   return null;
 }
 

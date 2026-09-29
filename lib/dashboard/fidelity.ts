@@ -1,6 +1,6 @@
 import { parseCustomerBillingRanking, parseRecentCustomerBilling } from "@/lib/ui-memory/registry";
 import { parseErpIntent } from "@/lib/erp/intent";
-import { businessFidelityIssue } from "@/lib/erp/business-question";
+import { businessFidelityIssue, businessSourceAvailabilityIssue } from "@/lib/erp/business-question";
 import { crossModuleFidelityIssue, dynamicFidelityIssue, semanticFidelityIssue } from "@/lib/erp/query";
 import { flexibleComparisonFidelityIssue } from "@/lib/erp/comparison";
 import { multiBusinessFidelityIssue } from "@/lib/erp/multi-business";
@@ -21,6 +21,8 @@ const normalize = normalizeErpQuestion;
 const rows = (element: DashboardElement | undefined) => Array.isArray(element?.props.data) ? element.props.data as Record<string, unknown>[] : [];
 
 export function requestFidelityIssue(intent: string, spec: DashboardSpec): string | null {
+  const sourceAvailabilityIssue = businessSourceAvailabilityIssue(intent);
+  if (sourceAvailabilityIssue) return sourceAvailabilityIssue;
   if (splitAnalyticalRequest(intent).length > 1) {
     const parts = extractAnalyticalViews(intent, spec);
     if (!parts) return "Falta conservar cada una de las vistas solicitadas como un análisis independiente.";
