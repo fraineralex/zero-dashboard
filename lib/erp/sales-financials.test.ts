@@ -102,6 +102,17 @@ describe("dynamic sales profitability uses historical row costs and truthful fin
     expect(resolveSalesProfitabilityPlan({ ...wrong, source: "stock" }, intent).source).toBe("stock");
     expect(resolveSalesProfitabilityPlan(percent, "Utilidad bruta de ventas en pesos").derived).toBeUndefined();
   });
+  it("shows all product margins by default but preserves an explicitly requested product count", () => {
+    const intent = "Muestra el margen bruto por producto de este mes, ordenado de mayor a menor, en una tabla";
+    const generated = { ...base, groupBy: "product", view: "table" as const, limit: 10 };
+    expect(resolveSalesProfitabilityPlan(generated, intent).limit).toBe(30);
+    const allProducts = buildBusinessSpec(resolveSalesProfitabilityPlan(generated, intent), provider).elements.records.props.data as Record<string, unknown>[];
+    const productsThisMonth = new Set(rows.filter((row) => String(row.date).startsWith("2026-09")).map((row) => row.product));
+    expect(allProducts).toHaveLength(productsThisMonth.size);
+
+    const topFive = resolveSalesProfitabilityPlan(generated, "Top 5 productos por margen bruto este mes");
+    expect(topFive.limit).toBe(5);
+  });
   it("retains calendar grain and a second dimension for generated profit heatmaps and lines", () => {
     const plan: BusinessPlan = { ...base, period: "all", groupBy: "date", timeGrain: "month", seriesBy: "product", view: "heatmap" };
     const spec = buildBusinessSpec(plan, provider);

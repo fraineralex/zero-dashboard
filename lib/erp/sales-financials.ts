@@ -16,6 +16,11 @@ export function isGrossMarginPercentage(intent: string): boolean {
   return isGrossMarginQuestion(intent) && (/porcent|%|tasa/.test(text) || /margen|rentab(?:ilidad|le)/.test(text) && !/pesos|rd\$|importe|monto|dinero/.test(text));
 }
 
+function requestedProductCount(intent: string): number | undefined {
+  const match = normalizeErpQuestion(intent).match(/\b(?:top|ultim[oa]s?|primer[oa]s?|los|las)?\s*(\d{1,2})\s+(?:productos?|articulos?)\b/);
+  return match ? Math.min(30, Math.max(1, Number(match[1]))) : undefined;
+}
+
 /** Business definitions are server-owned; the model still composes filters and visual dimensions. */
 export function resolveSalesProfitabilityPlan(plan: BusinessPlan, intent: string): BusinessPlan {
   if (!isGrossMarginQuestion(intent) || plan.source !== "salesLines" || /\bnet[oa]\b|operativ[oa]|despues de impuestos/.test(normalizeErpQuestion(intent))) return plan;
@@ -25,7 +30,8 @@ export function resolveSalesProfitabilityPlan(plan: BusinessPlan, intent: string
     derived: percentage ? { kind: "ratioPercent", numerator: "grossProfit", denominator: "subtotal", label: "Margen bruto (%)" } : undefined,
   };
   const order = requestedBusinessOrder(intent, resolved);
-  return order ? { ...resolved, orderBy: order } : resolved;
+  const limit = requestedProductCount(intent) ?? 30;
+  return { ...resolved, limit, ...(order ? { orderBy: order } : {}) };
 }
 
 /** Historical per-line cost, never current inventory cost or a model-invented amount. */
