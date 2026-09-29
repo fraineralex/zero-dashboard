@@ -166,7 +166,7 @@ function canonicalLabel(metric: MultiBusinessMetric): string {
 
 const patterns = [
   /nomina|planilla|salarios?|sueldos?|remuneraciones?|costos? de personal|comisiones?|horas? extras?/,
-  /gastos?(?!\s+(?:de|en)\s+(?:la\s+)?nomina)|logistica|marketing|alquiler/,
+  /gastos?(?!\s+(?:de|en)\s+(?:la\s+)?nomina)|egresos?|logistica|marketing|alquiler/,
   /facturaci[oó]n|facturas? de clientes?/,
   /compras?|proveedores?|suplidores?/,
   /ventas?|ordenes? de venta/,
@@ -175,7 +175,7 @@ const patterns = [
   /cuentas? por pagar|\bcxp\b|saldo de facturas?|facturas? (?:pendientes?|por pagar)/,
 ];
 
-const independentExpenses = (intent: string) => /gastos? generales|gastos? operativos|gastos? administrativos?|gastos? de administracion|gastos? de operacion|gastos?\s+(?:y|e)\s+(?:la\s+)?(?:nominas?|remuneraciones?)|(?:nominas?|remuneraciones?)\s+(?:y|e)\s+(?:los\s+)?gastos?/.test(normalizeErpQuestion(intent));
+const independentExpenses = (intent: string) => /gastos? generales|gastos? operativos|gastos? administrativos?|gastos? de administracion|gastos? de operacion|egresos?|gastos?\s+(?:y|e)\s+(?:la\s+)?(?:nominas?|remuneraciones?)|(?:nominas?|remuneraciones?)\s+(?:y|e)\s+(?:los\s+)?gastos?/.test(normalizeErpQuestion(intent));
 
 export function isMultiBusinessQuestion(intent: string): boolean {
   if (isPosSubsetQuestion(intent)) return false;
@@ -261,7 +261,9 @@ export function deterministicCostCompositionPlan(intent: string): MultiBusinessP
   const text = normalizeErpQuestion(intent);
   const payroll = /nomina|planilla|salarios?|sueldos?|remuneraciones?|costos? de personal/.test(text);
   const operatingExpense = /gastos?|egresos?/.test(text);
-  const view = requestedMultiView(intent);
+  const requestedView = requestedMultiView(intent);
+  const asksForShare = /porcentajes?|participacion|distribucion|reparto|como se reparte/.test(text);
+  const view = requestedView ?? (asksForShare && wantsCategories(intent) ? "pie" : undefined);
   if (!isMultiBusinessQuestion(intent) || !payroll || !operatingExpense || !wantsCategories(intent) || !["pie", "table"].includes(view ?? "")) return null;
   if (requestedComparisonCalendar(intent)) return null;
   const fullMonth = /\b20\d{2}-(?:0[1-9]|1[0-2])\b/.test(text)

@@ -67,6 +67,26 @@ describe("cross-module business plan", () => {
   });
 
   it.each([
+    "Distribución en gráfico circular de gastos y salarios por categoría, incluyendo sueldo base, comisiones, horas extra e impuestos",
+    "Pastel de los rubros de nómina y egresos de este mes: salario base, comisiones, horas extra e impuestos",
+    "Quiero ver en porcentajes cada partida de remuneraciones y gastos operativos",
+    "Gráfico de torta: gastos y componentes de nómina separados por rubro",
+    "Cómo se reparte la nómina y los gastos operativos entre salarios, comisiones, horas extra e impuestos? gráfico circular",
+  ])("keeps the requested expense and payroll category pie for paraphrase: %s", (question) => {
+    const selected = deterministicCostCompositionPlan(question);
+    expect(selected, "a clear cost composition must not depend on a model guess").not.toBeNull();
+    expect(selected?.view).toBe("pie");
+    expect(selected?.metrics.map(({ source, groupBy }) => [source, groupBy])).toEqual([
+      ["expenseEntries", "category"], ["payrollCostLines", "category"],
+    ]);
+    expect(validateMultiBusinessPlan(selected!, question)).toBeNull();
+    const spec = buildMultiBusinessSpec(selected!, question);
+    expect(spec.elements.chart.type).toBe("PieChartCard");
+    expect(spec.elements.records.props.data).toHaveLength(10);
+    expect(requestFidelityIssue(question, spec)).toBeNull();
+  });
+
+  it.each([
     "Pastel por partidas de gastos generales y remuneraciones durante 2025",
     "Tendencia de gastos operativos y nómina por categorías en los últimos 6 meses",
   ])("does not force a single-month composition onto a broader period: %s", (question) => {
