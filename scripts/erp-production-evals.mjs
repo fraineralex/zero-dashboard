@@ -399,6 +399,20 @@ const scenarios = [
     },
   },
   {
+    name: "trial-balance wording returns transparent net movement by account",
+    intent: "Balance de comprobación por cuenta de este mes, con saldo deudor y saldo acreedor",
+    verify(spec) {
+      const plan = spec.state?.business?.plan;
+      assert(plan?.source === "journalEntries" && plan.period === "thisMonth" && plan.groupBy === "account" && plan.accountingBalance === "periodMovements", "the request must use monthly journal movements grouped by account");
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      assert(Array.isArray(rows) && rows.length > 0 && rows.every((row) => Number.isFinite(Number(row.debitBalance)) && Number.isFinite(Number(row.creditBalance))), "the table must expose calculated debit and credit balances for each account");
+      assert(table.props.columns.some((column) => column.key === "debitBalance" && column.label === "Saldo deudor"), "missing debit balance column");
+      assert(table.props.columns.some((column) => column.key === "creditBalance" && column.label === "Saldo acreedor"), "missing credit balance column");
+      assert(String(table.props.description).includes("No incluye saldos iniciales ni asientos de cierre"), "the output must disclose that it is not an official trial balance");
+    },
+  },
+  {
     name: "employer payroll tax payments",
     intent: "Muéstrame cuánto suman los pagos de impuestos de nómina por parte de la empresa",
     verify(spec) {

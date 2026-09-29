@@ -93,6 +93,14 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
   if (erpScoped && asksJournalByAccount && (businessPlan?.source !== "journalEntries" || businessPlan.groupBy !== "account")) return "La consulta contable debe agrupar los movimientos por cuenta, no mostrar una lista genérica de asientos.";
   if (erpScoped && /\b(?:asientos? contables?|libro diario|movimientos? contables?)\b/.test(value) && /\b(?:este mes|mes actual)\b/.test(value) && (!businessPlan || businessPlan.period !== "thisMonth" && businessPlan.month !== demoToday.slice(0, 7) && businessPlan.dateRange?.from !== `${demoToday.slice(0, 7)}-01`)) return "La consulta del libro diario debe respetar el período mensual solicitado.";
   if (erpScoped && /\b(?:asientos? contables?|libro diario|movimientos? contables?)\b/.test(value) && /\b(?:debito|debe)\b/.test(value) && /\b(?:credito|haber)\b/.test(value) && (businessPlan?.source !== "journalEntries" || !businessPlan.measures.some((measure) => measure.field === "debit") || !businessPlan.measures.some((measure) => measure.field === "credit"))) return "La vista debe conservar débito y crédito como medidas separadas del libro diario.";
+  if (erpScoped && /balance de comprobacion|trial balance|saldos? deudores?|saldos? acreedores?/.test(value)) {
+    const table = Object.values(spec.elements).find((element) => element.type === "DataTable");
+    const columns = table?.props.columns as { key?: unknown }[] | undefined;
+    const accountRows = table ? rows(table) : [];
+    if (businessPlan?.source !== "journalEntries" || businessPlan.accountingBalance !== "periodMovements" || businessPlan.groupBy !== "account") return "El saldo contable debe agrupar los movimientos por cuenta.";
+    if (!columns?.some((column) => column.key === "debitBalance") || !columns.some((column) => column.key === "creditBalance") || !accountRows.length || accountRows.some((row) => typeof row.debitBalance !== "number" || typeof row.creditBalance !== "number")) return "Faltan los saldos deudor y acreedor calculados por cuenta.";
+    if (!String(table?.props.description ?? "").includes("No incluye saldos iniciales ni asientos de cierre")) return "La vista debe aclarar que el saldo es solo el movimiento neto del período.";
+  }
   if (requestedGrain && (businessPlan?.timeGrain ?? ([businessPlan?.groupBy, businessPlan?.seriesBy].includes("period") ? "month" : [businessPlan?.groupBy, businessPlan?.seriesBy].includes("date") ? "day" : nativeGrain)) !== requestedGrain) return "La vista no agrupa los registros en la granularidad temporal solicitada.";
   const requestedDimensions = requestedBusinessDimensions(intent);
   if (requestedDimensions.length > 1 && requestedDimensions.some((field) => !businessPlan || !businessPlanDimensions(businessPlan).includes(field))) return "La vista omite una dimensión del desglose solicitado.";
@@ -128,7 +136,7 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
   if (semanticIssue !== undefined) return semanticIssue;
   const dynamicIssue = dynamicFidelityIssue(intent, spec);
   if (dynamicIssue !== undefined) return dynamicIssue;
-  if (/estado de resultados|balance general|balance de comprobacion|utilidad neta|flujo de efectivo/.test(value)) return "La muestra ERP no contiene un cierre contable completo; no sería correcto presentar un estado financiero formal.";
+  if (/estado de resultados|balance general|balance de comprobacion|utilidad neta|flujo de efectivo/.test(value) && businessPlan?.accountingBalance !== "periodMovements") return "La muestra ERP no contiene un cierre contable completo; no sería correcto presentar un estado financiero formal.";
   const erp = parseErpIntent(intent);
   const preparedCollection = (spec.state?.erp as { collection?: string } | undefined)?.collection;
   if (!erp && preparedCollection === "purchasesBySupplier") {

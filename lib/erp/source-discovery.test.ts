@@ -29,6 +29,11 @@ describe("semantic ERP source discovery", () => {
     expect(requestedBusinessDimensions(intent)).toEqual(["account"]);
     expect(discoverBusinessSources(intent)).toEqual(["journalEntries"]);
   });
+  it("routes balance-of-trial wording to journal movements rather than a generic statement", () => {
+    const intent = "Balance de comprobación por cuenta de este mes con saldos deudores y acreedores";
+    expect(discoverBusinessSources(intent)).toEqual(["journalEntries"]);
+    expect(requestedBusinessDimensions(intent)).toEqual(["account"]);
+  });
   it("extracts only the payroll components explicitly requested for a departmental table", () => {
     expect(requestedPayrollComponentCategories("Tabla con salario base, comisiones y horas extra por departamento para septiembre de 2026")).toEqual(["Salario base", "Comisiones", "Horas extra"]);
     expect(requestedPayrollComponentCategories("Impuestos patronales de nómina por departamento")).toEqual(["TSS patronal", "INFOTEP patronal"]);

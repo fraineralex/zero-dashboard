@@ -33,6 +33,29 @@ describe("business questions preserve measures, scope and supporting records", (
     expect(validateCanvasDesign(spec)).toBeNull();
   });
 
+  it("answers trial-balance wording with net account movements and an explicit opening-balance caveat", () => {
+    const intent = "Balance de comprobación por cuenta de este mes, con saldo deudor y saldo acreedor";
+    const plan = planBusinessQuestion(intent);
+    expect(plan).toMatchObject({ source: "journalEntries", period: "thisMonth", groupBy: "account", view: "table", accountingBalance: "periodMovements" });
+    expect(plan?.measures.map((measure) => measure.field)).toEqual(["debit", "credit"]);
+    expect(validateBusinessPlan(plan!)).toBeNull();
+
+    const spec = buildBusinessSpec(plan!);
+    const table = spec.elements.records;
+    const rows = table.props.data as { account: string; debit: number; credit: number; debitBalance: number; creditBalance: number }[];
+    expect(rows).toHaveLength(4);
+    expect(rows.every((row) => row.debitBalance === Math.max(row.debit - row.credit, 0) && row.creditBalance === Math.max(row.credit - row.debit, 0))).toBe(true);
+    expect(table.props.columns).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: "debitBalance", label: "Saldo deudor" }),
+      expect.objectContaining({ key: "creditBalance", label: "Saldo acreedor" }),
+    ]));
+    expect(String(table.props.description)).toContain("No incluye saldos iniciales ni asientos de cierre");
+    expect(requestFidelityIssue(intent, spec)).toBeNull();
+    expect(requestFidelityIssue(intent, buildBusinessSpec({ ...plan!, accountingBalance: undefined }))).toContain("agrupar los movimientos por cuenta");
+    expect(dashboardCatalog.validate(spec).success).toBe(true);
+    expect(validateCanvasDesign(spec)).toBeNull();
+  });
+
   it("maps the selected full calendar month to monthly payroll sources without inventing daily precision", () => {
     const payroll: BusinessPlan = { source: "payrollCostAllocations", period: "all", measures: [{ field: "amount", label: "Costo" }], groupBy: "department", view: "pie", limit: 20, title: "Costo por departamento" };
     const intent = "Gráfico de tarta del costo de nómina por departamento";

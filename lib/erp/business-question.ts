@@ -22,6 +22,7 @@ export type BusinessPlan = {
   month?: string;
   measures: { field: string; label: string; as?: string; filters?: BusinessFilter[]; aggregation?: "sum" | "average" | "min" | "max" | "distinctCount" }[];
   derived?: { kind: "ratioPercent" | "difference" | "rowProduct"; numerator: string; denominator: string; label: string };
+  accountingBalance?: "periodMovements";
   filters?: BusinessFilter[];
   groupBy?: string;
   seriesBy?: string;
@@ -233,6 +234,18 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
   const text = normal(intent);
   const requestedGrain = requestedBusinessTimeGrain(intent);
   const sources = discoverBusinessSources(intent);
+  if (sources.length === 1 && sources[0] === "journalEntries" && /balance de comprobacion|trial balance|saldos? (?:deudores?|acreedores?)/.test(text)) {
+    const composed = planCompositionalQuestion(intent);
+    if (!composed) return null;
+    return {
+      ...composed,
+      groupBy: "account",
+      measures: [{ field: "debit", label: "Débitos" }, { field: "credit", label: "Créditos" }],
+      accountingBalance: "periodMovements",
+      view: "table",
+      title: "Balance por cuenta · movimiento neto",
+    };
+  }
   if (isMonthlyPayrollTaxPaymentTrend(intent)) return {
     source: "payrollTaxPayments", period: "all",
     ...(requestedDateRange(intent) ? { dateRange: requestedDateRange(intent) } : {}),
@@ -441,7 +454,7 @@ function planCompositionalQuestion(intent: string): BusinessPlan | null {
     ? `${label} por ${timeGrain && ["date", "period"].includes(groupBy) ? timeLabels[timeGrain] : groupLabels[groupBy] ?? groupBy} y ${timeGrain && ["date", "period"].includes(seriesBy) ? timeLabels[timeGrain] : groupLabels[seriesBy] ?? seriesBy}`
     : title;
   const matrixGrain = matrixView && [groupBy, seriesBy].some((dimension) => ["date", "period"].includes(dimension ?? "")) ? timeGrain : undefined;
-  const measures = source === "journalEntries" && /\b(?:debito|debe)\b/.test(text) && /\b(?:credito|haber)\b/.test(text)
+  const measures = source === "journalEntries" && /\b(?:debito|debe|saldo deudor)\b/.test(text) && /\b(?:credito|haber|saldo acreedor)\b/.test(text)
     ? [{ field: "debit", label: "Débito" }, { field: "credit", label: "Crédito" }]
     : [{ field: measureField, label, aggregation }];
   const contextualTitle = source === "journalEntries" && groupBy === "account" ? "Débitos y créditos por cuenta" : matrixTitle;
@@ -451,6 +464,7 @@ function planCompositionalQuestion(intent: string): BusinessPlan | null {
 
 export function validateBusinessPlan(plan: BusinessPlan): string | null {
   if (!Object.hasOwn(erpFields, plan.source)) return "El origen no está autorizado.";
+  if (plan.accountingBalance && (plan.accountingBalance !== "periodMovements" || plan.source !== "journalEntries" || plan.groupBy !== "account" || !plan.measures.some((measure) => measure.field === "debit") || !plan.measures.some((measure) => measure.field === "credit") || plan.view !== "table")) return "El saldo contable por cuenta requiere movimientos de débito y crédito agrupados en una tabla.";
   if (plan.chartStyle && plan.view !== "pie") return "El estilo de anillo solo se admite en un gráfico circular.";
   const relationshipIssue = validateRelationships(plan);
   if (relationshipIssue) return relationshipIssue;
@@ -567,6 +581,7 @@ export function buildContextualBusinessSpec(plan: BusinessPlan, intent: string, 
 
 function buildBusinessView(plan: BusinessPlan, provider: ErpReadProvider, today: string): DashboardSpec {
   const result = executeBusinessPlan(plan, provider, today);
+  if (plan.accountingBalance === "periodMovements") return buildAccountMovementBalanceSpec(plan, result, today);
   if (plan.source === "salesLines" && plan.view === "pie" && plan.measures.some((measure) => measure.field === "grossProfit") && result.grouped.some((row) => Number(row[businessMeasureKey(plan.measures.find((measure) => measure.field === "grossProfit")!)]) < 0)) throw new Error("La utilidad negativa no forma partes de una tarta; se debe conservar su signo en una tabla o gráfico de barras.");
   if (plan.derived?.kind === "rowProduct") return buildRowProductSpec(plan, result, today);
   if (plan.derived?.kind === "difference") return buildDifferenceSpec(plan, result, today);
@@ -711,6 +726,35 @@ function buildBusinessView(plan: BusinessPlan, provider: ErpReadProvider, today:
 }
 
 /** Aggregate operands first, never average or sum individual percentages. */
+function buildAccountMovementBalanceSpec(plan: BusinessPlan, result: ReturnType<typeof executeBusinessPlan>, today: string): DashboardSpec {
+  const scope = `${periodLabel(plan.period, today)} · datos simulados`;
+  if (!result.rows.length) return emptySpec(plan, "No hay asientos para calcular los saldos netos de este período.", scope);
+  const rows = result.grouped.map((row) => {
+    const debit = Number(row.debit ?? 0);
+    const credit = Number(row.credit ?? 0);
+    const net = debit - credit;
+    return { account: String(row.account), debit, credit, debitBalance: Math.max(net, 0), creditBalance: Math.max(-net, 0) };
+  }).sort((a, b) => a.account.localeCompare(b.account));
+  const description = "Saldo neto del período = débitos − créditos por cuenta. No incluye saldos iniciales ni asientos de cierre; no equivale a un balance oficial. Datos simulados.";
+  const elements: Record<string, DashboardElement> = {
+    root: { type: "AnalysisGrid", props: { title: "Balance por cuenta · movimiento neto", subtitle: `${scope} · sin saldos iniciales ni cierre formal` }, children: ["debits", "credits", "records"] },
+    debits: node("MetricCard", { label: "Débitos del período", value: money(Number(result.totals.debit ?? 0)), tone: "neutral", helper: "Movimientos del libro diario" }),
+    credits: node("MetricCard", { label: "Créditos del período", value: money(Number(result.totals.credit ?? 0)), tone: "neutral", helper: "Movimientos del libro diario" }),
+    records: node("DataTable", {
+      title: "Saldo neto por cuenta", description, data: rows,
+      columns: [
+        { key: "account", label: "Cuenta" },
+        { key: "debit", label: "Débitos", format: "dop" },
+        { key: "credit", label: "Créditos", format: "dop" },
+        { key: "debitBalance", label: "Saldo deudor", format: "dop" },
+        { key: "creditBalance", label: "Saldo acreedor", format: "dop" },
+      ],
+      currency: "DOP", span: "wide",
+    }),
+  };
+  return { root: "root", state: { business: { plan, today, source: "demo" } }, elements };
+}
+
 function buildDifferenceSpec(plan: BusinessPlan, result: ReturnType<typeof executeBusinessPlan>, today: string): DashboardSpec {
   const derived = plan.derived!;
   const left = plan.measures.find((measure) => businessMeasureKey(measure) === derived.numerator)!;

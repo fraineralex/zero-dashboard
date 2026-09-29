@@ -162,7 +162,7 @@ export function discoverBusinessSources(intent: string): ErpCollection[] {
   if (/clientes?|usuarios?/.test(text) && /factur|cuentas? por cobrar|deudas?/.test(text)) return ["customerInvoices"];
   if (/facturas?/.test(text) && /pagad|cobrad|emitid/.test(text)) return ["customerInvoices", "vendorBills"];
   if (/ventas?/.test(text)) return ["salesOrders", "salesLines", "customerInvoices"];
-  if (/asientos?|contab|libro diario/.test(text)) return ["journalEntries"];
+  if (/asientos?|contab|libro diario|balance de comprobacion|trial balance|saldos? (?:deudores?|acreedores?)/.test(text)) return ["journalEntries"];
   return [...businessSources];
 }
 
@@ -171,6 +171,6 @@ export function looksLikeBusinessQuestion(intent: string): boolean {
   if (/\b(?:mrr|churn|cohort|retention|retencion|lifetime value|l[t]?v)\b|clientes?.*riesgo|riesgo.*clientes?/.test(text)) return false;
   // Visualization names and direct catalog-domain phrases must reach semantic planning,
   // even when users omit an introductory verb such as "muéstrame" or "gráfico".
-  if (isPieChartQuestion(intent) || /\b(?:matriz|pivot|heatmap)\b|notas? de credito|asientos?|libro diario|ponches?|marcaciones?/.test(text)) return true;
+  if (isPieChartQuestion(intent) || /\b(?:matriz|pivot|heatmap)\b|notas? de credito|asientos?|libro diario|balance de comprobacion|trial balance|saldos? (?:deudores?|acreedores?)|ponches?|marcaciones?/.test(text)) return true;
   return /\b(?:muestr\w*|ensen\w*|dame|quiero|necesito|grafic\w*|tabla|lista|top|cuanto\w*|cual\w*|quien\w*|como|que|compar\w*|analiz\w*|distribucion|porcentaje|participacion|tendencia|evolucion|total|promedio|ultim\w*|ventas?|compras?|nomina|inventario|facturas?|clientes?|proveedores?|suplidores?|productos?|gastos?|contabilidad|asistencia|ausentismo|inasistencias?|faltas?|stock|tardanzas?|tss|infotep|cajer[oa]s?)\b/.test(text);
 }

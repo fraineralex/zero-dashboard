@@ -75,6 +75,26 @@ describe("POST /api/compose", () => {
     expect(rows.every((row) => row.account && Number.isFinite(row.debit) && Number.isFinite(row.credit))).toBe(true);
   });
 
+  it("renders a useful provisional account-balance table instead of hiding journal movements", async () => {
+    vi.stubEnv("AI_GATEWAY_API_KEY", "");
+    vi.stubEnv("VERCEL_OIDC_TOKEN", "");
+    const month = demoToday.slice(0, 7);
+    const lastDay = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+    const intent = "Balance de comprobación por cuenta de este mes, con saldo deudor y saldo acreedor";
+    const { response, completed } = await compose(intent, { from: `${month}-01`, to: `${month}-${String(lastDay).padStart(2, "0")}`, label: "Mes actual" });
+    const plan = completed?.spec?.state?.business?.plan;
+    const table = completed?.spec?.elements?.records;
+
+    expect(response.status).toBe(200);
+    expect(plan).toMatchObject({ source: "journalEntries", period: "thisMonth", groupBy: "account", accountingBalance: "periodMovements" });
+    expect(table?.props?.columns).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: "debitBalance", label: "Saldo deudor" }),
+      expect.objectContaining({ key: "creditBalance", label: "Saldo acreedor" }),
+    ]));
+    expect(String(table?.props?.description)).toContain("No incluye saldos iniciales ni asientos de cierre");
+    expect(completed?.spec?.elements?.empty).toBeUndefined();
+  });
+
   it("keeps the requested twelve-month payroll-tax trend instead of narrowing it to the canvas month", async () => {
     vi.stubEnv("AI_GATEWAY_API_KEY", "");
     vi.stubEnv("VERCEL_OIDC_TOKEN", "");
