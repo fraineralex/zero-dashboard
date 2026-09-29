@@ -9,7 +9,7 @@ import type { DashboardElement, DashboardSpec } from "@/types/analytics";
 
 const layouts = ["AnalysisGrid", "OverviewGrid", "ComparisonLayout", "EntityDetail", "TableFocus", "InvestigationLayout", "StoryLayout"] as const;
 
-export async function composeWithLuna(intent: string, candidates: Experimental_CompositionCandidate[], fallback: DashboardSpec, signal: AbortSignal): Promise<DashboardSpec> {
+async function composeWithLunaOnce(intent: string, candidates: Experimental_CompositionCandidate[], fallback: DashboardSpec, signal: AbortSignal): Promise<DashboardSpec> {
   const moduleComparison = (fallback.state?.erp as { collection?: string } | undefined)?.collection === "moduleComparison";
   const blocks = candidates.filter((candidate) => !candidate.root).slice(0, 18);
   if (!blocks.length) throw new Error("No prepared blocks are available for composition.");
@@ -77,4 +77,18 @@ export async function composeWithLuna(intent: string, candidates: Experimental_C
     throw new Error(`Generated composition failed catalog validation: ${issue?.path.join(".") ?? "unknown"} (${issue?.code ?? "unknown"})`);
   }
   return composed;
+}
+
+/** Retry one invalid structured composition while preserving the caller's overall timeout. */
+export async function composeWithLuna(intent: string, candidates: Experimental_CompositionCandidate[], fallback: DashboardSpec, signal: AbortSignal): Promise<DashboardSpec> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await composeWithLunaOnce(intent, candidates, fallback, signal);
+    } catch (error) {
+      lastError = error;
+      if (signal.aborted || attempt === 1) throw error;
+    }
+  }
+  throw lastError;
 }
