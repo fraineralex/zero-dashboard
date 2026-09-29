@@ -30,7 +30,7 @@ export function resolveSalesProfitabilityPlan(plan: BusinessPlan, intent: string
   if (!isGrossMarginQuestion(intent) || plan.source !== "salesLines" || /\bnet[oa]\b|operativ[oa]|despues de impuestos/.test(normalizeErpQuestion(intent))) return plan;
   const percentage = isGrossMarginPercentage(intent);
   const text = normalizeErpQuestion(intent);
-  const quantityAndProfitScatter = requestedScatterView(intent) && plan.view === "scatter" && !percentage
+  const quantityAndProfitScatter = requestedScatterView(intent) && !percentage
     && /unidades|cantidad|volumen/.test(text) && /\b(?:utilidad|ganancia|margen|rentabilidad)\b/.test(text);
   if (quantityAndProfitScatter) {
     const quantity = plan.measures.find((measure) => measure.field === "quantity") ?? { field: "quantity", label: "Unidades vendidas", aggregation: "sum" as const };
@@ -44,7 +44,7 @@ export function resolveSalesProfitabilityPlan(plan: BusinessPlan, intent: string
       ? [xField === "quantity" ? quantity : profit, yField === "quantity" ? quantity : profit]
       : [quantity, profit];
     const order = requestedBusinessOrder(intent, plan);
-    return { ...plan, measures, derived: undefined, groupBy: plan.groupBy ?? "product", limit: requestedProductCount(intent) ?? 30, ...(order ? { orderBy: order } : {}) };
+    return { ...plan, measures, derived: undefined, groupBy: plan.groupBy ?? "product", view: "scatter", limit: requestedProductCount(intent) ?? 30, ...(order ? { orderBy: order } : {}) };
   }
   const resolved: BusinessPlan = { ...plan,
     measures: [{ field: "grossProfit", label: "Utilidad bruta", aggregation: "sum" }, ...(percentage ? [{ field: "subtotal", label: "Ventas", aggregation: "sum" as const }] : [])],
