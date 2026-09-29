@@ -165,7 +165,7 @@ function canonicalLabel(metric: MultiBusinessMetric): string {
 }
 
 const patterns = [
-  /nomina|planilla|salarios?|sueldos?|remuneraciones?|costos? de personal|pagos? (?:de|al) personal|costos? laborales?|comisiones?|horas? extras?/,
+  /nomina|planilla|salarios?|sueldos?|remuneraciones?|costos? de personal|pagos? (?:de|al) personal|costos? laboral(?:es)?|comisiones?|horas? extras?/,
   /gastos?(?!\s+(?:de|en)\s+(?:la\s+)?nomina)|egresos?|logistica|marketing|alquiler/,
   /facturaci[oó]n|facturas? de clientes?/,
   /compras?|proveedores?|suplidores?/,
@@ -175,9 +175,9 @@ const patterns = [
   /cuentas? por pagar|\bcxp\b|saldo de facturas?|facturas? (?:pendientes?|por pagar)/,
 ];
 
-const payrollCostMention = (text: string) => /nomina|planilla|salarios?|sueldos?|remuneraciones?|costos? de personal|pagos? (?:de|al) personal|costos? laborales?/.test(text);
+const payrollCostMention = (text: string) => /nomina|planilla|salarios?|sueldos?|remuneraciones?|costos? de personal|pagos? (?:de|al) personal|costos? laboral(?:es)?/.test(text);
 const operatingExpenseMention = (text: string) => /gastos?|egresos?/.test(text);
-const independentExpenses = (intent: string) => /gastos? generales|gastos? corrientes|gastos? operativos?|gastos? operacionales?|gastos? administrativos?|gastos? de administracion|gastos? (?:de|en) operaciones?|costos? operativos?|egresos?|gastos?\s+(?:y|e)\s+(?:la\s+)?(?:nominas?|remuneraciones?)|(?:nominas?|remuneraciones?)\s+(?:y|e)\s+(?:los\s+)?gastos?/.test(normalizeErpQuestion(intent));
+const independentExpenses = (intent: string) => /gastos? general(?:es)?|gastos? corriente(?:s)?|gastos? operativo(?:s)?|gastos? operacional(?:es)?|gastos? administrativo(?:s)?|gastos? de administracion|gastos? (?:de|en) operacion(?:es)?|costos? operativo(?:s)?|egresos?|gastos?\s+(?:y|e)\s+(?:la\s+)?(?:nominas?|remuneraciones?)|(?:nominas?|remuneraciones?)\s+(?:y|e)\s+(?:los\s+)?gastos?/.test(normalizeErpQuestion(intent));
 
 export function isMultiBusinessQuestion(intent: string): boolean {
   if (isPosSubsetQuestion(intent)) return false;

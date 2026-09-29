@@ -90,6 +90,34 @@ const scenarios = [
     },
   },
   {
+    name: "labor cost and expense pie respects a donut request",
+    intent: "Composición por rubro de egresos y costo laboral del período actual, estilo dona",
+    verify(spec) {
+      const plan = spec.state?.multiBusiness?.plan;
+      assert(plan?.view === "pie" && plan.metrics?.length === 2, "the phrasing must retain the requested donut and both cost sources");
+      assert(plan.metrics.some((metric) => metric.source === "expenseEntries" && metric.groupBy === "category"), "egress must be grouped by expense category");
+      assert(plan.metrics.some((metric) => metric.source === "payrollCostLines" && metric.groupBy === "category"), "labor cost must be grouped by payroll component");
+      const slices = findBlock(spec, "PieChartCard")?.props.data;
+      const rows = findBlock(spec, "DataTable")?.props.data;
+      assert(Array.isArray(slices) && slices.length === 10 && Array.isArray(rows) && rows.length === 10, "the donut needs ten source-backed categories");
+      assertClose(rows.reduce((sum, row) => sum + Number(row.share), 0), 100, "the donut shares must reconcile to 100 percent");
+    },
+  },
+  {
+    name: "singular operating expense and labor cost keep both donut sources",
+    intent: "Composición por rubro del gasto operacional y costo laboral del período actual, estilo dona",
+    verify(spec) {
+      const plan = spec.state?.multiBusiness?.plan;
+      assert(plan?.view === "pie" && plan.metrics?.length === 2, "the singular terms must resolve to a two-source donut");
+      assert(plan.metrics.some((metric) => metric.source === "expenseEntries" && metric.groupBy === "category"), "operational expense must remain a category dimension");
+      assert(plan.metrics.some((metric) => metric.source === "payrollCostLines" && metric.groupBy === "category"), "labor cost must remain payroll components");
+      const slices = findBlock(spec, "PieChartCard")?.props.data;
+      const rows = findBlock(spec, "DataTable")?.props.data;
+      assert(Array.isArray(slices) && slices.length === 10 && Array.isArray(rows) && rows.length === 10, "the chart and evidence must include all ten requested cost categories");
+      assertClose(rows.reduce((sum, row) => sum + Number(row.share), 0), 100, "all category shares must total 100 percent");
+    },
+  },
+  {
     name: "payroll company cost as a share of current-month sales",
     intent: "Este mes, ¿qué porcentaje de las ventas representa el costo total de nómina? Muéstrame el cálculo.",
     verify(spec, events) {
