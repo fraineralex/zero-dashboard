@@ -266,7 +266,7 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
   if (requestedDimensions.length === 1 && ["highest", "lowest"].includes(requestedOrderMode(intent) ?? "") && sources.length === 1) return planCompositionalQuestion(intent);
   if (sources.length === 1 && sources[0] === "journalEntries" && requestedDimensions.includes("account")) return planCompositionalQuestion(intent);
   if (requestedDimensions.length > 1) {
-    if (requestedMatrixView(intent)) return planCompositionalQuestion(intent);
+    if (requestedMatrixView(intent) || requestedDimensions.length === 2 && /\b(?:tabla|lista|listado)\b/.test(text)) return planCompositionalQuestion(intent);
     return null;
   }
   if (/ventas?|vend/.test(text) && /vendedor(?:es)?|vendedora(?:s)?|representantes? comerciales?|ejecutivos? de cuenta/.test(text)) return {
@@ -404,8 +404,10 @@ function planCompositionalQuestion(intent: string): BusinessPlan | null {
   const period: BusinessPlan["period"] = range ? "all" : /\bhoy\b/.test(text) ? "today" : /\bayer\b/.test(text) ? "yesterday" : /este mes|mes actual/.test(text) ? "thisMonth" : /mes anterior|mes pasado/.test(text) ? "previousMonth" : "all";
   if ((period !== "all" || range) && (!dateFields[source] || range && dateFields[source] === "period")) return null;
   const fields = erpFields[source];
-  const matrixDimensions = matrixView && requestedBusinessDimensions(intent).length === 2 && requestedBusinessDimensions(intent).every((dimension) => fields.dimensions.includes(dimension))
-    ? requestedBusinessDimensions(intent)
+  const requestedDimensions = requestedBusinessDimensions(intent);
+  const groupedDimensions = requestedDimensions.length === 2 && requestedDimensions.every((dimension) => fields.dimensions.includes(dimension))
+    && (Boolean(matrixView) || /\b(?:tabla|lista|listado)\b/.test(text))
+    ? requestedDimensions
     : undefined;
   const groupedDimension = /(?:\bpor|\bcada|\bentre)\s+(?:los?\s+|las?\s+)?(?:departamentos?|areas?)\b/.test(text) ? "department"
     : /(?:\bpor|\bcada|\bentre)\s+(?:los?\s+|las?\s+)?(?:productos?|articulos?)\b/.test(text) ? "product"
@@ -419,8 +421,8 @@ function planCompositionalQuestion(intent: string): BusinessPlan | null {
     : /(?:\bpor|\bcada)\s+(?:los?\s+|las?\s+)?(?:meses?)\b/.test(text) ? "period"
     : /(?:\bpor|\bcada)\s+(?:los?\s+|las?\s+)?(?:cajas?)\b/.test(text) ? "register"
     : /(?:\bpor|\bcada)\s+(?:los?\s+|las?\s+)?(?:metodos?|formas?)\s+de\s+pago\b/.test(text) ? "paymentMethod" : undefined;
-  const groupBy = matrixDimensions?.[0] ?? (groupedDimension && fields.dimensions.includes(groupedDimension) ? groupedDimension : undefined);
-  const seriesBy = matrixDimensions?.[1];
+  const groupBy = groupedDimensions?.[0] ?? (groupedDimension && fields.dimensions.includes(groupedDimension) ? groupedDimension : undefined);
+  const seriesBy = groupedDimensions?.[1];
   if (groupedDimension && !groupBy) return null;
   const wantsPie = isPieChartQuestion(intent);
   const wantsLine = /\b(?:lineas?|tendencia|evolucion)\b/.test(text);

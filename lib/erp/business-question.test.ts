@@ -10,14 +10,14 @@ import { requestedBusinessDimensions } from "@/lib/erp/source-discovery";
 describe("business questions preserve measures, scope and supporting records", () => {
   it("renders multiple sales measures for every seller-product pair in a cross-dimensional table", () => {
     const intent = "Tabla de ventas por vendedor y producto con unidades vendidas e importe facturado este mes";
-    const plan: BusinessPlan = {
-      source: "salesLines", period: "thisMonth", groupBy: "salesperson", seriesBy: "product", view: "table", limit: 30,
-      title: "Unidades vendidas y ventas por vendedor y producto",
-      measures: [
-        { field: "quantity", label: "Unidades vendidas", aggregation: "sum" },
-        { field: "subtotal", label: "Importe facturado", aggregation: "sum" },
-      ],
-    };
+    const plan = planBusinessQuestion(intent);
+    expect(plan).not.toBeNull();
+    if (!plan) throw new Error("Expected the deterministic planner to compose the two-dimension table.");
+    expect(plan).toMatchObject({ source: "salesLines", period: "thisMonth", groupBy: "salesperson", seriesBy: "product", view: "table" });
+    expect(plan.measures).toEqual([
+      { field: "quantity", label: "Unidades vendidas", aggregation: "sum" },
+      { field: "subtotal", label: "Importe facturado", aggregation: "sum" },
+    ]);
     expect(validateBusinessPlan(plan)).toBeNull();
     expect(requestFidelityIssue(intent, buildBusinessSpec(plan))).toBeNull();
 

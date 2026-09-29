@@ -45,9 +45,13 @@ const measureAliases: Partial<Record<ErpCollection, MeasureAlias[]>> = {
 
 export function requestedMeasuresForSource(intent: string, source: ErpCollection): RequestedMeasure[] {
   const text = normalizeErpQuestion(intent);
-  return (measureAliases[source] ?? [])
+  const requested = (measureAliases[source] ?? [])
     .filter((measure) => measure.patterns.some((pattern) => pattern.test(text)))
     .map(({ field, label, aggregation }) => ({ field, label, aggregation: aggregation ?? "sum" }));
+  if (source === "salesLines" && /\bimporte facturad[oa]\b/.test(text)) {
+    return requested.map((measure) => measure.field === "subtotal" ? { ...measure, label: "Importe facturado" } : measure);
+  }
+  return requested;
 }
 
 /** Restore every explicitly named measure when a planner returns only its preferred headline metric. */
@@ -62,7 +66,7 @@ export function resolveExplicitMeasures(plan: BusinessPlan, intent: string): Bus
     plan.source === "creditNotes" ? ["amount", "appliedAmount", "remainingAmount"] : []);
   const safeMeasures = requested.filter((measure) => available.has(measure.field)).map((measure) => {
     const existing = plan.measures.find((selected) => selected.field === measure.field);
-    return existing ?? measure;
+    return existing ? { ...existing, label: measure.label, aggregation: existing.aggregation ?? measure.aggregation } : measure;
   });
   if (safeMeasures.length < 2) return plan;
   if (safeMeasures.every((measure) => plan.measures.some((selected) => selected.field === measure.field))) return plan;
