@@ -204,7 +204,31 @@ export function applyBusinessContextPeriod(plan: BusinessPlan, intent: string, c
 
 /** Fast plans for common wording; the executor and renderer below are shared with generated plans. */
 export function planBusinessQuestion(intent: string): BusinessPlan | null {
-  if (requestedRelationships(intent).length) return null;
+  const requestedRelations = requestedRelationships(intent);
+  const normalizedIntent = normal(intent);
+  if (requestedRelations.includes("sales-stock")
+    && /\b(?:tabla|lista|listado)\b/.test(normalizedIntent)
+    && /productos?|articulos?/.test(normalizedIntent)
+    && /unidades?|cantidad/.test(normalizedIntent)
+    && /stock|existencias|inventario/.test(normalizedIntent)) {
+    const period = /\bhoy\b/.test(normalizedIntent) ? "today" : /\bayer\b/.test(normalizedIntent) ? "yesterday" : /mes anterior|mes pasado/.test(normalizedIntent) ? "previousMonth" : /este mes|mes actual/.test(normalizedIntent) ? "thisMonth" : "all";
+    return {
+      source: "salesLines",
+      relations: ["sales-stock"],
+      period,
+      ...(requestedDateRange(intent) ? { dateRange: requestedDateRange(intent) } : {}),
+      groupBy: "product",
+      measures: [
+        { field: "quantity", label: "Unidades vendidas", aggregation: "sum" },
+        { field: "stockAvailable", label: "Existencias actuales", aggregation: "max" },
+      ],
+      ...( /sin stock|agotad|sin existencias/.test(normalizedIntent) ? { filters: [{ field: "stockAvailable", op: "eq" as const, value: 0 }] } : {}),
+      view: "table",
+      limit: 30,
+      title: "Ventas y existencias actuales por producto",
+    };
+  }
+  if (requestedRelations.length) return null;
   if (requestedScatterView(intent)) {
     const text = normal(intent);
     const dateRange = requestedDateRange(intent);

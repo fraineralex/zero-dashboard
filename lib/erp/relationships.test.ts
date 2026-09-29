@@ -10,6 +10,20 @@ import { dashboardCatalog } from "@/lib/dashboard/catalog";
 const plan: BusinessPlan = { source: "salesLines", relations: ["sales-stock"], period: "thisMonth", groupBy: "product", view: "scatter", measures: [{ field: "quantity", label: "Unidades vendidas" }, { field: "stockAvailable", label: "Existencias actuales", aggregation: "max" }], limit: 30, title: "Ventas del mes frente al stock actual" };
 const intent = "Dispersión de unidades vendidas este mes frente al stock actual por producto";
 describe("declared read-only relationships", () => {
+  it("plans the requested current-month sales and stock table deterministically", () => {
+    const question = "Tabla por producto de unidades vendidas este mes y existencias actuales";
+    const prepared = planBusinessQuestion(question);
+    expect(prepared).toMatchObject({ source: "salesLines", relations: ["sales-stock"], period: "thisMonth", groupBy: "product", view: "table" });
+    expect(validateBusinessRequest(prepared!, question)).toBeNull();
+    const spec = buildBusinessSpec(prepared!);
+    const rows = spec.elements.records.props.data as { product: string; quantity: number; stockAvailable: number }[];
+    expect(rows.length).toBeGreaterThan(0);
+    expect(new Set(rows.map((row) => row.product)).size).toBe(rows.length);
+    expect(rows.reduce((sum, row) => sum + row.quantity, 0)).toBe(demoErpProvider.list("salesLines").filter((row) => String(row.date).startsWith(demoToday.slice(0, 7))).reduce((sum, row) => sum + Number(row.quantity), 0));
+    expect(rows.every((row) => Number.isFinite(row.stockAvailable))).toBe(true);
+    expect(requestFidelityIssue(question, spec)).toBeNull();
+  });
+
   it("routes missing relationships to generation and preserves cardinality and snapshot units", () => {
     expect(planBusinessQuestion(intent)).toBeNull();
     expect(allowedBusinessSources(intent)).toEqual(["salesLines"]);
