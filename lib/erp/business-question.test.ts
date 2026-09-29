@@ -65,6 +65,7 @@ describe("business questions preserve measures, scope and supporting records", (
     const spec = buildBusinessSpec(plan);
     expect(requestFidelityIssue(intent, spec)).toBeNull();
     const chart = spec.elements.chart;
+    expect(chart.props.title).toBe("Pago patronal por mes y tipo de impuesto");
     expect(chart.props.data).toHaveLength(12);
     expect(chart.props.series).toEqual([
       expect.objectContaining({ label: "INFOTEP patronal" }),
