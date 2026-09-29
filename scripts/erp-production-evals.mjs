@@ -70,6 +70,26 @@ const scenarios = [
     },
   },
   {
+    name: "personnel payments and current expenses are combined from alternate accounting wording",
+    intent: "Quiero una tarta por rubro que reparta el gasto corriente y el pago de personal de este mes",
+    verify(spec, events) {
+      const diagnostics = events.find((event) => event.diagnostics)?.diagnostics;
+      assert(diagnostics?.stopReason === "validated-deterministic-cost-composition", "the alternate wording should resolve the two sources without a model guess");
+      const plan = spec.state?.multiBusiness?.plan;
+      assert(plan?.view === "pie" && plan.metrics?.length === 2, "the answer must preserve the pie and both requested cost sources");
+      assert(plan.metrics.some((metric) => metric.source === "expenseEntries" && metric.groupBy === "category"), "current expenses must be grouped by category");
+      assert(plan.metrics.some((metric) => metric.source === "payrollCostLines" && metric.groupBy === "category"), "personnel cost must be grouped by payroll component");
+      const chart = findBlock(spec, "PieChartCard");
+      const slices = chart?.props.data;
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      assert(Array.isArray(slices) && slices.length === 10 && Array.isArray(rows) && rows.length === 10, "the mixed-cost pie needs all ten categories and auditable rows");
+      assert(rows.some((row) => row.module === "Gastos") && rows.some((row) => row.module === "Nómina"), "the evidence must identify both modules");
+      assertClose(rows.reduce((sum, row) => sum + Number(row.share), 0), 100, "all expense and payroll shares must reconcile to the combined total");
+      assertClose(slices.reduce((sum, slice) => sum + Number(slice.value), 0), rows.reduce((sum, row) => sum + Number(row.value), 0), "the chart must reconcile to both source modules");
+    },
+  },
+  {
     name: "payroll company cost as a share of current-month sales",
     intent: "Este mes, ¿qué porcentaje de las ventas representa el costo total de nómina? Muéstrame el cálculo.",
     verify(spec, events) {

@@ -70,6 +70,7 @@ describe("cross-module business plan", () => {
     "Distribución en gráfico circular de gastos y salarios por categoría, incluyendo sueldo base, comisiones, horas extra e impuestos",
     "Pastel de los rubros de nómina y egresos de este mes: salario base, comisiones, horas extra e impuestos",
     "Quiero ver en porcentajes cada partida de remuneraciones y gastos operativos",
+    "Quiero una tarta por rubro que reparta el gasto corriente y el pago de personal de este mes",
     "Gráfico de torta: gastos y componentes de nómina separados por rubro",
     "Cómo se reparte la nómina y los gastos operativos entre salarios, comisiones, horas extra e impuestos? gráfico circular",
   ])("keeps the requested expense and payroll category pie for paraphrase: %s", (question) => {

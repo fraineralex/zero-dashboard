@@ -165,7 +165,7 @@ function canonicalLabel(metric: MultiBusinessMetric): string {
 }
 
 const patterns = [
-  /nomina|planilla|salarios?|sueldos?|remuneraciones?|costos? de personal|comisiones?|horas? extras?/,
+  /nomina|planilla|salarios?|sueldos?|remuneraciones?|costos? de personal|pagos? (?:de|al) personal|costos? laborales?|comisiones?|horas? extras?/,
   /gastos?(?!\s+(?:de|en)\s+(?:la\s+)?nomina)|egresos?|logistica|marketing|alquiler/,
   /facturaci[oó]n|facturas? de clientes?/,
   /compras?|proveedores?|suplidores?/,
@@ -175,7 +175,9 @@ const patterns = [
   /cuentas? por pagar|\bcxp\b|saldo de facturas?|facturas? (?:pendientes?|por pagar)/,
 ];
 
-const independentExpenses = (intent: string) => /gastos? generales|gastos? operativos|gastos? administrativos?|gastos? de administracion|gastos? de operacion|egresos?|gastos?\s+(?:y|e)\s+(?:la\s+)?(?:nominas?|remuneraciones?)|(?:nominas?|remuneraciones?)\s+(?:y|e)\s+(?:los\s+)?gastos?/.test(normalizeErpQuestion(intent));
+const payrollCostMention = (text: string) => /nomina|planilla|salarios?|sueldos?|remuneraciones?|costos? de personal|pagos? (?:de|al) personal|costos? laborales?/.test(text);
+const operatingExpenseMention = (text: string) => /gastos?|egresos?/.test(text);
+const independentExpenses = (intent: string) => /gastos? generales|gastos? corrientes|gastos? operativos?|gastos? operacionales?|gastos? administrativos?|gastos? de administracion|gastos? (?:de|en) operaciones?|costos? operativos?|egresos?|gastos?\s+(?:y|e)\s+(?:la\s+)?(?:nominas?|remuneraciones?)|(?:nominas?|remuneraciones?)\s+(?:y|e)\s+(?:los\s+)?gastos?/.test(normalizeErpQuestion(intent));
 
 export function isMultiBusinessQuestion(intent: string): boolean {
   if (isPosSubsetQuestion(intent)) return false;
@@ -183,7 +185,7 @@ export function isMultiBusinessQuestion(intent: string): boolean {
   if (requestedBusinessRatio(intent)) return true;
   const text = normalizeErpQuestion(intent);
   // Independent operating expenses and payroll costs are different sources even without "vs".
-  if (independentExpenses(intent) && /nomina|planilla|salarios?|sueldos?|remuneraciones?|costos? de personal/.test(text)) return true;
+  if (independentExpenses(intent) && payrollCostMention(text)) return true;
   // A temporal comparison must not be consumed by a prepared single-month layout.
   if ((isMonthlyEvolution(intent) || requestedComparisonRange(intent) || requestedComparisonCalendar(intent)) && patterns.filter((pattern) => pattern.test(text.replace(/punto de venta|ventas? pos/g, "pos"))).length >= 2) return true;
   if (requestedComparisonSources(intent).length || isCrossModuleComparison(intent)) return false;
@@ -259,8 +261,8 @@ export const wantsCategories = (intent: string) => /categorias?|componentes?|rub
 /** Fully specified cost composition can be planned without asking a model to guess its sources or grouping. */
 export function deterministicCostCompositionPlan(intent: string): MultiBusinessPlan | null {
   const text = normalizeErpQuestion(intent);
-  const payroll = /nomina|planilla|salarios?|sueldos?|remuneraciones?|costos? de personal/.test(text);
-  const operatingExpense = /gastos?|egresos?/.test(text);
+  const payroll = payrollCostMention(text);
+  const operatingExpense = operatingExpenseMention(text);
   const requestedView = requestedMultiView(intent);
   const asksForShare = /porcentajes?|participacion|distribucion|reparto|como se reparte/.test(text);
   const view = requestedView ?? (asksForShare && wantsCategories(intent) ? "pie" : undefined);
