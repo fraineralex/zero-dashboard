@@ -157,6 +157,7 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
 
   const people = /\b(clientes?|usuarios?|customers?|users?|accounts?)\b/.test(value);
   const billing = /factur|billing|revenue|ingreso|mrr/.test(value);
+  const individualCustomerTrend = /\bindividual(?:es)?\b|por cliente|por usuario|cada cliente|cada usuario|each customer|each user|per customer|per user|per account|sus tendencias de factur|their (?:billing )?trends/.test(value);
   if (people && /\b(montos?|importes?|amounts?)\b/.test(value) && !billing) return "Se pidió un importe por cliente sin indicar si corresponde a facturación, cobro, deuda u otra medida.";
   const identity = /\b(nombres?|identific|quienes?|who|which|lista|list|tabla|table)\b/.test(value) || people && /\b(sus|their)\b/.test(value);
   if (people && billing && identity) {
@@ -169,7 +170,7 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec): strin
   if (/grafico de lineas|line chart|lineas en un|grafico.*linea/.test(value) && !find("LineChartCard")) return "Se pidió un gráfico de líneas y la vista no contiene uno.";
   if (/grafico de barras|bar chart/.test(value) && !find("BarChartCard")) return "Se pidió un gráfico de barras y la vista no contiene uno.";
   if (/dia a dia|diari|por dia|cada dia|daily/.test(value) && !elements.some((element) => element.props.xKey === "day")) return "Se pidió granularidad diaria y la vista no muestra días.";
-  if (/tendencia|historial|trend|history/.test(value) && people && billing && !find("EntityTrendTable")) return "Se pidió la tendencia individual de clientes, pero solo hay cifras agregadas.";
+  if (/tendencia|historial|trend|history/.test(value) && people && billing && individualCustomerTrend && !find("EntityTrendTable")) return "Se pidió la tendencia individual de clientes, pero solo hay cifras agregadas.";
   if (/\b(muestrame|quiero ver|dame|show me|list)\b/.test(value) && !/ingres|entrada de dinero|salida de dinero|revenue|venta|sales|factur|billing|cliente|customer|usuario|user|churn|retenc|adquis|conversion|pago|payment|caja|cash|gasto|expense|beneficio|profit|plan|pais|country|cohort|acme/.test(value)) return "No hay una fuente de datos demo relacionada con esta solicitud.";
   return null;
 }

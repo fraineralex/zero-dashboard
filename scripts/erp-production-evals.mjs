@@ -368,6 +368,20 @@ const scenarios = [
       assert(!diagnostics.some((item) => item.mode === "luna"), "Luna generation must not run when Jev chose existing composition");
     },
   },
+  {
+    name: "English overview preserves aggregate revenue, customers, and churn",
+    intent: "Show a concise revenue overview with monthly recurring revenue, active customers, and churn trend",
+    context: { area: "overview", period: { from: "2025-10-01", to: "2026-09-30", label: "Oct 25 — Sep 26" } },
+    verify(spec) {
+      const chart = findBlock(spec, "LineChartCard");
+      const series = chart?.props.series;
+      const data = chart?.props.data;
+      assert(Array.isArray(series), "expected the requested combined time-series chart");
+      assert(series.map((item) => item.key).join(",") === "revenue,customers,churn", "the graph must contain exactly recurring revenue, active customer count, and churn");
+      assert(chart.props.xKey === "month" && Array.isArray(data) && data.length === 12, "the three aggregates must share the same monthly timeline");
+      assert(data.every((row) => Number.isFinite(Number(row.revenue)) && Number.isFinite(Number(row.customers)) && Number.isFinite(Number(row.churn))), "each monthly point must contain all three source-backed measures");
+    },
+  },
 ];
 
 function assert(condition, message) {

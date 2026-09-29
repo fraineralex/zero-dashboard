@@ -62,6 +62,19 @@ describe("request fidelity", () => {
     expect(requestFidelityIssue(combined, compose(combined))).toBeNull();
   });
 
+  it("composes a supported English request from its exact revenue, customer, and churn measures", () => {
+    const intent = "Show a concise revenue overview with monthly recurring revenue, active customers, and churn trend";
+    const spec = compose(intent);
+    const chart = block(intent, "LineChartCard");
+    expect(chart?.props.series).toEqual([
+      { key: "revenue", label: "Revenue", format: "currency" },
+      { key: "customers", label: "Customers", format: "number", axis: "right" },
+      { key: "churn", label: "Churn", format: "percent", axis: "right" },
+    ]);
+    expect(spec.elements.root.children).toContain("chart");
+    expect(requestFidelityIssue(intent, spec)).toBeNull();
+  });
+
   it.each([
     ["Quiero ver la entrada de dinero dia a dia", "LineChartCard"],
   ])("preserves requested visual form in %s", (intent, type) => {
