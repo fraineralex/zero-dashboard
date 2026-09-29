@@ -167,7 +167,7 @@ export function planBusinessQuestion(intent: string): BusinessPlan | null {
 }
 
 function preparedBusinessQuestion(intent: string): BusinessPlan | null {
-  if (requestedMatrixView(intent)) return null;
+  if (requestedMatrixView(intent) && requestedBusinessDimensions(intent).length !== 2) return null;
   const text = normal(intent);
   const requestedGrain = requestedBusinessTimeGrain(intent);
   const sources = discoverBusinessSources(intent);
@@ -186,7 +186,10 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
     measures: [{ field: "count", label: "Llegadas tarde" }], filters: [{ field: "status", value: "Tardanza" }],
     groupBy: "employee", seriesBy: "department", view: "table", limit: 30, title: "Llegadas tarde por empleado y departamento",
   };
-  if (requestedDimensions.length > 1) return null;
+  if (requestedDimensions.length > 1) {
+    if (requestedMatrixView(intent)) return planCompositionalQuestion(intent);
+    return null;
+  }
   if (/ventas?|vend/.test(text) && /vendedor(?:es)?|vendedora(?:s)?|representantes? comerciales?|ejecutivos? de cuenta/.test(text)) return {
     source: "salesOrders", period: /\bhoy\b/.test(text) ? "today" : /\bayer\b/.test(text) ? "yesterday" : /este mes|mes actual/.test(text) ? "thisMonth" : /mes anterior|mes pasado/.test(text) ? "previousMonth" : "all",
     measures: [{ field: "amount", label: "Importe de órdenes de venta" }], groupBy: "salesperson",
@@ -311,10 +314,15 @@ function planCompositionalQuestion(intent: string): BusinessPlan | null {
   const sources = discoverBusinessSources(intent);
   if (sources.length !== 1) return null;
   const source = sources[0];
+  const matrixView = requestedMatrixView(intent);
+  const timeGrain = requestedBusinessTimeGrain(intent);
   const range = requestedDateRange(intent);
   const period: BusinessPlan["period"] = range ? "all" : /\bhoy\b/.test(text) ? "today" : /\bayer\b/.test(text) ? "yesterday" : /este mes|mes actual/.test(text) ? "thisMonth" : /mes anterior|mes pasado/.test(text) ? "previousMonth" : "all";
   if ((period !== "all" || range) && (!dateFields[source] || range && dateFields[source] === "period")) return null;
   const fields = erpFields[source];
+  const matrixDimensions = matrixView && requestedBusinessDimensions(intent).length === 2 && requestedBusinessDimensions(intent).every((dimension) => fields.dimensions.includes(dimension))
+    ? requestedBusinessDimensions(intent)
+    : undefined;
   const groupedDimension = /(?:\bpor|\bcada|\bentre)\s+(?:los?\s+|las?\s+)?(?:departamentos?|areas?)\b/.test(text) ? "department"
     : /(?:\bpor|\bcada|\bentre)\s+(?:los?\s+|las?\s+)?(?:productos?|articulos?)\b/.test(text) ? "product"
     : /(?:\bpor|\bcada|\bentre)\s+(?:los?\s+|las?\s+)?(?:clientes?|usuarios?)\b/.test(text) ? "customer"
@@ -326,14 +334,15 @@ function planCompositionalQuestion(intent: string): BusinessPlan | null {
     : /(?:\bpor|\bcada)\s+(?:los?\s+|las?\s+)?(?:meses?)\b/.test(text) ? "period"
     : /(?:\bpor|\bcada)\s+(?:los?\s+|las?\s+)?(?:cajas?)\b/.test(text) ? "register"
     : /(?:\bpor|\bcada)\s+(?:los?\s+|las?\s+)?(?:metodos?|formas?)\s+de\s+pago\b/.test(text) ? "paymentMethod" : undefined;
-  const groupBy = groupedDimension && fields.dimensions.includes(groupedDimension) ? groupedDimension : undefined;
+  const groupBy = matrixDimensions?.[0] ?? (groupedDimension && fields.dimensions.includes(groupedDimension) ? groupedDimension : undefined);
+  const seriesBy = matrixDimensions?.[1];
   if (groupedDimension && !groupBy) return null;
   const wantsPie = isPieChartQuestion(intent);
   const wantsLine = /\b(?:lineas?|tendencia|evolucion)\b/.test(text);
   const wantsBar = /\bbarras?\b/.test(text);
   if ((wantsPie || wantsLine || wantsBar) && !groupBy) return null;
   const wantsRecords = /\b(?:lista|listado|tabla|registros?|recientes?|nombres?|detalles?)\b/.test(text) || /\bultimos?\s+\d{1,2}\s+(?:tickets?|facturas?|productos?|clientes?|proveedores?|ordenes?)\b/.test(text);
-  const view: BusinessPlan["view"] = wantsPie ? "pie" : wantsLine ? "line" : wantsBar ? "bar" : wantsRecords ? "table" : groupBy ? "bar" : "summary";
+  const view: BusinessPlan["view"] = matrixView ?? (wantsPie ? "pie" : wantsLine ? "line" : wantsBar ? "bar" : wantsRecords ? "table" : groupBy ? "bar" : "summary");
   if (wantsLine && !["date", "period"].includes(groupBy ?? "")) return null;
   const aggregation: BusinessPlan["measures"][number]["aggregation"] = /\b(?:promedio|media|average)\b/.test(text) ? "average" : /\b(?:unicos?|distintos?|diferentes?|unique)\b/.test(text) ? "distinctCount" : "sum";
   const measureBySource: Partial<Record<ErpCollection, string>> = {
@@ -355,9 +364,13 @@ function planCompositionalQuestion(intent: string): BusinessPlan | null {
   if (source === "creditNotes" && /aplicadas?|consumidas?/.test(text) && !/cuanto|monto|total/.test(text)) filters.push({ field: "status", value: "Aplicada" });
   const count = text.match(/\b(?:top|ultimos?|primeros?)\s+(\d{1,2})\s+(?:clientes?|tickets?|facturas?|registros?|productos?|proveedores?|ordenes?)\b/);
   const limit = count ? Number(count[1]) : 30;
-  const label = aggregation === "distinctCount" ? measureField === "employee" ? "Empleados distintos" : measureField === "customer" ? "Clientes distintos" : measureField === "product" ? "Productos distintos" : "Entidades distintas" : aggregation === "average" ? source === "posTickets" && measureField === "amount" ? "Ticket promedio" : `Promedio de ${measureField === "amount" ? "importe" : measureField}` : measureField === "count" ? "Cantidad" : measureField === "gross" ? "Nómina bruta" : measureField === "net" ? "Nómina neta" : measureField === "amount" ? "Importe" : measureField;
+  const label = aggregation === "distinctCount" ? measureField === "employee" ? "Empleados distintos" : measureField === "customer" ? "Clientes distintos" : measureField === "product" ? "Productos distintos" : "Entidades distintas" : aggregation === "average" ? source === "posTickets" && measureField === "amount" ? "Ticket promedio" : `Promedio de ${measureField === "amount" ? "importe" : measureField}` : measureField === "count" ? source === "attendance" ? "Marcaciones" : "Cantidad" : measureField === "gross" ? "Nómina bruta" : measureField === "net" ? "Nómina neta" : measureField === "amount" && source === "payrollCostAllocations" ? "Costo de nómina" : measureField === "amount" ? "Importe" : measureField;
   const title = source === "posTickets" ? aggregation === "average" ? "Ticket promedio de punto de venta" : "Punto de venta" : source === "attendance" ? "Asistencia" : source === "stock" ? "Inventario" : source === "expenseEntries" ? "Gastos" : source === "payroll" ? "Nómina" : source === "creditNotes" ? "Notas de crédito" : source === "salesLines" ? "Ventas por producto" : source === "customerInvoices" ? "Facturación de clientes" : source === "vendorBills" ? "Facturas de proveedores" : source === "purchaseOrders" ? "Órdenes de compra" : source === "salesOrders" ? "Órdenes de venta" : "Libro diario";
-  const plan: BusinessPlan = { source, period, ...(range ? { dateRange: range } : {}), measures: [{ field: measureField, label, aggregation }], filters, ...(groupBy ? { groupBy } : {}), view, limit, title };
+  const matrixTitle = matrixView && groupBy && seriesBy
+    ? `${label} por ${timeGrain && ["date", "period"].includes(groupBy) ? timeLabels[timeGrain] : groupLabels[groupBy] ?? groupBy} y ${timeGrain && ["date", "period"].includes(seriesBy) ? timeLabels[timeGrain] : groupLabels[seriesBy] ?? seriesBy}`
+    : title;
+  const matrixGrain = matrixView && [groupBy, seriesBy].some((dimension) => ["date", "period"].includes(dimension ?? "")) ? timeGrain : undefined;
+  const plan: BusinessPlan = { source, period, ...(range ? { dateRange: range } : {}), measures: [{ field: measureField, label, aggregation }], filters, ...(groupBy ? { groupBy } : {}), ...(seriesBy ? { seriesBy } : {}), ...(matrixGrain ? { timeGrain: matrixGrain } : {}), view, limit, title: matrixTitle };
   return validateBusinessPlan(plan) ? null : plan;
 }
 
@@ -744,8 +757,39 @@ export function businessFidelityIssue(intent: string, spec: DashboardSpec): stri
     const expected = buildBusinessSpec(marker.plan, demoErpProvider, marker.today ?? demoToday);
     return JSON.stringify(spec.elements) === JSON.stringify(expected.elements) ? null : "Las cifras o la visualización no coinciden con los registros consultados.";
   }
-  if (!marker?.plan || JSON.stringify(marker.plan) !== JSON.stringify(plan)) return "La respuesta no conserva la consulta de negocio solicitada.";
-  const expected = buildBusinessSpec(plan!, demoErpProvider, marker.today ?? demoToday);
-  if (JSON.stringify(spec.elements) !== JSON.stringify(expected.elements)) return "Las cifras, filtros o visualizaciones no coinciden con los registros del período.";
+  if (!marker?.plan || !businessPlansPreserveRequest(plan!, marker.plan)) return "La respuesta no conserva la consulta de negocio solicitada.";
+  const expected = buildBusinessSpec(marker.plan, demoErpProvider, marker.today ?? demoToday);
+  if (JSON.stringify(withoutPresentationCopy(spec.elements)) !== JSON.stringify(withoutPresentationCopy(expected.elements))) return "Las cifras, filtros o visualizaciones no coinciden con los registros del período.";
   return null;
+}
+
+function withoutPresentationCopy(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutPresentationCopy);
+  if (!value || typeof value !== "object") return value;
+  const object = value as Record<string, unknown>;
+  const presentationKeys = new Set(["title", "description", "helper", "subtitle", "periodLabel", "rowLabel", "columnLabel", "measureLabel"]);
+  return Object.fromEntries(Object.entries(object)
+    .filter(([key]) => !presentationKeys.has(key) && !(key === "label" && "key" in object && "format" in object))
+    .map(([key, item]) => [key, withoutPresentationCopy(item)]));
+}
+
+function businessPlansPreserveRequest(expected: BusinessPlan, actual: BusinessPlan): boolean {
+  const matrix = ["matrix", "heatmap"].includes(expected.view) && expected.view === actual.view;
+  const sameAxes = expected.groupBy === actual.groupBy && expected.seriesBy === actual.seriesBy;
+  const transposedAxes = matrix && expected.groupBy === actual.seriesBy && expected.seriesBy === actual.groupBy;
+  const sameMeasures = (measures: BusinessPlan["measures"]) => measures.map(({ field, as, aggregation, filters }) => ({ field, as, aggregation: aggregation ?? "sum", filters: filters ?? [] }));
+  return expected.source === actual.source
+    && expected.period === actual.period
+    && expected.month === actual.month
+    && JSON.stringify(expected.dateRange) === JSON.stringify(actual.dateRange)
+    && JSON.stringify(expected.timeRange) === JSON.stringify(actual.timeRange)
+    && JSON.stringify(sameMeasures(expected.measures)) === JSON.stringify(sameMeasures(actual.measures))
+    && JSON.stringify(expected.filters ?? []) === JSON.stringify(actual.filters ?? [])
+    && (sameAxes || transposedAxes)
+    && expected.view === actual.view
+    && expected.limit === actual.limit
+    && expected.timeGrain === actual.timeGrain
+    && JSON.stringify(expected.orderBy) === JSON.stringify(actual.orderBy)
+    && JSON.stringify(expected.derived) === JSON.stringify(actual.derived)
+    && Boolean(expected.comparePreviousMonth) === Boolean(actual.comparePreviousMonth);
 }

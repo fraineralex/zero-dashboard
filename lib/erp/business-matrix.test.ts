@@ -25,7 +25,15 @@ describe("generated pivot matrices and heatmaps", () => {
     expect(requestFidelityIssue(intent, spec)).toBeNull();
     expect(dashboardCatalog.validate(spec).success).toBe(true);
     expect(validateCanvasDesign(spec)).toBeNull();
-    expect(planBusinessQuestion(intent)).toBeNull();
+    expect(planBusinessQuestion(intent)).toMatchObject({
+      source: "payrollCostAllocations",
+      period: "thisMonth",
+      groupBy: "department",
+      seriesBy: "category",
+      view: "heatmap",
+      measures: [{ field: "amount", label: "Costo de nómina" }],
+      title: "Costo de nómina por departamento y categoría",
+    });
     expect(requestFidelityIssue(intent, buildBusinessSpec({ ...payroll, view: "table" }))).toContain("mapa de calor");
   });
 

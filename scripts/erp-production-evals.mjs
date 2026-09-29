@@ -292,6 +292,19 @@ const scenarios = [
     },
   },
   {
+    name: "purchase-order matrix preserves supplier rows and status columns",
+    intent: "Tabla dinámica de órdenes de compra de este mes, proveedores como filas y estado de la orden como columnas, usando el importe",
+    verify(spec) {
+      const plan = spec.state?.business?.plan;
+      assert(plan?.source === "purchaseOrders" && plan.period === "thisMonth", "the matrix must query current-month purchase orders");
+      assert(plan.view === "matrix" && plan.groupBy === "supplier" && plan.seriesBy === "status", "the matrix axes must match suppliers as rows and order status as columns");
+      const matrix = findBlock(spec, "MatrixCard")?.props;
+      assert(Array.isArray(matrix?.rows) && matrix.rows.length > 0 && Array.isArray(matrix?.columns) && matrix.columns.length > 0, "the response must render a populated two-dimensional matrix");
+      assert(matrix.rowLabel === "proveedor" && matrix.columnLabel === "estado", "the visible axes must be labeled in Spanish");
+      assert(matrix.rows.every((row) => row.label && row.values.length === matrix.columns.length), "every supplier row must preserve all status cells");
+    },
+  },
+  {
     name: "overdue supplier bills with supplier, due date, and amount",
     intent: "Cuánto debemos a proveedores por facturas vencidas? Muéstrame proveedor, vencimiento y monto",
     verify(spec) {

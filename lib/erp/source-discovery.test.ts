@@ -19,6 +19,11 @@ describe("semantic ERP source discovery", () => {
     expect(discoverBusinessSources(intent)).toEqual(["payrollTaxPayments"]);
     expect(requestedBusinessDimensions(intent)).toEqual(["type", "period"]);
   });
+  it("extracts both dimensions named as matrix rows and columns", () => {
+    const intent = "Tabla dinámica de órdenes de compra de este mes, proveedores como filas y estado de la orden como columnas, usando el importe";
+    expect(requestedBusinessDimensions(intent)).toEqual(["supplier", "status"]);
+    expect(discoverBusinessSources(intent)).toEqual(["purchaseOrders"]);
+  });
   it("extracts only the payroll components explicitly requested for a departmental table", () => {
     expect(requestedPayrollComponentCategories("Tabla con salario base, comisiones y horas extra por departamento para septiembre de 2026")).toEqual(["Salario base", "Comisiones", "Horas extra"]);
     expect(requestedPayrollComponentCategories("Impuestos patronales de nómina por departamento")).toEqual(["TSS patronal", "INFOTEP patronal"]);

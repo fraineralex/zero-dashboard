@@ -73,6 +73,17 @@ describe("business questions preserve measures, scope and supporting records", (
     ]);
     expect(spec.elements.records.props.data).toHaveLength(24);
   });
+  it("builds a purchase-order matrix from explicit row and column axes without the model", () => {
+    const intent = "Tabla dinámica de órdenes de compra de este mes, proveedores como filas y estado de la orden como columnas, usando el importe";
+    const plan = planBusinessQuestion(intent)!;
+    expect(plan).toMatchObject({ source: "purchaseOrders", period: "thisMonth", groupBy: "supplier", seriesBy: "status", view: "matrix" });
+    expect(validateBusinessPlan(plan)).toBeNull();
+    const spec = buildBusinessSpec(plan);
+    expect(spec.elements.matrix.type).toBe("MatrixCard");
+    expect((spec.elements.matrix.props as { rowLabel: string }).rowLabel).toBe("proveedor");
+    expect((spec.elements.matrix.props as { columnLabel: string }).columnLabel).toBe("estado");
+    expect(requestFidelityIssue(intent, spec)).toBeNull();
+  });
   it("derives monthly customer invoice series from dates without inventing missing months", () => {
     const plan: BusinessPlan = { source: "customerInvoices", period: "all", groupBy: "date", timeGrain: "month", seriesBy: "customer", measures: [{ field: "amount", label: "Facturado" }], view: "line", limit: 30, title: "Facturación mensual por cliente" };
     const spec = buildBusinessSpec(plan);

@@ -84,7 +84,7 @@ export function isLateArrivalQuestion(intent: string): boolean {
 export function requestedBusinessDimensions(intent: string): string[] {
   const text = normalizeErpQuestion(intent);
   const marker = text.match(/\bpor\b|cada|segun|desglos|distribu|repart|composicion/);
-  const breakdown = marker ? text.slice(marker.index) : "";
+  const breakdown = marker ? text.slice(marker.index) : /\b(?:filas?|columnas?)\b/.test(text) ? text : "";
   const columns = text.match(/\b(?:con|incluye|incluyendo|que muestre|mostrando)\b(.+)$/)?.[1] ?? "";
   const aliases: [string, RegExp][] = [
     ["employee", /\b(?:nombres?|empleados?|trabajadores?|personas?)\b/], ["department", /\bdepartamentos?\b/], ["category", /\b(?:categorias?|rubros?|componentes?)\b/],
@@ -135,6 +135,7 @@ export function discoverBusinessSources(intent: string): ErpCollection[] {
   if (isMonthlyPayrollDepartmentQuestion(intent)) return ["payrollCostAllocations"];
   if (isPayrollCostBreakdownQuestion(intent)) return ["payrollCostLines"];
   if (payrollCostDetailCategory(intent)) return ["payrollCostLines"];
+  if (/\bordenes? de compra\b/.test(text)) return ["purchaseOrders"];
   if (/cajer[oa]s?/.test(text) || /ventas? de la ultima hora|ventas? en la ultima hora/.test(text)) return ["posTickets"];
   if (/notas? de credito|devolucion(?:es)? de factur/.test(text)) return ["creditNotes"];
   if (isPayrollTaxPaymentQuestion(intent)) return ["payrollTaxPayments"];
