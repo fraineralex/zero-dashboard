@@ -22,6 +22,12 @@ el gasto corriente y el pago de personal de este mes” falló en producción co
 personal y gastos corrientes, se agregó el caso a la regresión, y tras el
 despliegue la batería quedó en 26/26; la suite local quedó en 337/337.
 
+La siguiente pasada adversarial encontró dos fallos de flexión singular:
+“costo laboral” y “gasto operacional” se rechazaban aunque sus plurales sí
+estaban contemplados. Se corrigieron los patrones y se incorporaron ambas
+variantes. Tras desplegar, las 28 evaluaciones de producción pasaron y la
+suite local quedó en 339/339.
+
 Esto verifica los fallos observados, no cobertura universal. Siguen vigentes
 los límites de los puntos 1–6 siguientes, en especial que no hay una conexión
 real a Odoo ni almacenamiento compartido de recetas.
