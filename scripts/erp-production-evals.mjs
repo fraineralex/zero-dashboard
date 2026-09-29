@@ -622,6 +622,22 @@ const scenarios = [
     },
   },
   {
+    name: "inventory table preserves requested product-warehouse order and both stock measures",
+    intent: "Tabla de inventario por producto y almacén con disponible y stock mínimo",
+    verify(spec) {
+      const plan = spec.state?.business?.plan;
+      const table = findBlock(spec, "DataTable");
+      const rows = table?.props.data;
+      const columns = table?.props.columns;
+      assert(plan?.source === "stock" && plan.period === "all" && plan.groupBy === "product" && plan.seriesBy === "warehouse" && plan.view === "table", "inventory must be grouped by product first, then warehouse");
+      assert(plan.measures?.map((measure) => measure.field).join(",") === "available,minimum", "both available stock and reorder minimum must be retained");
+      assert(Array.isArray(columns) && columns.map((column) => column.key).slice(0, 4).join(",") === "product,warehouse,available,minimum", "the table must visibly label both identities and requested measures in order");
+      assert(/producto y almac[eé]n/i.test(String(table?.props.title)), "the table title must use user-facing Spanish dimension labels");
+      assert(Array.isArray(rows) && rows.length > 0 && rows.every((row) => row.product && row.warehouse && Number.isFinite(Number(row.available)) && Number.isFinite(Number(row.minimum))), "every row must identify the SKU name, warehouse, available quantity, and minimum");
+      assert(table?.props.totals === undefined && table?.props.total === undefined, "do not sum stock quantities across different products and units");
+    },
+  },
+  {
     name: "payroll growth with same-basis adjacent months",
     intent: "Porcentaje de crecimiento de nómina del mes anterior respecto al mes actual",
     verify(spec) {

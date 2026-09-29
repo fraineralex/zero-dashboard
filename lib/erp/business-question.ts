@@ -58,7 +58,7 @@ const normal = normalizeErpQuestion;
 const money = (value: number) => new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(value);
 const number = (value: number) => new Intl.NumberFormat("es-DO", { maximumFractionDigits: 2 }).format(value);
 const moneyFields = new Set(["amount", "appliedAmount", "remainingAmount", "subtotal", "gross", "deductions", "net", "employerCost", "employerTaxes", "tssEmployer", "infotepEmployer", "debit", "credit", "unitCost", ...salesFinancialFields, ...Object.values(relationships).flatMap((relation) => Object.entries(relation.fields).filter(([, field]) => field.monetary).map(([key]) => key))]);
-const groupLabels: Record<string, string> = { customer: "cliente", supplier: "proveedor", product: "producto", productId: "SKU", id: "Referencia", account: "cuenta", category: "categoría", date: "día", period: "mes", type: "tipo de impuesto", paymentMethod: "método de pago", status: "estado", department: "departamento", cashier: "cajera", register: "caja", salesperson: "vendedor" };
+const groupLabels: Record<string, string> = { customer: "cliente", supplier: "proveedor", product: "producto", warehouse: "almacén", productId: "SKU", id: "Referencia", account: "cuenta", category: "categoría", date: "día", period: "mes", type: "tipo de impuesto", paymentMethod: "método de pago", status: "estado", department: "departamento", cashier: "cajera", register: "caja", salesperson: "vendedor" };
 const timeLabels: Record<BusinessTimeGrain, string> = { day: "día", week: "semana (inicio lunes)", month: "mes", quarter: "trimestre", year: "año" };
 const timeDimensions: Record<BusinessTimeGrain, string> = { day: "date", week: "week", month: "period", quarter: "quarter", year: "year" };
 export const businessPlanDimensions = (plan: BusinessPlan) => [plan.groupBy, plan.seriesBy].filter(Boolean).map((field) => plan.timeGrain && ["date", "period"].includes(field!) ? timeDimensions[plan.timeGrain] : field === "stockWarehouse" ? "warehouse" : ["orderStatus", "invoiceStatus", "stockStatus"].includes(field!) ? "status" : field);
@@ -685,7 +685,7 @@ function buildBusinessView(plan: BusinessPlan, provider: ErpReadProvider, today:
         label: selectedMeasure.label,
         format: moneyFields.has(selectedMeasure.field) ? "dop" : "number",
       }));
-      const totals = plan.view === "table" && keys.length === buckets.size && plan.measures.length > 1 && plan.measures.every((selectedMeasure) => !selectedMeasure.aggregation || selectedMeasure.aggregation === "sum")
+      const totals = plan.source !== "stock" && plan.view === "table" && keys.length === buckets.size && plan.measures.length > 1 && plan.measures.every((selectedMeasure) => !selectedMeasure.aggregation || selectedMeasure.aggregation === "sum")
         ? Object.fromEntries(plan.measures.map((selectedMeasure) => [businessMeasureKey(selectedMeasure), selected.reduce((sum, row) => sum + Number(row[businessMeasureKey(selectedMeasure)] ?? 0), 0)]))
         : undefined;
       add("records", "DataTable", { title: `Detalle por ${groupLabel} y ${seriesLabel}`, description: `${disclosure}${keys.length} grupos y ${selected.length} combinaciones · datos simulados`, data: selected,

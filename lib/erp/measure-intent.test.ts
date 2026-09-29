@@ -7,6 +7,28 @@ import { validateBusinessRequest } from "./luna-business-planner";
 import { requestFidelityIssue } from "@/lib/dashboard/fidelity";
 
 describe("explicit multi-measure intent", () => {
+  it("shows available and minimum stock by product and warehouse in the user's requested order", () => {
+    const intent = "Tabla de inventario por producto y almacén con disponible y stock mínimo";
+    const plan = planBusinessQuestion(intent);
+    expect(plan).toMatchObject({ source: "stock", period: "all", groupBy: "product", seriesBy: "warehouse", view: "table" });
+    expect(plan?.measures).toEqual([
+      { field: "available", label: "Existencias disponibles", aggregation: "sum" },
+      { field: "minimum", label: "Stock mínimo", aggregation: "sum" },
+    ]);
+    const table = Object.values(buildBusinessSpec(plan!).elements).find((element) => element.type === "DataTable");
+    const columns = table?.props.columns as { key: string; label: string }[];
+    const rows = table?.props.data as Record<string, unknown>[];
+    expect(columns).toEqual(expect.arrayContaining([
+      { key: "product", label: "Producto" },
+      { key: "warehouse", label: "Almacén" },
+      { key: "available", label: "Existencias disponibles", format: "number" },
+      { key: "minimum", label: "Stock mínimo", format: "number" },
+    ]));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((row) => row.product && row.warehouse && Number.isFinite(Number(row.available)) && Number.isFinite(Number(row.minimum)))).toBe(true);
+    expect(table?.props.totals).toBeUndefined();
+  });
+
   it("preserves and validates every requested payroll amount grouped by department", () => {
     const intent = "Tabla de nómina por departamento con salario bruto, deducciones y salario neto";
     const incomplete: BusinessPlan = {

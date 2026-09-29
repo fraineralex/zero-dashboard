@@ -24,6 +24,9 @@ describe("semantic ERP source discovery", () => {
     expect(requestedBusinessDimensions(intent)).toEqual(["supplier", "status"]);
     expect(discoverBusinessSources(intent)).toEqual(["purchaseOrders"]);
   });
+  it("preserves the requested order of product and warehouse dimensions", () => {
+    expect(requestedBusinessDimensions("Tabla de inventario por producto y almacén con disponible y stock mínimo")).toEqual(["product", "warehouse"]);
+  });
   it("recognizes account as the requested journal-entry dimension", () => {
     const intent = "Asientos contables de este mes por cuenta con débito y crédito";
     expect(requestedBusinessDimensions(intent)).toEqual(["account"]);
@@ -105,6 +108,6 @@ describe("semantic ERP source discovery", () => {
   it("does not mistake personal payroll for a request to list people", () => {
     const intent = "Reparte en porciones el costo de personal del mes por rubro: salario base, comisión, extra y cargas sociales";
     expect(requestedBusinessDimensions(intent)).toEqual(["category"]);
-    expect(requestedBusinessDimensions("Costo de personal por departamentos y personas")).toEqual(["employee", "department"]);
+    expect(requestedBusinessDimensions("Costo de personal por departamentos y personas")).toEqual(["department", "employee"]);
   });
 });

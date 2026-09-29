@@ -110,7 +110,10 @@ export function requestedBusinessDimensions(intent: string): string[] {
   if (dimensions.has("salesperson")) dimensions.delete("employee");
   if (/\bnombres?\b/.test(columns) && (/\b(?:empleados?|trabajadores?|personas?|personal)\b/.test(text) || /\bdepartamentos?\b/.test(columns))) dimensions.add("employee");
   if (/\b(?:departamentos?|areas?)\b/.test(columns)) dimensions.add("department");
-  return aliases.map(([field]) => field).filter((field) => dimensions.has(field));
+  return aliases.map(([field, pattern]) => ({ field, index: pattern.exec(breakdown)?.index ?? pattern.exec(text)?.index ?? Number.MAX_SAFE_INTEGER }))
+    .filter(({ field }) => dimensions.has(field))
+    .sort((left, right) => left.index - right.index)
+    .map(({ field }) => field);
 }
 
 export function isPayrollCostBreakdownQuestion(intent: string): boolean {

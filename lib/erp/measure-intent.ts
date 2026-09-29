@@ -32,6 +32,11 @@ const measureAliases: Partial<Record<ErpCollection, MeasureAlias[]>> = {
     { field: "costOfSales", label: "Costo de ventas", patterns: [/\bcostos? de ventas\b/, /\bcostos? de lo vendido\b/, /\bcostos? vendidos\b/] },
     { field: "grossProfit", label: "Utilidad bruta", patterns: [/\butilidad bruta\b/, /\bganancia bruta\b/] },
   ],
+  stock: [
+    { field: "available", label: "Existencias disponibles", patterns: [/\b(?:disponible|existencias?|stock disponible|cantidad en stock)\b/] },
+    { field: "minimum", label: "Stock mínimo", patterns: [/\b(?:minimo|minima|umbral|punto de reposicion)\b/] },
+    { field: "unitCost", label: "Costo unitario", patterns: [/\b(?:costo|coste) unitario\b/] },
+  ],
   journalEntries: [
     { field: "debit", label: "Débitos", patterns: [/\bdebitos?\b/, /\bdebe\b/] },
     { field: "credit", label: "Créditos", patterns: [/\bcreditos?\b/, /\bhaber\b/] },
@@ -62,6 +67,7 @@ export function resolveExplicitMeasures(plan: BusinessPlan, intent: string): Bus
   const available = new Set(plan.source === "payroll" ? ["gross", "deductions", "net"] :
     plan.source === "payrollRuns" ? ["gross", "net", "employerTaxes", "employerCost", "tssEmployer", "infotepEmployer"] :
     plan.source === "salesLines" ? ["quantity", "subtotal", "costOfSales", "grossProfit"] :
+    plan.source === "stock" ? ["available", "minimum", "unitCost"] :
     plan.source === "journalEntries" ? ["debit", "credit"] :
     plan.source === "creditNotes" ? ["amount", "appliedAmount", "remainingAmount"] : []);
   const safeMeasures = requested.filter((measure) => available.has(measure.field)).map((measure) => {
