@@ -698,6 +698,11 @@ th,td { height:37px; padding:0 12px 0 0; border-bottom:1px solid #eeeeec; white-
 .pie-part-amount { font:10px var(--font-geist-mono); color:var(--muted-foreground); white-space:nowrap; }
 .pie-chart-card .pie-graphic { height:300px; }
 .pie-chart-card .pie-detail { min-width:0; }
+.pie-value-label { fill:var(--foreground); font:500 11px var(--font-geist-mono); }
+.pie-share-label { fill:var(--muted-foreground); font-size:10px; }
+.pie-center-label { fill:var(--foreground); font:600 18px var(--font-geist-mono); }
+.pie-center-caption { fill:var(--muted-foreground); font:400 9px var(--font-geist-sans); }
+.pie-chart-card .pie-graphic { max-width:520px; margin-inline:auto; }
 .voice-float[data-state="working"] .voice-orb { animation:voice-orb-idle 1.1s ease-in-out infinite; }
 .voice-subtitles { position:fixed; z-index:54; bottom:26px; left:50%; transform:translateX(-50%); width:max-content; max-width:min(760px,calc(100vw - 240px)); pointer-events:none; text-align:center; }
 .voice-subtitles>span { display:inline; padding:7px 12px; border-radius:8px; background:#101817e8; color:#fff; font-size:clamp(14px,1.2vw,19px); line-height:1.8; box-decoration-break:clone; -webkit-box-decoration-break:clone; }

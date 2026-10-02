@@ -2,7 +2,7 @@
 
 import { type ReactNode, useMemo, useState } from "react";
 import { ArrowDownRight, ArrowUpDown, ArrowUpRight, Check, ChevronRight, CircleAlert, Minus, Search, X } from "lucide-react";
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, Line, LineChart, Pie, PieChart, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Label, LabelList, Line, LineChart, Pie, PieChart, XAxis, YAxis } from "recharts";
 import { ChartContainer, ChartLegend, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
@@ -86,13 +86,15 @@ export function LineChartCard({ props }: { props: BaseCardProps & { data: ChartR
     <CardFrame {...props} description={normalized ? `${props.description ?? "Comparative movement"} · Normalized range 0–100` : props.description}>
       <button className="chart-action-layer" aria-label={props.action ? `Open ${props.action}` : undefined} onClick={props.action ? () => navigate(props.action as "revenue") : undefined} tabIndex={props.action ? 0 : -1}>
         <ChartContainer config={normalized ? displayConfig : chartConfig(props.series)} className="chart-standard" aria-label={`${props.title} chart`}>
-          <LineChart data={chartData} margin={{ top: 12, right: 8, bottom: 0, left: 0 }}>
+          <LineChart data={chartData} margin={{ top: !normalized && props.series.length === 1 && props.data.length <= 6 ? 28 : 12, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke="var(--grid-line)" />
             <XAxis dataKey={props.xKey} tickLine={false} axisLine={false} tickMargin={10} interval="preserveStartEnd" minTickGap={24} />
             <YAxis yAxisId="left" domain={normalized ? [0, 100] : undefined} tickLine={false} axisLine={false} width={normalized ? 42 : axisWidth(leftSeries?.format ?? props.format)} tickFormatter={(value) => normalized ? `${Math.round(value)}` : formatValue(value, leftSeries?.format ?? props.format)} />
             {!normalized && rightSeries ? <YAxis yAxisId="right" orientation="right" tickLine={false} axisLine={false} width={axisWidth(rightSeries.format)} tickFormatter={(value) => formatValue(value, rightSeries.format)} /> : null}
             <ChartTooltip cursor={{ stroke: "var(--border-strong)", strokeDasharray: "3 3" }} content={<ChartTooltipContent formatter={(value, name, item) => { const source = props.series.find((series) => series.label === name); const actual = normalized && source ? item.payload?.[source.key] : value; return formatValue(actual as string | number, source?.format ?? props.format); }} />} />
-            {displaySeries.map((series, index) => <Line key={series.key} name={series.label} yAxisId={normalized ? "left" : series.axis ?? "left"} dataKey={series.displayKey} type="monotone" stroke={`var(--color-${series.displayKey})`} strokeWidth={index === 0 ? 2.2 : 1.8} strokeDasharray={index > 2 ? "4 3" : undefined} dot={needsVisibleLinePoints(chartData, series.displayKey) ? { r: 3.5, strokeWidth: 1 } : false} activeDot={{ r: 3 }} isAnimationActive={false} />)}
+            {displaySeries.map((series, index) => <Line key={series.key} name={series.label} yAxisId={normalized ? "left" : series.axis ?? "left"} dataKey={series.displayKey} type="monotone" stroke={`var(--color-${series.displayKey})`} strokeWidth={index === 0 ? 2.2 : 1.8} strokeDasharray={index > 2 ? "4 3" : undefined} dot={needsVisibleLinePoints(chartData, series.displayKey) ? { r: 3.5, strokeWidth: 1 } : false} activeDot={{ r: 3 }} isAnimationActive={false}>
+              {!normalized && props.series.length === 1 && props.data.length <= 6 ? <LabelList dataKey={series.key} position="top" offset={12} formatter={(value) => formatValue(value, series.format ?? props.format)} className="chart-value-label" /> : null}
+            </Line>)}
             {props.series.length > 1 ? <ChartLegend verticalAlign="top" /> : null}
           </LineChart>
         </ChartContainer>
@@ -138,14 +140,14 @@ export function BarChartCard({ props }: { props: BaseCardProps & { data: ChartRo
       <div className={props.horizontal ? "horizontal-bar-viewport" : undefined} tabIndex={props.horizontal && layout.scroll ? 0 : undefined} role={props.horizontal && layout.scroll ? "region" : undefined} aria-label={props.horizontal && layout.scroll ? `${props.title}: desplázate para ver todos los grupos` : undefined}>
       <ChartContainer config={chartConfig(props.series)} className="chart-standard" style={props.horizontal ? { height: layout.height } : undefined} aria-label={`${props.title} chart`}>
         <BarChart data={props.data} layout={props.horizontal ? "vertical" : "horizontal"} margin={{ top: props.horizontal ? 12 : props.data.length <= 6 ? 23 : 12, right: props.horizontal ? layout.rightMargin : 10, bottom: 0, left: props.horizontal ? 8 : 0 }}>
-          <CartesianGrid vertical={!props.horizontal} horizontal={props.horizontal} stroke="var(--grid-line)" />
+          <CartesianGrid vertical={props.horizontal} horizontal={!props.horizontal} stroke="var(--grid-line)" />
           {props.horizontal ? <YAxis dataKey={props.xKey} type="category" tickLine={false} axisLine={false} width={categoryWidth} tickFormatter={(value: string) => value.length > categoryLength ? `${value.slice(0, categoryLength - 1)}…` : value} /> : <XAxis dataKey={props.xKey} tickLine={false} axisLine={false} tickMargin={10} />}
           {props.horizontal ? <XAxis type="number" domain={signedBarDomain} tickLine={false} axisLine={false} tickMargin={8} minTickGap={35} interval="preserveStartEnd" tickFormatter={(value) => formatValue(value, firstSeries?.format ?? props.format)} /> : <YAxis domain={signedBarDomain} tickLine={false} axisLine={false} width={axisWidth(firstSeries?.format ?? props.format)} tickFormatter={(value) => formatValue(value, firstSeries?.format ?? props.format)} />}
           <ChartTooltip cursor={{ fill: "var(--muted)" }} content={<ChartTooltipContent formatter={(value, name) => formatValue(value, props.series.find((item) => item.label === name)?.format ?? props.format)} />} />
           {props.series.map((series) => <Bar key={series.key} name={series.label} dataKey={series.key} fill={`var(--color-${series.key})`} radius={props.horizontal ? [0, 3, 3, 0] : [3, 3, 0, 0]} maxBarSize={34} isAnimationActive={false}>
             {!hasNegative && !props.horizontal && props.series.length === 1 && props.data.length <= 6 ? props.data.map((row, index) => <Cell key={String(row[props.xKey])} fill={analyticalSeriesColor(index)} />) : null}
             {showHorizontalLabels ? <LabelList dataKey={series.key} position="right" offset={8} formatter={(value) => label(value)} className="chart-value-label" /> : null}
-            {!hasNegative && !props.horizontal && props.series.length === 1 && props.data.length <= 6 ? <LabelList dataKey={series.key} position="top" formatter={(value) => formatValue(Number(value ?? 0), series.format ?? props.format)} className="chart-value-label" /> : null}
+            {!hasNegative && !props.horizontal && props.data.length * props.series.length <= 6 ? <LabelList dataKey={series.key} position="top" formatter={(value) => formatValue(Number(value ?? 0), series.format ?? props.format)} className="chart-value-label" /> : null}
           </Bar>)}
           {props.series.length > 1 ? <ChartLegend verticalAlign="top" height={24} /> : null}
         </BarChart>
@@ -171,8 +173,17 @@ export function PieChartCard({ props }: { props: BaseCardProps & { data: ChartRo
     {total > 0 ? <div className="pie-card-body">
       <ChartContainer config={{ value: { label: props.title } }} className="pie-graphic" aria-label={`${props.title}: ${values.map((row) => `${row.name} ${exact(row.value)}`).join(", ")}`}>
         <PieChart>
-          <Pie data={slices} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={props.chartStyle === "donut" ? "58%" : 0} outerRadius="82%" paddingAngle={slices.length > 1 ? 1 : 0} stroke="var(--panel)" strokeWidth={slices.length > 1 ? 2 : 0} isAnimationActive={false}>
+          <Pie data={slices} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={props.chartStyle === "donut" ? "48%" : 0} outerRadius="68%" paddingAngle={slices.length > 1 ? 1 : 0} stroke="var(--panel)" strokeWidth={slices.length > 1 ? 2 : 0} isAnimationActive={false}
+            labelLine={false}
+            label={slices.length <= 6 && slices.every((row) => row.value / total >= 0.04) ? ({ x, y, textAnchor, value }) => <text x={x} y={y} textAnchor={textAnchor} dominantBaseline="middle" className="pie-value-label"><tspan x={x}>{formatValue(Number(value), props.format)}</tspan><tspan x={x} dy="15" className="pie-share-label">{((Number(value) / total) * 100).toFixed(1)}%</tspan></text> : false}>
             {slices.map((row) => <Cell key={row.name} fill={row.color} />)}
+            {props.chartStyle === "donut" ? <Label position="center" content={({ viewBox }) => {
+              if (!viewBox) return null;
+              // Recharts 3 resolves center labels against the Cartesian chart viewport.
+              const cx = "cx" in viewBox ? Number(viewBox.cx) : Number(viewBox.x ?? 0) + Number(viewBox.width ?? 0) / 2;
+              const cy = "cy" in viewBox ? Number(viewBox.cy) : Number(viewBox.y ?? 0) + Number(viewBox.height ?? 0) / 2;
+              return <text x={cx} y={cy} textAnchor="middle" dominantBaseline="middle" className="pie-center-label"><tspan x={cx} dy="-4">{formatValue(total, props.format)}</tspan><tspan x={cx} dy="20" className="pie-center-caption">{t("Suma del período")}</tspan></text>;
+            }} /> : null}
           </Pie>
           <ChartTooltip content={({ active, payload }) => {
             const entry = payload?.[0];
