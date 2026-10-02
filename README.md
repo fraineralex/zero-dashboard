@@ -1,9 +1,8 @@
-# Zero Dashboard
+# Zero Dash
 
-Zero Dashboard is an analytics product whose central canvas adapts to the
-question being investigated. It starts as a useful, deterministic SaaS
-dashboard and supports semantic drill-down through navigation, configured
-suggestions, typed commands, and browser-native voice input.
+Zero Dash is an analytics product whose central canvas starts empty and adapts
+to the question being investigated. Ask by text or continuous voice, compose a
+view, and export the resulting canvas as PNG or print it to PDF.
 
 The application is not a chatbot beside a dashboard. The dashboard itself is
 the answer. The shell stays stable while only the analytical canvas is
