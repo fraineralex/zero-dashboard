@@ -319,9 +319,19 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
   };
   if (isMonthlyPayrollDepartmentQuestion(intent)) {
     const components = requestedPayrollComponentCategories(intent);
-    if (components.length < 2 || !/\b(?:tabla|lista|listado)\b/.test(text)) return null;
     const month = requestedFullMonth(intent);
     const period = month ? "all" as const : /mes anterior|mes pasado/.test(text) ? "previousMonth" as const : "thisMonth" as const;
+    if (components.length < 2 || !/\b(?:tabla|lista|listado)\b/.test(text)) {
+      if (/\bnet[oa]\b|evolucion|tendencia|mes a mes|por mes|trimestr|anual/.test(text) || requestedDateRange(intent) && !month) return null;
+      if (components.length > 1) return null;
+      return {
+        source: "payrollCostAllocations", period, ...(month ? { month } : {}),
+        measures: [{ field: "amount", label: components[0] ?? (/\bbrut[oa]\b/.test(text) ? "Nómina bruta" : "Costo de nómina") }],
+        ...(components.length === 1 ? { filters: [{ field: "category", value: components[0] }] } : /\bbrut[oa]\b/.test(text) ? { filters: [{ field: "basis", value: "Remuneración bruta" }] } : {}),
+        groupBy: "department", view: isPieChartQuestion(intent) || /distribu|porcent|participacion|repart/.test(text) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar",
+        limit: 30, title: "Costo de nómina por departamento",
+      };
+    }
     return {
       source: "payrollCostAllocations", period, ...(month ? { month } : {}),
       measures: components.map((category) => ({ field: "amount", as: `payroll_${category.toLowerCase().replaceAll(" ", "_")}`, label: category, filters: [{ field: "category", value: category }] })),

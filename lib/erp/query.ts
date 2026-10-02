@@ -1,5 +1,6 @@
 import { demoErpProvider, demoMonthLabel, demoToday, type ErpCollection, type ErpReadProvider, type ErpRecord } from "@/lib/erp/demo";
 import { requestedCalendarMonth } from "@/lib/erp/calendar-period";
+import { normalizeErpQuestion } from "@/lib/erp/question-language";
 import type { DashboardElement, DashboardSpec } from "@/types/analytics";
 
 type FieldFilter = { field: string; op: "eq" | "startsWith"; value: string | number };
@@ -33,7 +34,7 @@ export const erpFields: Record<ErpCollection, { dimensions: string[]; measures: 
   stock: { dimensions: ["id", "product", "warehouse", "status"], measures: ["available", "minimum", "unitCost"] },
   attendance: { dimensions: ["id", "date", "employee", "department", "status"], measures: [] },
 };
-const normalize = (value: string) => value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const normalize = normalizeErpQuestion;
 const dop = (value: number) => new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP", maximumFractionDigits: 0 }).format(value);
 const element = (type: string, props: Record<string, unknown>): DashboardElement => ({ type, props, children: [] });
 const root = (title: string, subtitle: string, children: string[], layout = "AnalysisGrid"): DashboardElement => ({ type: layout, props: { title, subtitle }, children });

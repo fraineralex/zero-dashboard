@@ -353,7 +353,7 @@ describe("business questions preserve measures, scope and supporting records", (
       expect(allocations.reduce((sum, row) => sum + Number(row.amount), 0)).toBe(line.amount);
     }
     const intent = "Gráfico de tarta del costo de nómina por departamento este mes";
-    expect(planBusinessQuestion(intent)).toBeNull();
+    expect(planBusinessQuestion(intent)).toMatchObject({ source: "payrollCostAllocations", period: "thisMonth", groupBy: "department", view: "pie" });
     const plan = { source: "payrollCostAllocations" as const, period: "thisMonth" as const, groupBy: "department", measures: [{ field: "amount", label: "Costo de nómina" }], view: "pie" as const, limit: 20, title: "Costo mensual de nómina por departamento" };
     const spec = buildBusinessSpec(plan);
     const monthlyRun = demoErpProvider.list("payrollRuns").find((row) => row.period === demoToday.slice(0, 7))!;
