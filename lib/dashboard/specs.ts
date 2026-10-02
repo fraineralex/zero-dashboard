@@ -430,6 +430,10 @@ function formatValueForMetric(value: number, format: CustomSeries["format"]) {
   return number(value);
 }
 
+export function buildEmptySpec(): DashboardSpec {
+  return spec("AnalysisGrid", "Tu lienzo empieza con una pregunta", "Zero Dash · datos de demostración", {}, []);
+}
+
 export function buildDefaultSpec(context: AnalyticsContext): DashboardSpec {
   if (context.entityId === "acme") return customerSpec(context);
   switch (context.area) {

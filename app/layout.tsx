@@ -13,8 +13,10 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Zero Canvas — Generative Analytics",
-  description: "One analytical canvas that rebuilds itself around the question you ask.",
+  title: "Zero Dash — Un dashboard sin dashboard",
+  description: "Empieza con una pregunta. Zero Dash transforma tus consultas por texto o voz en gráficos y datos útiles, en un solo lienzo. Demo con datos simulados.",
+  openGraph: { title: "Zero Dash — Un dashboard sin dashboard", description: "Cero gráficos al entrar. Toda tu empresa cuando preguntas.", siteName: "Zero Dash", locale: "es_DO", type: "website" },
+  twitter: { card: "summary_large_image", title: "Zero Dash — Un dashboard sin dashboard", description: "Empieza con una pregunta. Mira cómo cambia tu lienzo." },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

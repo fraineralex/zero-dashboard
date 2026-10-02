@@ -7,6 +7,7 @@ import { ChartContainer, ChartLegend, ChartTooltip, ChartTooltipContent, type Ch
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { analyticalSeriesColor } from "@/lib/dashboard/chart-palette";
+import { useLocale } from "@/lib/dashboard/use-locale";
 import { formatValue } from "@/lib/dashboard/value-format";
 import { signedBarDomain } from "@/lib/dashboard/chart-domain";
 import { needsVisibleLinePoints, normalizedSeriesValues } from "@/lib/dashboard/chart-series";
@@ -41,7 +42,7 @@ export function Layout({ props, children, variant }: { props: { title: string; s
     <div className="canvas-document">
       <div className="canvas-title-row">
         <div><p className="canvas-kicker">{props.subtitle}</p><h1>{props.title}</h1></div>
-        <div className="period-control">{props.periodLabel ? <span>{props.periodLabel}</span> : <><span>Sep 1</span><span className="period-dash">—</span><span>Sep 30</span></>}</div>
+        {props.periodLabel ? <div className="period-control"><span>{props.periodLabel}</span></div> : null}
       </div>
       <div className={cn("dashboard-grid", `layout-${variant}`)}>{children}</div>
     </div>
@@ -142,6 +143,7 @@ export function BarChartCard({ props }: { props: BaseCardProps & { data: ChartRo
           {props.horizontal ? <XAxis type="number" domain={signedBarDomain} tickLine={false} axisLine={false} tickMargin={8} minTickGap={35} interval="preserveStartEnd" tickFormatter={(value) => formatValue(value, firstSeries?.format ?? props.format)} /> : <YAxis domain={signedBarDomain} tickLine={false} axisLine={false} width={axisWidth(firstSeries?.format ?? props.format)} tickFormatter={(value) => formatValue(value, firstSeries?.format ?? props.format)} />}
           <ChartTooltip cursor={{ fill: "var(--muted)" }} content={<ChartTooltipContent formatter={(value, name) => formatValue(value, props.series.find((item) => item.label === name)?.format ?? props.format)} />} />
           {props.series.map((series) => <Bar key={series.key} name={series.label} dataKey={series.key} fill={`var(--color-${series.key})`} radius={props.horizontal ? [0, 3, 3, 0] : [3, 3, 0, 0]} maxBarSize={34} isAnimationActive={false}>
+            {!hasNegative && !props.horizontal && props.series.length === 1 && props.data.length <= 6 ? props.data.map((row, index) => <Cell key={String(row[props.xKey])} fill={analyticalSeriesColor(index)} />) : null}
             {showHorizontalLabels ? <LabelList dataKey={series.key} position="right" offset={8} formatter={(value) => label(value)} className="chart-value-label" /> : null}
             {!hasNegative && !props.horizontal && props.series.length === 1 && props.data.length <= 6 ? <LabelList dataKey={series.key} position="top" formatter={(value) => formatValue(Number(value ?? 0), series.format ?? props.format)} className="chart-value-label" /> : null}
           </Bar>)}
@@ -154,6 +156,7 @@ export function BarChartCard({ props }: { props: BaseCardProps & { data: ChartRo
 }
 
 export function PieChartCard({ props }: { props: BaseCardProps & { data: ChartRow[]; nameKey: string; valueKey: string; format?: string; unitLabel?: string; chartStyle?: "donut" } }) {
+  const { t } = useLocale();
   const values = props.data.map((row, index) => ({ name: String(row[props.nameKey] ?? ""), value: Number(row[props.valueKey] ?? 0), color: `var(--pie-${(index % 12) + 1})` })).filter((row) => Number.isFinite(row.value) && row.value >= 0);
   // Zero parts remain identifiable in the legend; only positive parts draw arcs.
   const slices = values.filter((row) => row.value > 0);
@@ -175,15 +178,15 @@ export function PieChartCard({ props }: { props: BaseCardProps & { data: ChartRo
             const entry = payload?.[0];
             const value = Number(entry?.value ?? 0);
             if (!active || !entry) return null;
-            return <div className="chart-tooltip pie-tooltip"><span>{String(entry.name)}</span><strong>{exact(value)}</strong><small>{total ? ((value / total) * 100).toFixed(1) : "0"}% del período</small></div>;
+            return <div className="chart-tooltip pie-tooltip"><span>{String(entry.name)}</span><strong>{exact(value)}</strong><small>{total ? ((value / total) * 100).toFixed(1) : "0"}% {t("del período")}</small></div>;
           }} />
         </PieChart>
       </ChartContainer>
       <div className="pie-detail">
-        <div className="pie-summary"><span>{props.unitLabel ?? "Suma del período"}</span><strong>{exact(total)}</strong><small>Mayor porción: {maximum.name} · {exact(maximum.value)}</small></div>
-        <ol className="pie-legend">{values.map((row) => <li key={row.name}><span className="pie-swatch" style={{ background: row.color }} /><span>{row.name}</span><strong>{total ? ((row.value / total) * 100).toFixed(1) : "0"}%</strong></li>)}</ol>
+        <div className="pie-summary"><span>{props.unitLabel ?? t("Suma del período")}</span><strong>{exact(total)}</strong><small>{t("Mayor porción")}: {maximum.name} · {exact(maximum.value)}</small></div>
+        <ol className="pie-legend">{values.map((row) => <li key={row.name}><span className="pie-swatch" style={{ background: row.color }} /><span>{row.name}</span><span className="pie-part-amount">{exact(row.value)}</span><strong>{total ? ((row.value / total) * 100).toFixed(1) : "0"}%</strong></li>)}</ol>
       </div>
-    </div> : <p className="pie-empty">No hay valores positivos para este período.</p>}
+    </div> : <p className="pie-empty">{t("No hay valores positivos para este período.")}</p>}
   </CardFrame>;
 }
 
@@ -210,6 +213,7 @@ export function CustomerHeader({ props }: { props: { name: string; segment: stri
 }
 
 export function DataTable({ props }: { props: BaseCardProps & TablePresentation & { data: Record<string, unknown>[]; columns: TableColumn[]; rowAction?: string; currency?: string; total?: number; totals?: Record<string, number> } }) {
+  const { t } = useLocale();
   const openCustomer = useDashboardStore((state) => state.openCustomer);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<{ key: string; descending: boolean } | null>(null);
@@ -231,13 +235,13 @@ export function DataTable({ props }: { props: BaseCardProps & TablePresentation 
   return (
     <CardFrame {...props} className="table-card">
       <div className="erp-table-toolbar">
-        <span><span className="erp-source-dot" />{visibleRows.length} de {props.data.length} registros</span>
-        <label><Search size={14} /><span className="sr-only">Filtrar registros</span><input value={query} onChange={(event) => { setQuery(event.target.value); setPage(0); }} placeholder="Filtrar esta vista…" /></label>
-        <select className="erp-mobile-sort" aria-label="Ordenar registros" value={sort ? `${sort.key}:${sort.descending ? "desc" : "asc"}` : "default"} onChange={(event) => { const [key, direction] = event.target.value.split(":"); setSort(key === "default" ? null : { key, descending: direction === "desc" }); setPage(0); }}>
-          <option value="default">Orden original</option>{props.columns.flatMap((column) => [<option key={`${column.key}:asc`} value={`${column.key}:asc`}>{column.label} ↑</option>, <option key={`${column.key}:desc`} value={`${column.key}:desc`}>{column.label} ↓</option>])}
+        <span><span className="erp-source-dot" />{t(`${visibleRows.length} de ${props.data.length} registros`)}</span>
+        <label><Search size={14} /><span className="sr-only">{t("Filtrar registros")}</span><input value={query} onChange={(event) => { setQuery(event.target.value); setPage(0); }} placeholder={t("Filtrar esta vista…")} /></label>
+        <select className="erp-mobile-sort" aria-label={t("Ordenar registros")} value={sort ? `${sort.key}:${sort.descending ? "desc" : "asc"}` : "default"} onChange={(event) => { const [key, direction] = event.target.value.split(":"); setSort(key === "default" ? null : { key, descending: direction === "desc" }); setPage(0); }}>
+          <option value="default">{t("Orden original")}</option>{props.columns.flatMap((column) => [<option key={`${column.key}:asc`} value={`${column.key}:asc`}>{column.label} ↑</option>, <option key={`${column.key}:desc`} value={`${column.key}:desc`}>{column.label} ↓</option>])}
         </select>
       </div>
-      <div className="table-scroll"><Table className="erp-table"><TableHeader><TableRow>{props.columns.map((column) => <TableHead key={column.key} aria-sort={sort?.key === column.key ? sort.descending ? "descending" : "ascending" : "none"}><button type="button" className="erp-sort-button" onClick={() => toggleSort(column.key)} aria-label={`Ordenar por ${column.label}`}>{column.label}<ArrowUpDown size={11} /></button></TableHead>)}</TableRow></TableHeader><TableBody>{displayedRows.map((row, index) => <TableRow key={String(row.id ?? row.customer ?? index)} className={props.rowAction ? "clickable-row" : undefined} onClick={props.rowAction && String(row.id ?? "").includes("acme") ? () => openCustomer("acme") : undefined}>{props.columns.map((column) => <TableCell key={column.key} className={cn(column.format === "dop" && "erp-amount", column.key === "status" && "erp-status-cell")}>{column.key === "status" ? <span className="erp-status">{cellValue(row, column)}</span> : cellValue(row, column)}{column.key === "customer" && String(row.id ?? "").includes("acme") ? <ChevronRight size={13} /> : null}</TableCell>)}</TableRow>)}{visibleRows.length === 0 ? <TableRow><TableCell colSpan={props.columns.length}>No hay coincidencias en esta vista.</TableCell></TableRow> : null}</TableBody></Table></div>
+      <div className="table-scroll"><Table className="erp-table"><TableHeader><TableRow>{props.columns.map((column) => <TableHead key={column.key} aria-sort={sort?.key === column.key ? sort.descending ? "descending" : "ascending" : "none"}><button type="button" className="erp-sort-button" onClick={() => toggleSort(column.key)} aria-label={t(`Ordenar por ${column.label}`)}>{column.label}<ArrowUpDown size={11} /></button></TableHead>)}</TableRow></TableHeader><TableBody>{displayedRows.map((row, index) => <TableRow key={String(row.id ?? row.customer ?? index)} className={props.rowAction ? "clickable-row" : undefined} onClick={props.rowAction && String(row.id ?? "").includes("acme") ? () => openCustomer("acme") : undefined}>{props.columns.map((column) => <TableCell key={column.key} className={cn(column.format === "dop" && "erp-amount", column.key === "status" && "erp-status-cell")}>{column.key === "status" ? <span className="erp-status">{cellValue(row, column)}</span> : cellValue(row, column)}{column.key === "customer" && String(row.id ?? "").includes("acme") ? <ChevronRight size={13} /> : null}</TableCell>)}</TableRow>)}{visibleRows.length === 0 ? <TableRow><TableCell colSpan={props.columns.length}>{t("No hay coincidencias en esta vista.")}</TableCell></TableRow> : null}</TableBody></Table></div>
       <div className="erp-mobile-records">{displayedRows.map((row, index) => {
         const record = mobileTableRecord(row, props.columns, props);
         return <article key={String(row.id ?? index)} className="erp-mobile-record">
@@ -247,12 +251,12 @@ export function DataTable({ props }: { props: BaseCardProps & TablePresentation 
           </div>
           <div className="erp-mobile-fields">{record.details.map((column) => <div key={column.key}><span>{column.label}</span><strong>{cellValue(row, column)}</strong></div>)}</div>
         </article>;
-      })}{visibleRows.length === 0 ? <p className="erp-mobile-empty">No hay coincidencias en esta vista.</p> : null}</div>
-      {pageCount > 1 ? <div className="erp-table-pagination"><span>Página {activePage + 1} de {pageCount}</span><div><button type="button" onClick={() => setPage(Math.max(0, activePage - 1))} disabled={activePage === 0}>Anterior</button><button type="button" onClick={() => setPage(Math.min(pageCount - 1, activePage + 1))} disabled={activePage >= pageCount - 1}>Siguiente</button></div></div> : null}
-      {props.totals && !query ? <div className="erp-table-totals" aria-label="Totales de las filas visibles">{Object.entries(props.totals).map(([key, value]) => {
+      })}{visibleRows.length === 0 ? <p className="erp-mobile-empty">{t("No hay coincidencias en esta vista.")}</p> : null}</div>
+      {pageCount > 1 ? <div className="erp-table-pagination"><span>{t("Página")} {activePage + 1} {t("de")} {pageCount}</span><div><button type="button" onClick={() => setPage(Math.max(0, activePage - 1))} disabled={activePage === 0}>{t("Anterior")}</button><button type="button" onClick={() => setPage(Math.min(pageCount - 1, activePage + 1))} disabled={activePage >= pageCount - 1}>{t("Siguiente")}</button></div></div> : null}
+      {props.totals && !query ? <div className="erp-table-totals" aria-label={t("Totales de las filas visibles")}>{Object.entries(props.totals).map(([key, value]) => {
         const column = props.columns.find((candidate) => candidate.key === key);
         return column ? <div className="erp-table-total-item" key={key}><span>Total {column.label}</span><strong>{formatValue(value, column.format === "dop" ? "dopExact" : column.format)}</strong></div> : null;
-      })}</div> : typeof props.total === "number" && !query ? <div className="erp-table-total"><span>Total de los {props.data.length} registros</span><strong>{formatValue(props.total, totalColumn?.format === "dop" ? "dopExact" : totalColumn?.format)}</strong></div> : null}
+      })}</div> : typeof props.total === "number" && !query ? <div className="erp-table-total"><span>{t(`Total de los ${props.data.length} registros`)}</span><strong>{formatValue(props.total, totalColumn?.format === "dop" ? "dopExact" : totalColumn?.format)}</strong></div> : null}
     </CardFrame>
   );
 }

@@ -1,9 +1,14 @@
 "use client";
 
 import * as Dialog from "@radix-ui/react-dialog";
-import { ArrowLeft, ArrowUpRight, CircleAlert, Command, LayoutGrid, Mic, Moon, RotateCcw, Send, Settings2, Sparkles, Sun, X } from "lucide-react";
-import { type FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ArrowLeft, ArrowUpRight, CircleAlert, Command, LayoutGrid, Moon, RotateCcw, Send, Settings2, Sparkles, Sun, X } from "lucide-react";
+import { type CSSProperties, type FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { DashboardRenderer } from "@/components/dashboard/registry";
+import { ExportControl } from "@/components/dashboard/export-control";
+import { localizeSpec } from "@/lib/dashboard/locale";
+import { useLocale } from "@/lib/dashboard/use-locale";
+import { SHOWCASE_VIEWS } from "@/lib/dashboard/showcase";
 import { cn } from "@/lib/utils";
 import { useVox } from "@/lib/voice/use-vox";
 import { useDashboardStore } from "@/store/dashboard-store";
@@ -17,13 +22,14 @@ const viewGroups = [
 ];
 
 function Wordmark() {
-  return <div className="wordmark"><span className="wordmark-mark"><i /><i /></span><strong>Zero</strong><span>Canvas</span></div>;
+  return <div className="wordmark"><span className="wordmark-mark"><i /><i /></span><strong>Zero</strong><span>Dash</span></div>;
 }
 
 const subscribeToTheme = (callback: () => void) => { window.addEventListener("zero-theme-change", callback); return () => window.removeEventListener("zero-theme-change", callback); };
 const getTheme = (): "light" | "dark" => document.documentElement.dataset.theme === "light" ? "light" : "dark";
 
 function ThemeToggle() {
+  const { t } = useLocale();
   const theme = useSyncExternalStore(subscribeToTheme, getTheme, () => "dark");
   useLayoutEffect(() => {
     const saved = window.localStorage.getItem("zero-theme");
@@ -38,7 +44,7 @@ function ThemeToggle() {
     window.dispatchEvent(new Event("zero-theme-change"));
   };
   const light = theme === "light";
-  return <button className="icon-button theme-toggle" aria-label={light ? "Activate dark mode" : "Activate light mode"} title={light ? "Dark mode" : "Light mode"} onClick={toggle}>{light ? <Moon size={15} /> : <Sun size={15} />}</button>;
+  return <button className="icon-button theme-toggle" aria-label={light ? t("Activar modo oscuro") : t("Activar modo claro")} title={light ? t("Activar modo oscuro") : t("Activar modo claro")} onClick={toggle}>{light ? <Moon size={15} /> : <Sun size={15} />}</button>;
 }
 
 function DeveloperPanel() {
@@ -50,16 +56,44 @@ function DeveloperPanel() {
 }
 
 function VoxControl() {
+  const { locale, t } = useLocale();
   const submitIntent = useDashboardStore((state) => state.submitIntent);
   const status = useDashboardStore((state) => state.status);
-  const cancelComposition = useDashboardStore((state) => state.cancelComposition);
-  const onFinal = useCallback((text: string) => void submitIntent(text, "voice"), [submitIntent]);
-  const vox = useVox(onFinal);
-  const visible = vox.listening || Boolean(vox.transcript) || Boolean(vox.error);
-  return <><button type="button" className={cn("composer-voice", vox.listening && "active")} onClick={vox.start} aria-label="Describe a visualization with Vox" disabled={vox.listening || status === "composing"}><Mic size={15} /><span>{vox.listening ? "Listening" : "Vox"}</span></button>{visible ? <div className="vox-surface" role="status" aria-live="polite"><div className="vox-status"><span className={cn("vox-dot", vox.listening && "listening")} />{vox.listening ? "Listening" : vox.error ? "Voice unavailable" : "Heard"}</div><p>{vox.error ?? vox.transcript}</p><button onClick={vox.listening ? vox.cancel : status === "composing" ? cancelComposition : vox.clearError}>{vox.listening || status === "composing" ? "Cancel" : "Dismiss"}</button></div> : null}{vox.supported === false ? <span className="sr-only">Voice recognition is unavailable; use the text field.</span> : null}</>;
+  const onFinal = useCallback((text: string) => submitIntent(text, "voice"), [submitIntent]);
+  const vox = useVox(onFinal, status === "composing", locale);
+  const { active, stop } = vox;
+  const start = vox.start;
+  useEffect(() => {
+    const activate = () => start();
+    window.addEventListener("zero-voice-start", activate);
+    return () => window.removeEventListener("zero-voice-start", activate);
+  }, [start]);
+  const state = vox.processing || status === "composing" ? "working" : vox.listening ? "listening" : "connecting";
+  const label = state === "working" ? "Transformando tu vista" : state === "listening" ? "Te escucho" : "Preparando la escucha";
+  useEffect(() => {
+    if (!active) return;
+    const close = (event: KeyboardEvent) => { if (event.key === "Escape") stop(); };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [active, stop]);
+  return <>
+    <button type="button" className={cn("composer-voice", vox.active && "active")} onClick={vox.active ? vox.stop : vox.start} aria-label={vox.active ? t("Terminar modo voz") : t("Activar modo voz")} aria-pressed={vox.active} disabled={!vox.active && status === "composing"} title={t("Modo voz")}>
+      <span className="voice-mini-orb" aria-hidden="true" /><span>{t("Voz")}</span>
+    </button>
+    {vox.active || vox.error ? createPortal(<>
+      <aside className="voice-float" aria-label={t("Modo voz")} data-state={state} data-speaking={vox.level > 0.05 && vox.listening} style={{ "--voice-level": vox.listening ? vox.level : 0 } as CSSProperties}>
+        <button type="button" className="voice-floating-button" aria-label={t(vox.error ? "Cerrar modo voz" : "Terminar modo voz")} title={t(vox.error ? "Cerrar modo voz" : "Terminar modo voz")} onClick={() => { vox.stop(); vox.clearError(); }}>
+          <span className="voice-orb" aria-hidden="true"><div /><div /><div /></span><span className="voice-orb-stop"><X size={18} /></span>
+        </button>
+        <span className="voice-float-state" role="status">{t(vox.error ? "No pude conectar la voz" : label)}</span>
+      </aside>
+      {vox.transcript || vox.error ? <div className="voice-subtitles" role={vox.error ? "alert" : "status"} aria-live="polite"><span>{vox.error ? t(vox.error) : vox.transcript}</span></div> : null}
+    </>, document.body) : null}
+  </>;
 }
 
 function HeaderComposer() {
+  const { t } = useLocale();
   const submitIntent = useDashboardStore((state) => state.submitIntent);
   const cancelComposition = useDashboardStore((state) => state.cancelComposition);
   const status = useDashboardStore((state) => state.status);
@@ -68,20 +102,40 @@ function HeaderComposer() {
   const inputRef = useRef<HTMLInputElement>(null);
   const submit = (event: FormEvent) => { event.preventDefault(); const next = value.trim(); if (!next || status === "composing") return; void submitIntent(next, "text"); setValue(""); };
   useEffect(() => { const onKeyDown = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); inputRef.current?.focus(); } }; window.addEventListener("keydown", onKeyDown); return () => window.removeEventListener("keydown", onKeyDown); }, []);
-  return <form className="header-composer" onSubmit={submit}><Command size={15} /><label className="sr-only" htmlFor="canvas-intent">Describe the analytical view</label><input ref={inputRef} id="canvas-intent" value={value} onChange={(event) => setValue(event.target.value)} placeholder="Ask to add, compare, focus or remove anything…" maxLength={500} autoComplete="off" /><button type="button" className="library-trigger" onClick={() => setCommandOpen(true)}><LayoutGrid size={14} /><span>Views</span></button><VoxControl />{status === "composing" ? <button type="button" className="header-submit cancel" onClick={cancelComposition}>Stop</button> : <button type="submit" className="header-submit" disabled={!value.trim()} aria-label="Rebuild canvas"><Send size={14} /></button>}</form>;
+  return <form className="header-composer" onSubmit={submit}><Command size={15} /><label className="sr-only" htmlFor="canvas-intent">{t("¿Qué quieres ver?")}</label><input ref={inputRef} id="canvas-intent" value={value} onChange={(event) => setValue(event.target.value)} placeholder={t("Pide, compara o cambia lo que quieras ver…")} maxLength={500} autoComplete="off" /><button type="button" className="library-trigger" onClick={() => setCommandOpen(true)}><LayoutGrid size={14} /><span>{t("Ideas")}</span></button><VoxControl />{status === "composing" ? <button type="button" className="header-submit cancel" onClick={cancelComposition}>{t("Detener")}</button> : <button type="submit" className="header-submit" disabled={!value.trim()} aria-label={t("Crear vista")}><Send size={14} /></button>}</form>;
+}
+
+function EmptyCanvas() {
+  const { t } = useLocale();
+  const submitIntent = useDashboardStore((state) => state.submitIntent);
+  const status = useDashboardStore((state) => state.status);
+  const cancel = useDashboardStore((state) => state.cancelComposition);
+  const [value, setValue] = useState("");
+  const busy = status === "composing";
+  const submit = (event: FormEvent) => { event.preventDefault(); if (value.trim() && !busy) void submitIntent(value, "text"); };
+  return <section className="zero-welcome">
+    <span className="welcome-eyebrow"><span />{t("Un dashboard sin dashboard")}</span>
+    <h1>{t("¿Qué quieres ver")}<br /><span>{t("el día de hoy?")}</span></h1>
+    <p>{t("Tu empresa tiene respuestas. Empieza con una pregunta.")}<br />{t("El lienzo toma forma contigo.")}</p>
+    <form className="welcome-composer" onSubmit={submit}><Sparkles size={19} /><label htmlFor="welcome-intent" className="sr-only">{t("Describe lo que quieres ver hoy")}</label><input id="welcome-intent" value={value} onChange={(event) => setValue(event.target.value)} placeholder={t("Por ejemplo, ¿quiénes son mis mejores clientes?")} maxLength={500} autoComplete="off" disabled={busy} /><button type="button" className="welcome-voice" onClick={() => window.dispatchEvent(new Event("zero-voice-start"))} disabled={busy}><span className="voice-mini-orb" />{t("Usar voz")}</button><button type={busy ? "button" : "submit"} className="welcome-submit" aria-label={busy ? t("Detener generación") : t("Crear mi vista")} onClick={busy ? cancel : undefined} disabled={!busy && !value.trim()}>{busy ? <X size={18} /> : <ArrowUpRight size={20} />}</button></form>
+    <div className="welcome-examples">{SHOWCASE_VIEWS.map((view, index) => <button key={view.id} onClick={() => void submitIntent(t(view.intent), "suggestion")} disabled={busy}><span className="example-number">0{index + 1}</span><strong>{t(view.label)}</strong><span>{t(view.kind)}<ArrowUpRight size={13} /></span></button>)}</div>
+    <footer>{t("Texto o voz · Datos de una empresa ficticia · Tú eliges la vista")}</footer>
+  </section>;
 }
 
 function CommandCenter() {
+  const { t } = useLocale();
   const open = useDashboardStore((state) => state.commandOpen);
   const setOpen = useDashboardStore((state) => state.setCommandOpen);
   const submitIntent = useDashboardStore((state) => state.submitIntent);
   const status = useDashboardStore((state) => state.status);
   const [value, setValue] = useState("");
   const submit = (intent: string) => { const next = intent.trim(); if (!next || status === "composing") return; void submitIntent(next, "suggestion"); setValue(""); };
-  return <Dialog.Root open={open} onOpenChange={setOpen}><Dialog.Portal><Dialog.Overlay className="dialog-overlay" /><Dialog.Content className="view-library"><div className="library-heading"><div><span><Sparkles size={12} /> Accounting intelligence</span><Dialog.Title>Compose a view</Dialog.Title><Dialog.Description>Start broad, drill into individual records, or combine both on the same canvas.</Dialog.Description></div><Dialog.Close aria-label="Close view library"><X size={17} /></Dialog.Close></div><form className="library-composer" onSubmit={(event) => { event.preventDefault(); submit(value); }}><Command size={16} /><input autoFocus value={value} onChange={(event) => setValue(event.target.value)} placeholder="Describe any financial question or visual…" /><button disabled={!value.trim()}><span>Build view</span><ArrowUpRight size={14} /></button></form><div className="view-groups">{viewGroups.map((group, index) => <section key={group.label}><span>0{index + 1}</span><div><h3>{group.label}</h3><p>{group.description}</p></div><div className="view-options">{group.items.map((item) => <button key={item} onClick={() => submit(item)}><span>{item}</span><ArrowUpRight size={13} /></button>)}</div></section>)}</div><footer className="library-footer"><span>Every view remains editable on the canvas.</span><span>Remove · duplicate · resize · recombine</span></footer></Dialog.Content></Dialog.Portal></Dialog.Root>;
+  return <Dialog.Root open={open} onOpenChange={setOpen}><Dialog.Portal><Dialog.Overlay className="dialog-overlay" /><Dialog.Content className="view-library"><div className="library-heading"><div><span><Sparkles size={12} /> {t("Inteligencia de negocio")}</span><Dialog.Title>{t("Crea una vista")}</Dialog.Title><Dialog.Description>{t("Empieza con una idea y hazla tuya.")}</Dialog.Description></div><Dialog.Close aria-label={t("Cerrar biblioteca")}><X size={17} /></Dialog.Close></div><form className="library-composer" onSubmit={(event) => { event.preventDefault(); submit(value); }}><Command size={16} /><input autoFocus value={value} onChange={(event) => setValue(event.target.value)} placeholder={t("Describe una pregunta o visualización…")} /><button disabled={!value.trim()}><span>{t("Crear vista")}</span><ArrowUpRight size={14} /></button></form><div className="view-groups">{viewGroups.map((group, index) => <section key={t(group.label)}><span>0{index + 1}</span><div><h3>{t(group.label)}</h3><p>{t(group.description)}</p></div><div className="view-options">{group.items.map((item) => <button key={item} onClick={() => submit(item)}><span>{t(item)}</span><ArrowUpRight size={13} /></button>)}</div></section>)}</div><footer className="library-footer"><span>{t("Cada vista se puede editar en el lienzo.")}</span><span>{t("Eliminar · duplicar · redimensionar · recombinar")}</span></footer></Dialog.Content></Dialog.Portal></Dialog.Root>;
 }
 
 export function DashboardApp() {
+  const { locale, t, setLocale } = useLocale();
   const spec = useDashboardStore((state) => state.spec);
   const revision = useDashboardStore((state) => state.revision);
   const status = useDashboardStore((state) => state.status);
@@ -89,12 +143,25 @@ export function DashboardApp() {
   const history = useDashboardStore((state) => state.history);
   const lastIntent = useDashboardStore((state) => state.lastIntent);
   const goBack = useDashboardStore((state) => state.goBack);
-  const navigate = useDashboardStore((state) => state.navigate);
+  const resetCanvas = useDashboardStore((state) => state.resetCanvas);
   const setDeveloperMode = useDashboardStore((state) => state.setDeveloperMode);
   const setCommandOpen = useDashboardStore((state) => state.setCommandOpen);
   const blockCount = spec.elements[spec.root]?.children?.length ?? 0;
+  const displaySpec = localizeSpec(spec, locale);
   const rememberedRecipe = spec.state?.uiMemory as { recipeName?: string; recipeVersion?: number } | undefined;
   useEffect(() => { const onKeyDown = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "d") { event.preventDefault(); setDeveloperMode(true); } }; window.addEventListener("keydown", onKeyDown); return () => window.removeEventListener("keydown", onKeyDown); }, [setDeveloperMode]);
 
-  return <div className="app-shell single-canvas"><header className="app-header"><Wordmark /><HeaderComposer /><div className="header-actions">{history.length ? <button className="header-text-action" aria-label="Undo last canvas change" onClick={goBack}><ArrowLeft size={14} /><span>Undo</span></button> : null}<button className="header-text-action" aria-label="Reset canvas" onClick={() => navigate("overview")}><RotateCcw size={14} /><span>Reset</span></button><ThemeToggle /><button className="icon-button" aria-label="Open developer mode" onClick={() => setDeveloperMode(true)}><Settings2 size={15} /></button></div></header><main className="analytics-canvas" aria-busy={status === "composing"}><div className="canvas-controlbar"><div><span className={cn("live-dot", status === "composing" && "working")} /><strong>{blockCount} live blocks</strong>{rememberedRecipe ? <span className="memory-badge"><Sparkles size={11} />Reused {rememberedRecipe.recipeName} v{rememberedRecipe.recipeVersion}</span> : lastIntent ? <p title={lastIntent}>{lastIntent}</p> : <p>General overview · hover any block to shape it</p>}</div><button onClick={() => setCommandOpen(true)}><LayoutGrid size={14} />Explore views</button></div>{error ? <div className="inline-error" role="alert"><CircleAlert size={15} /><span>{error}</span><button onClick={() => navigate("overview")}>Restore overview</button></div> : null}<div className={cn("composition-status", status === "composing" && "visible")}><span /><p>Recomposing measures and detail</p></div><div className="spec-transition" key={revision}><DashboardRenderer spec={spec} loading={status === "composing"} /></div></main><CommandCenter /><DeveloperPanel /></div>;
+  return <div className={cn("app-shell single-canvas", !blockCount && "is-empty")}>
+    <header className="app-header"><Wordmark /><HeaderComposer /><div className="header-actions">
+      {history.length ? <button className="header-text-action" aria-label={t("Deshacer último cambio")} onClick={goBack}><ArrowLeft size={14} /><span>{t("Deshacer")}</span></button> : null}
+      {blockCount ? <><ExportControl disabled={status === "composing"} /><button className="header-text-action" aria-label={t("Empezar de cero")} onClick={resetCanvas}><RotateCcw size={14} /><span>{t("De cero")}</span></button></> : null}
+      <label className="language-picker"><span className="sr-only">{t("Idioma")}</span><select aria-label={t("Idioma")} value={locale} onChange={(event) => setLocale(event.target.value as "es" | "en")}><option value="es">ES</option><option value="en">EN</option></select></label><ThemeToggle /><button className="icon-button" aria-label={t("Abrir inspector")} onClick={() => setDeveloperMode(true)}><Settings2 size={15} /></button>
+    </div></header>
+    <main className="analytics-canvas" aria-busy={status === "composing"}>
+      {blockCount ? <div className="canvas-controlbar"><div><span className={cn("live-dot", status === "composing" && "working")} /><strong>{blockCount} {t("bloques")}</strong>{rememberedRecipe ? <span className="memory-badge"><Sparkles size={11} />{t("Vista reutilizada")}</span> : lastIntent ? <p title={lastIntent}>{lastIntent}</p> : <p>{t("Tu lienzo, a tu manera")}</p>}</div><button onClick={() => setCommandOpen(true)}><LayoutGrid size={14} />{t("Explorar ideas")}</button></div> : null}
+      {error ? <div className="inline-error" role="alert"><CircleAlert size={15} /><span>{error}</span><button onClick={resetCanvas}>{t("Empezar de cero")}</button></div> : null}
+      <div className={cn("composition-status", status === "composing" && "visible")} role="status"><span /><p>{t("Preparando tu vista")}</p></div>
+      {!blockCount ? <EmptyCanvas /> : <div id="canvas-export-target"><div className="spec-transition" key={revision}><DashboardRenderer spec={displaySpec} loading={status === "composing"} /></div><footer className="canvas-signature"><strong>Zero Dash</strong><span>{t("Un dashboard sin dashboard")} · {t("Datos de demostración")}</span></footer></div>}
+    </main><CommandCenter /><DeveloperPanel />
+  </div>;
 }

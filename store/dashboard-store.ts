@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { createContext, contextFromIntent } from "@/lib/dashboard/context";
-import { buildDefaultSpec, selectedComponents } from "@/lib/dashboard/specs";
+import { buildDefaultSpec, buildEmptySpec, selectedComponents } from "@/lib/dashboard/specs";
 import type { AnalyticsArea, AnalyticsContext, CompositionDiagnostics, DashboardSpec } from "@/types/analytics";
 
 type HistoryEntry = { context: AnalyticsContext; spec: DashboardSpec };
@@ -24,6 +24,7 @@ type DashboardState = {
   openCustomer: (id: string) => void;
   submitIntent: (intent: string, source: CompositionDiagnostics["source"]) => Promise<void>;
   cancelComposition: () => void;
+  resetCanvas: () => void;
   goBack: () => void;
   setDeveloperMode: (open: boolean) => void;
   setMobileNavOpen: (open: boolean) => void;
@@ -34,7 +35,7 @@ type DashboardState = {
 };
 
 const initialContext = createContext("overview");
-const initialSpec = buildDefaultSpec(initialContext);
+const initialSpec = buildEmptySpec();
 
 function layoutOf(spec: DashboardSpec) {
   return spec.elements[spec.root]?.type ?? "Unknown";
@@ -146,7 +147,7 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
         for (const line of lines) {
           if (!line.trim()) continue;
           const event = JSON.parse(line) as { type: string; spec?: DashboardSpec; diagnostics?: Partial<CompositionDiagnostics>; message?: string };
-          if (event.spec) {
+          if (event.spec && JSON.stringify(event.spec) !== JSON.stringify(latestSpec)) {
             latestSpec = event.spec;
             if (!firstSpecAt) firstSpecAt = performance.now();
             set((state) => ({ spec: latestSpec, context: nextContext, revision: state.revision + 1, lastIntent: trimmed }));
@@ -187,6 +188,15 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
   cancelComposition: () => {
     get().abortController?.abort();
     set({ status: "idle", abortController: null });
+  },
+  resetCanvas: () => {
+    const previous = get();
+    previous.abortController?.abort();
+    const spec = buildEmptySpec();
+    set({ context: createContext("overview"), spec, revision: previous.revision + 1, lastIntent: null, status: "idle", error: null, abortController: null,
+      history: previous.spec.elements[previous.spec.root]?.children?.length ? [...previous.history, { context: previous.context, spec: previous.spec }].slice(-20) : previous.history,
+      diagnostics: { ...previous.diagnostics, source: "navigation", mode: "deterministic", selectedComponents: [], firstSpecMs: 0, totalMs: 0, layout: "AnalysisGrid" },
+    });
   },
   goBack: () => {
     const history = get().history;

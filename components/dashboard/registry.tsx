@@ -1,4 +1,5 @@
 "use client";
+import { useLocale } from "@/lib/dashboard/use-locale";
 
 import { defineRegistry, JSONUIProvider, Renderer } from "@json-render/react";
 import { Copy, MoveHorizontal, X } from "lucide-react";
@@ -103,15 +104,16 @@ const layoutVariants: Record<string, string> = {
 };
 
 function CanvasBlock({ id, element, balancedSpan, children }: { id: string; element: DashboardElement; balancedSpan?: number; children: React.ReactNode }) {
+  const { t } = useLocale();
   const removeElement = useDashboardStore((state) => state.removeElement);
   const resizeElement = useDashboardStore((state) => state.resizeElement);
   const duplicateElement = useDashboardStore((state) => state.duplicateElement);
   const span = typeof element.props.span === "string" ? element.props.span : undefined;
   return <div className={cn("canvas-block", span && `span-${span}`, balancedSpan && `balanced-span-${balancedSpan}`, element.type === "MetricCard" && "metric-block", element.type === "ComparisonSummary" && "comparison-summary-block", ["FindingCard", "CustomerHeader"].includes(element.type) && "span-wide")}>
-    <div className="block-controls" role="group" aria-label="Controles del bloque">
-      <button onClick={() => resizeElement(id)} title="Cambiar tamaño" aria-label="Cambiar tamaño del bloque"><MoveHorizontal size={13} /></button>
-      <button onClick={() => duplicateElement(id)} title="Duplicar bloque" aria-label="Duplicar bloque"><Copy size={12} /></button>
-      <button onClick={() => removeElement(id)} title="Eliminar bloque" aria-label="Eliminar bloque"><X size={13} /></button>
+    <div className="block-controls" role="group" aria-label={t("Controles del bloque")}>
+      <button onClick={() => resizeElement(id)} title={t("Cambiar tamaño")} aria-label={t("Cambiar tamaño del bloque")}><MoveHorizontal size={13} /></button>
+      <button onClick={() => duplicateElement(id)} title={t("Duplicar bloque")} aria-label={t("Duplicar bloque")}><Copy size={12} /></button>
+      <button onClick={() => removeElement(id)} title={t("Eliminar bloque")} aria-label={t("Eliminar bloque")}><X size={13} /></button>
     </div>
     {children}
   </div>;
