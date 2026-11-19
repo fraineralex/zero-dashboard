@@ -95,6 +95,10 @@ pnpm dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
+## Live demo
+
+Hosted demo: [https://jevdash.vercel.app](https://jevdash.vercel.app) (also [https://answerdash.vercel.app](https://answerdash.vercel.app)).
+
 For real Jev composition, copy `.env.example` to `.env.local` and set:
 
 ```text
