@@ -138,7 +138,6 @@ versioned recipe storage before newly generated recipes can be reused across
 users. The current in-code recipe registry is curated, not a durable shared
 memory. The model creates validated specifications from available fields; it
 does not execute generated JSX, SQL, or arbitrary Odoo RPC.
-See [AUDIT.md](./AUDIT.md) for the verified question matrix and remaining gaps.
 
 ## Vox architecture
 
