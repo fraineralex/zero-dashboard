@@ -97,7 +97,7 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## Live demo
 
-Hosted demo: [https://jevdash.vercel.app](https://jevdash.vercel.app) (also [https://answerdash.vercel.app](https://answerdash.vercel.app)).
+Hosted demo: [https://jevdash.vercel.app](https://jevdash.vercel.app).
 
 For real Jev composition, copy `.env.example` to `.env.local` and set:
 
@@ -148,9 +148,9 @@ does not execute generated JSX, SQL, or arbitrary Odoo RPC.
 Vox uses browser-native `SpeechRecognition` with the
 `webkitSpeechRecognition` fallback:
 
-- `continuous = false`
+- `continuous = true`
 - `interimResults = true`
-- locale `es-DO`
+- locale `es-DO` (or the browser's Spanish locale) for Spanish and `en-US` for English
 - interim results update only the live transcript
 - one final transcript enters the same intent pipeline as typed input
 - cancel calls `abort()` and does not alter the dashboard
