@@ -59,6 +59,7 @@ const money = (value: number) => new Intl.NumberFormat("es-DO", { style: "curren
 const number = (value: number) => new Intl.NumberFormat("es-DO", { maximumFractionDigits: 2 }).format(value);
 const moneyFields = new Set(["amount", "appliedAmount", "remainingAmount", "subtotal", "gross", "deductions", "net", "employerCost", "employerTaxes", "tssEmployer", "infotepEmployer", "debit", "credit", "unitCost", "unitPrice", ...salesFinancialFields, ...Object.values(relationships).flatMap((relation) => Object.entries(relation.fields).filter(([, field]) => field.monetary).map(([key]) => key))]);
 const groupLabels: Record<string, string> = { customer: "cliente", supplier: "proveedor", product: "producto", warehouse: "almacén", productId: "SKU", purchaseOrderId: "orden de compra", id: "Referencia", account: "cuenta", category: "categoría", date: "día", period: "mes", type: "tipo de impuesto", paymentMethod: "método de pago", status: "estado", department: "departamento", cashier: "cajera", register: "caja", salesperson: "vendedor" };
+const demoNow = new Date(`${demoToday}T15:40:00-04:00`);
 const timeLabels: Record<BusinessTimeGrain, string> = { day: "día", week: "semana (inicio lunes)", month: "mes", quarter: "trimestre", year: "año" };
 const timeDimensions: Record<BusinessTimeGrain, string> = { day: "date", week: "week", month: "period", quarter: "quarter", year: "year" };
 export const businessPlanDimensions = (plan: BusinessPlan) => [plan.groupBy, plan.seriesBy].filter(Boolean).map((field) => plan.timeGrain && ["date", "period"].includes(field!) ? timeDimensions[plan.timeGrain] : field === "stockWarehouse" ? "warehouse" : ["orderStatus", "invoiceStatus", "stockStatus"].includes(field!) ? "status" : field);
@@ -157,7 +158,7 @@ export function requestedFullMonth(intent: string): string | undefined {
   return range.from === `${month}-01` && range.to === `${month}-${String(lastDay).padStart(2, "0")}` ? month : undefined;
 }
 
-export function requestedTimeRange(intent: string, now = new Date()): BusinessPlan["timeRange"] | undefined {
+export function requestedTimeRange(intent: string, now = demoNow): BusinessPlan["timeRange"] | undefined {
   const text = normal(intent);
   const match = text.match(/\bultimas?\s+(\d{1,2})?\s*horas?\b/);
   if (!match) return undefined;
@@ -322,7 +323,12 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
     const month = requestedFullMonth(intent);
     const period = month ? "all" as const : /mes anterior|mes pasado/.test(text) ? "previousMonth" as const : "thisMonth" as const;
     if (components.length < 2 || !/\b(?:tabla|lista|listado)\b/.test(text)) {
-      if (/\bnet[oa]\b|evolucion|tendencia|mes a mes|por mes|trimestr|anual/.test(text) || requestedDateRange(intent) && !month) return null;
+      if (/\bnet[oa]\b|\bbrut[oa]\b/.test(text)) {
+        const net = /\bnet[oa]\b/.test(text);
+        const view = isPieChartQuestion(intent) || /distribu|porcent|participacion|repart/.test(text) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar";
+        return { source: "payroll", period: "all", measures: [{ field: net ? "net" : "gross", label: net ? "Nómina neta" : "Nómina bruta" }], groupBy: "department", view, limit: 30, title: `${net ? "Nómina neta" : "Nómina bruta"} por departamento` };
+      }
+      if (/evolucion|tendencia|mes a mes|por mes|trimestr|anual/.test(text) || requestedDateRange(intent) && !month) return null;
       if (components.length > 1) return null;
       return {
         source: "payrollCostAllocations", period, ...(month ? { month } : {}),
@@ -386,11 +392,11 @@ function preparedBusinessQuestion(intent: string): BusinessPlan | null {
   if (/tardanzas?|llegadas? tarde/.test(text) && /departamento|[aá]rea/.test(text)) return {
     source: "attendance", period: "all", measures: [{ field: "count", label: "Tardanzas" }], filters: [{ field: "status", value: "Tardanza" }], groupBy: "department", view: /tabla|lista/.test(text) ? "table" : "bar", limit: 20, title: "Tardanzas por departamento",
   };
-  if (/nomina|salarios?|sueldos?/.test(text) && /departamentos?/.test(text) && !/crecim|variacion|aumento|disminucion|este mes|mes actual|\bhoy\b|\bayer\b/.test(text)) {
+  if (/nomina|salarios?|sueldos?/.test(text) && /departamentos?/.test(text) && !/crecim|variacion|aumento|disminucion|\bhoy\b|\bayer\b/.test(text)) {
     const net = /net[oa]/.test(text);
     const share = /porcent|participacion|del total|distribucion|repart/.test(text);
     const view = isPieChartQuestion(intent) ? "pie" : /tabla|lista/.test(text) ? "table" : /barras?/.test(text) ? "bar" : share ? "pie" : "bar";
-    return { source: "payroll", period: "all", measures: [{ field: net ? "net" : "gross", label: net ? "Nómina neta" : "Nómina bruta" }], groupBy: "department", view, limit: 20, title: `${share ? "Participación de la " : ""}${net ? "nómina neta" : "nómina bruta"} por departamento` };
+    return { source: "payroll", period: "all", measures: [{ field: net ? "net" : "gross", label: net ? "Nómina neta" : "Nómina bruta" }], groupBy: "department", view, limit: 30, title: `${share ? "Participación de la " : ""}${net ? "nómina neta" : "nómina bruta"} por departamento` };
   }
   if (/productos?|inventario|stock/.test(text) && /sin stock|agotad|sin existencias?/.test(text) && /por almac[eé]n/.test(text)) return {
     source: "stock", period: "all", measures: [{ field: "count", label: "Productos sin stock" }], filters: [{ field: "available", value: 0 }], groupBy: "warehouse", view: isPieChartQuestion(intent) ? "pie" : /tabla|lista/.test(text) ? "table" : "bar", limit: 20, title: "Productos sin stock por almacén",
@@ -763,7 +769,7 @@ function buildBusinessView(plan: BusinessPlan, provider: ErpReadProvider, today:
     const chartData = selected.map((row) => ({ name: String(row[plan.groupBy!] ?? ""), ...Object.fromEntries(plan.measures.map((series) => [businessMeasureKey(series), Number(row[businessMeasureKey(series)] ?? 0)])), value: Number(row[measureKey] ?? 0) }));
     const groupLabel = plan.timeGrain ? timeLabels[plan.timeGrain] : groupLabels[plan.groupBy] ?? plan.groupBy;
     if (plan.view !== "table") add("chart", plan.view === "pie" ? "PieChartCard" : plan.view === "line" ? "LineChartCard" : "BarChartCard", plan.view === "pie"
-      ? { title: `${measure.label} por ${groupLabel}`, description: plan.source === "payrollCostLines" ? "Salario + comisiones + horas extra = bruto; TSS e INFOTEP son aportes patronales, no ISR retenido · datos simulados" : plan.source === "payrollCostAllocations" ? "Asignación demo proporcional al salario bruto; suma igual al costo empresarial mensual · datos simulados" : `Cada porción muestra su porcentaje del total · ${plan.source === "payroll" ? "bruto o neto según la medida · " : ""}datos simulados`, data: chartData, nameKey: "name", valueKey: "value", chartStyle: plan.chartStyle, format, unitLabel: `Total de ${measure.label.toLowerCase()}`, span: "wide" }
+      ? { title: plan.source === "payrollCostAllocations" ? "Participación del costo mensual de nómina" : `${measure.label} por ${groupLabel}`, description: plan.source === "payrollCostLines" ? "Salario + comisiones + horas extra = bruto; TSS e INFOTEP son aportes patronales, no ISR retenido · datos simulados" : plan.source === "payrollCostAllocations" ? "Asignación demo proporcional al salario bruto; suma igual al costo empresarial mensual · datos simulados" : `Cada porción muestra su porcentaje del total · ${plan.source === "payroll" ? "bruto o neto según la medida · " : ""}datos simulados`, data: chartData, nameKey: "name", valueKey: "value", chartStyle: plan.chartStyle, format, unitLabel: `Total de ${measure.label.toLowerCase()}`, span: "wide" }
       : { title: `${plan.measures.map((series) => series.label).join(" vs ")} por ${groupLabel}`, description: plan.view === "line" ? selected.length === 1 ? "Solo un intervalo con registros; no permite inferir una tendencia" : "Evolución cronológica de las medidas" : "Mayor valor de la primera medida primero · detalle exacto en la tabla", data: chartData, xKey: "name", series: plan.measures.map((series) => ({ key: businessMeasureKey(series), label: series.label, format: moneyFields.has(series.field) && series.aggregation !== "distinctCount" ? "dop" : "number", ...(series.axis ? { axis: series.axis } : {}) })), format, ...(plan.view === "bar" ? { horizontal: true } : {}), span: "wide" });
     const sourceDisclosure = plan.source === "payrollCostAllocations" ? "Asignación demo proporcional al salario bruto; no es un costo real por centro contable" : `${sourceLabels[plan.source] ?? "registros ERP"} · datos simulados`;
     add("records", "DataTable", { title: `Detalle por ${groupLabel}`, description: `${selected.length} grupos · ${sourceDisclosure}`, data: selected, columns: [{ key: "rank", label: "#" }, { key: plan.groupBy, label: groupLabel[0].toUpperCase() + groupLabel.slice(1) }, ...plan.measures.map((series) => ({ key: businessMeasureKey(series), label: series.label, ...(moneyFields.has(series.field) && series.aggregation !== "distinctCount" ? { format: "dop" } : {}) })), ...(plan.view === "pie" || plan.groupBy === "cashier" ? [{ key: "share", label: "% del total", format: "percent" }] : [])], ...(monetary && plan.measures.length === 1 && (!measure.aggregation || measure.aggregation === "sum") ? { currency: "DOP", total: selectedTotal } : monetary ? { currency: "DOP" } : {}), span: "wide" });

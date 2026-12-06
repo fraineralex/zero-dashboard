@@ -354,7 +354,7 @@ describe("business questions preserve measures, scope and supporting records", (
     }
     const intent = "Gráfico de tarta del costo de nómina por departamento este mes";
     expect(planBusinessQuestion(intent)).toMatchObject({ source: "payrollCostAllocations", period: "thisMonth", groupBy: "department", view: "pie" });
-    const plan = { source: "payrollCostAllocations" as const, period: "thisMonth" as const, groupBy: "department", measures: [{ field: "amount", label: "Costo de nómina" }], view: "pie" as const, limit: 20, title: "Costo mensual de nómina por departamento" };
+    const plan = { source: "payrollCostAllocations" as const, period: "thisMonth" as const, groupBy: "department", measures: [{ field: "amount", label: "Costo de nómina" }], view: "pie" as const, limit: 30, title: "Costo mensual de nómina por departamento" };
     const spec = buildBusinessSpec(plan);
     const monthlyRun = demoErpProvider.list("payrollRuns").find((row) => row.period === demoToday.slice(0, 7))!;
     const slices = spec.elements.chart.props.data as { name: string; value: number }[];
@@ -369,7 +369,7 @@ describe("business questions preserve measures, scope and supporting records", (
   it("keeps an explicitly named payroll month on its monthly ledger", () => {
     const intent = "Tarta del costo de nómina por departamento en agosto de 2026";
     expect(requestedFullMonth(intent)).toBe("2026-08");
-    const plan = { source: "payrollCostAllocations" as const, period: "all" as const, month: "2026-08", groupBy: "department", measures: [{ field: "amount", label: "Costo de nómina" }], view: "pie" as const, limit: 20, title: "Costo de nómina por departamento en agosto" };
+    const plan = { source: "payrollCostAllocations" as const, period: "all" as const, month: "2026-08", groupBy: "department", measures: [{ field: "amount", label: "Costo de nómina" }], view: "pie" as const, limit: 30, title: "Costo de nómina por departamento en agosto" };
     const spec = buildBusinessSpec(plan);
     expect((spec.elements.chart.props.data as { value: number }[]).reduce((sum, row) => sum + row.value, 0)).toBe(demoErpProvider.list("payrollRuns").find((row) => row.period === "2026-08")?.employerCost);
     expect(requestFidelityIssue(intent, spec)).toBeNull();
@@ -759,17 +759,18 @@ describe("business questions preserve measures, scope and supporting records", (
     "Distribución porcentual de la nómina entre departamentos",
   ])("shows each department's actual share of total payroll for %s", (intent) => {
     const plan = planBusinessQuestion(intent)!;
-    expect(plan).toMatchObject({ source: "payroll", period: "all", groupBy: "department", view: "pie", measures: [{ field: "gross", label: "Nómina bruta" }] });
+    expect(plan).toMatchObject({ source: "payrollCostAllocations", period: "thisMonth", groupBy: "department", view: "pie", measures: [{ field: "amount", label: "Costo de nómina" }] });
     const spec = buildBusinessSpec(plan);
     expect(spec.elements.chart.type).toBe("PieChartCard");
     const slices = spec.elements.chart.props.data as { name: string; value: number }[];
-    const rows = spec.elements.records.props.data as { department: string; gross: number; share: number }[];
-    const employees = demoErpProvider.list("payroll");
-    const total = employees.reduce((sum, row) => sum + Number(row.gross), 0);
-    expect(slices).toHaveLength(new Set(employees.map((row) => row.department)).size);
+    const rows = spec.elements.records.props.data as { department: string; amount: number; share: number }[];
+    const month = demoToday.slice(0, 7);
+    const total = Number(demoErpProvider.list("payrollRuns").find((row) => row.period === month)?.employerCost ?? 0);
+    const departments = new Set(demoErpProvider.list("payrollCostAllocations").filter((row) => row.period === month).map((row) => row.department));
+    expect(slices).toHaveLength(departments.size);
     expect(slices.reduce((sum, slice) => sum + slice.value, 0)).toBe(total);
     expect(rows.map((row) => row.department)).toEqual(slices.map((slice) => slice.name));
-    expect(rows.every((row) => Math.abs(row.share - row.gross / total * 100) < 0.00001)).toBe(true);
+    expect(rows.every((row) => Math.abs(row.share - row.amount / total * 100) < 0.00001)).toBe(true);
     expect(rows.reduce((sum, row) => sum + row.share, 0)).toBeCloseTo(100);
     expect(spec.elements.records.props.columns).toContainEqual({ key: "share", label: "% del total", format: "percent" });
     expect(dashboardCatalog.validate(spec).success).toBe(true);

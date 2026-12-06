@@ -1,7 +1,7 @@
 import type { AnalyticsArea, AnalyticsContext } from "@/types/analytics";
+import { demoToday } from "@/lib/erp/clock";
 
-const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santo_Domingo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-const currentMonth = today.slice(0, 7);
+const currentMonth = demoToday.slice(0, 7);
 export const DEFAULT_PERIOD = {
   from: `${currentMonth}-01`,
   to: new Date(Date.UTC(Number(currentMonth.slice(0, 4)), Number(currentMonth.slice(5, 7)), 0)).toISOString().slice(0, 10),

@@ -32,7 +32,7 @@ describe("explicit multi-measure intent", () => {
   it("preserves and validates every requested payroll amount grouped by department", () => {
     const intent = "Tabla de nómina por departamento con salario bruto, deducciones y salario neto";
     const incomplete: BusinessPlan = {
-      source: "payroll", period: "all", groupBy: "department", view: "table", limit: 20,
+      source: "payroll", period: "all", groupBy: "department", view: "table", limit: 30,
       title: "Nómina neta por departamento",
       measures: [{ field: "net", label: "Nómina neta" }],
     };

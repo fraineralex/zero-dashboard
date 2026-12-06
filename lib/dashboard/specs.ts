@@ -86,7 +86,7 @@ function overviewSpec(): DashboardSpec {
 function revenueSpec(context: AnalyticsContext): DashboardSpec {
   const a = analytics;
   if (context.segment === "Enterprise") return enterpriseSpec(context);
-  return spec("AnalysisGrid", "Revenue", "September 2026 · All segments", {
+  return spec("AnalysisGrid", "Revenue", "SaaS snapshot · September 2026", {
     summary: node("MetricCard", { label: "Monthly revenue", value: usd(a.revenue.current), delta: delta(a.revenue.delta), tone: a.revenue.delta < 0 ? "negative" : "positive", helper: `Previous ${usd(a.revenue.previous)}`, span: "hero" }),
     previous: node("MetricCard", { label: "Previous period", value: usd(a.revenue.previous), delta: "August", tone: "neutral", helper: "Comparison baseline" }),
     movementValue: node("MetricCard", { label: "Net movement", value: usd(a.revenue.current - a.revenue.previous), delta: delta(a.revenue.delta), tone: a.revenue.delta < 0 ? "negative" : "positive", helper: "Month over month" }),
@@ -103,7 +103,7 @@ function enterpriseSpec(context: AnalyticsContext): DashboardSpec {
   const a = analytics;
   if (context.investigation === "enterprise_decline") return declineInvestigationSpec();
   if (context.investigation === "decline_customers") return declineCustomersSpec();
-  return spec("AnalysisGrid", "Enterprise revenue", "September 2026 · Enterprise segment", {
+  return spec("AnalysisGrid", "Enterprise revenue", "SaaS snapshot · September 2026 · Enterprise segment", {
     summary: node("MetricCard", { label: "Enterprise MRR", value: usd(a.enterprise.current), delta: delta(a.enterprise.delta), tone: "negative", helper: `Previous ${usd(a.enterprise.previous)}`, span: "hero" }),
     accounts: node("MetricCard", { label: "Enterprise accounts", value: number(a.enterprise.customers.length + 78), delta: "−2", tone: "negative", helper: "Active accounts" }),
     atrisk: node("MetricCard", { label: "Revenue at risk", value: usd(a.enterprise.losses.reduce((sum, item) => sum + Number(item.value), 0)), delta: "+34%", tone: "negative", helper: "From payments and contraction" }),
@@ -117,7 +117,7 @@ function enterpriseSpec(context: AnalyticsContext): DashboardSpec {
 function declineInvestigationSpec(): DashboardSpec {
   const a = analytics;
   const totalLoss = Math.abs(a.enterprise.current - a.enterprise.previous);
-  return spec("InvestigationLayout", "Why enterprise revenue dropped", "Evidence-led investigation · September vs August", {
+  return spec("InvestigationLayout", "Why enterprise revenue dropped", "SaaS snapshot · Evidence-led investigation · September vs August", {
     finding: node("FindingCard", { label: "Primary finding", title: "The decline is account-concentrated, not broad-based", body: `Enterprise MRR fell ${delta(a.enterprise.delta)}. Acme, Meridian, Northstar, and Helix explain most of the ${usd(totalLoss)} net decline.`, value: usd(totalLoss), valueLabel: "net MRR decline" }),
     trend: node("ComparisonChart", { title: "Current vs previous trajectory", description: "September breaks from the prior enterprise trend", data: a.enterprise.history.map((item, index) => ({ ...item, baseline: index === 11 ? a.enterprise.previous : item.revenue })), xKey: "month", series: [{ key: "revenue", label: "Actual" }, { key: "baseline", label: "Prior run-rate" }], format: "currency", span: "wide" }),
     losses: node("ContributionCard", { title: "Loss composition", description: "Cancellation, contraction, and payment risk", data: a.enterprise.losses, total: totalLoss, span: "half" }),
@@ -129,7 +129,7 @@ function declineInvestigationSpec(): DashboardSpec {
 function declineCustomersSpec(): DashboardSpec {
   const a = analytics;
   const total = Math.abs(a.enterprise.customers.reduce((sum, row) => sum + Number(row.decline), 0));
-  return spec("TableFocus", "Customers driving the decline", "Enterprise · September vs August", {
+  return spec("TableFocus", "Customers driving the decline", "SaaS snapshot · Enterprise · September vs August", {
     summary: node("FindingCard", { label: "Concentration", title: "Acme and Meridian are the largest contributors", body: "The top two accounts account for more than half of gross enterprise MRR losses. Payment failures make Acme the most actionable account.", value: "56%", valueLabel: "from top two accounts" }),
     contribution: node("BarChartCard", { title: "Revenue loss by customer", description: "Gross negative contribution", data: a.enterprise.customers.map((row) => ({ name: String(row.customer).split(" ")[0], value: Math.abs(Number(row.decline)) })), xKey: "name", series: [{ key: "value", label: "MRR loss" }], format: "currency", span: "wide" }),
     table: node("DataTable", { title: "Enterprise loss contributors", description: `${usd(total)} gross MRR loss across the leading accounts`, data: a.enterprise.customers, columns: [{ key: "customer", label: "Customer" }, { key: "previous", label: "Aug MRR", format: "currency" }, { key: "current", label: "Sep MRR", format: "currency" }, { key: "decline", label: "Change", format: "currency" }, { key: "failed", label: "Failed payments" }, { key: "status", label: "Signal" }], rowAction: "customer", span: "wide" }),
@@ -154,10 +154,10 @@ function customerSpec(context: AnalyticsContext): DashboardSpec {
 
 function comparisonSpec(): DashboardSpec {
   const a = analytics;
-  return spec("ComparisonLayout", "Acme compared with similar customers", "Enterprise cohort · Similar August MRR", {
+  return spec("ComparisonLayout", "Acme compared with similar customers", "SaaS snapshot · Enterprise cohort · Similar August MRR", {
     acme: node("ComparisonSummary", { label: "Acme Corp", value: usd(a.acme.mrr, false), delta: "−40.8%", detail: "3 failed payments · Usage −41.8%", tone: "negative" }),
-    cohort: node("ComparisonSummary", { label: "Peer median", value: usd(6920, false), delta: "+1.9%", detail: "0 failed payments · Usage +3.2%", tone: "positive" }),
-    chart: node("ComparisonChart", { title: "MRR trajectory", description: "Acme diverged materially from its peer cohort in September", data: a.acme.revenueHistory.map((row, index) => ({ ...row, peers: Math.round(6100 + index * 82 + Math.sin(index) * 90) })), xKey: "month", series: [{ key: "revenue", label: "Acme" }, { key: "peers", label: "Peer median" }], format: "currency", span: "wide" }),
+    cohort: node("ComparisonSummary", { label: "Peer median (illustrative)", value: usd(6920, false), delta: "+1.9%", detail: "0 failed payments · Usage +3.2% · synthetic benchmark", tone: "positive" }),
+    chart: node("ComparisonChart", { title: "MRR trajectory", description: "Acme series uses seeded rows; peer median is an illustrative synthetic line", data: a.acme.revenueHistory.map((row, index) => ({ ...row, peers: Math.round(6100 + index * 82 + Math.sin(index) * 90) })), xKey: "month", series: [{ key: "revenue", label: "Acme" }, { key: "peers", label: "Peer median (illustrative)" }], format: "currency", span: "wide" }),
     risk: node("InsightCard", { eyebrow: "Comparison finding", title: "Acme is the cohort outlier", body: "Peers grew MRR and usage while Acme contracted seats, usage, and payment reliability at the same time.", stat: "−42.7 pts", span: "half", tone: "negative" }),
     signals: node("SignalList", { title: "Relative signals", description: "Acme vs peer median", items: [{ label: "MRR change", value: "−40.8%", detail: "Peers +1.9%" }, { label: "Usage change", value: "−41.8%", detail: "Peers +3.2%" }, { label: "Payment failures", value: "3", detail: "Peers 0" }], span: "half" }),
     table: node("DataTable", { title: "Comparison cohort", description: "Enterprise customers with similar prior-period MRR", data: a.acme.comparison, columns: [{ key: "customer", label: "Customer" }, { key: "mrr", label: "MRR", format: "currency" }, { key: "change", label: "Change", format: "percent" }, { key: "usage", label: "Usage" }, { key: "failed", label: "Failed payments" }, { key: "seats", label: "Seats" }], span: "wide" }),
@@ -166,7 +166,7 @@ function comparisonSpec(): DashboardSpec {
 
 function customersSpec(): DashboardSpec {
   const a = analytics;
-  return spec("AnalysisGrid", "Customers", "Portfolio health · September 2026", {
+  return spec("AnalysisGrid", "Customers", "SaaS snapshot · Portfolio health · September 2026", {
     total: node("MetricCard", { label: "Total customers", value: number(a.customers.total), delta: `+${a.customers.newThisMonth}`, tone: "positive", helper: "New this month", span: "hero" }),
     active: node("MetricCard", { label: "Active", value: number(a.customers.active), delta: "98.1%", tone: "positive", helper: "Of all customers" }),
     risk: node("MetricCard", { label: "At risk", value: number(a.customers.atRisk), delta: "+14", tone: "negative", helper: "Payment or usage signal" }),
@@ -178,7 +178,7 @@ function customersSpec(): DashboardSpec {
 
 function retentionSpec(): DashboardSpec {
   const a = analytics;
-  return spec("AnalysisGrid", "Retention", "Customer health and recurring retention", {
+  return spec("AnalysisGrid", "Retention", "SaaS snapshot · Customer health and recurring retention", {
     churn: node("MetricCard", { label: "Customer churn", value: `${a.retention.churnRate.toFixed(1)}%`, delta: "+0.8 pts", tone: "negative", helper: "September", span: "hero" }),
     nrr: node("MetricCard", { label: "Net revenue retention", value: `${a.retention.netRetention.toFixed(1)}%`, delta: "−2.4 pts", tone: "negative", helper: "Trailing 30 days" }),
     saved: node("MetricCard", { label: "Revenue saved", value: "$18.6K", delta: "+12%", tone: "positive", helper: "Recovery workflows" }),
@@ -190,7 +190,7 @@ function retentionSpec(): DashboardSpec {
 
 function acquisitionSpec(): DashboardSpec {
   const a = analytics;
-  return spec("StoryLayout", "Acquisition", "September 2026 · All channels", {
+  return spec("StoryLayout", "Acquisition", "SaaS snapshot · September 2026 · All channels", {
     conversion: node("MetricCard", { label: "Visitor conversion", value: `${a.acquisition.conversion.toFixed(1)}%`, delta: "+0.6 pts", tone: "positive", helper: "Visitor to customer", span: "hero" }),
     cac: node("MetricCard", { label: "Blended CAC", value: "$286", delta: "−8.1%", tone: "positive", helper: "Cost per acquired customer" }),
     pipeline: node("MetricCard", { label: "New MRR", value: "$19.2K", delta: "+11.4%", tone: "positive", helper: "From new customers" }),

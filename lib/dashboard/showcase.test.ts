@@ -16,7 +16,7 @@ async function answer(intent: string, source: "text" | "voice") {
   vi.stubEnv("VERCEL_OIDC_TOKEN", "");
   const response = await POST(new Request("http://localhost/api/compose", {
     method: "POST", headers: { "x-forwarded-for": `showcase-${source}-${Math.random()}` },
-    body: JSON.stringify({ intent, source, context: createContext("overview"), initialSpec: buildEmptySpec() }),
+    body: JSON.stringify({ intent, source, context: createContext("overview") }),
   }));
   expect(response.status).toBe(200);
   const events = (await response.text()).trim().split("\n").map((line) => JSON.parse(line));

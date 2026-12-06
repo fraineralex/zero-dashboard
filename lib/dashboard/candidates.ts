@@ -43,9 +43,8 @@ function candidateFromElement(id: string, element: DashboardElement, root = fals
   };
 }
 
-export function resolveCandidates(context: AnalyticsContext, intent: string) {
+export function resolveCandidates(context: AnalyticsContext, intent: string, preferred = buildIntentSpec(intent, context)) {
   const started = performance.now();
-  const preferred = buildIntentSpec(intent, context);
   const rootElement = preferred.elements[preferred.root];
   const candidates: Experimental_CompositionCandidate[] = [candidateFromElement(`layout-${rootElement.type}`, { ...rootElement, children: undefined }, true)];
   for (const [id, element] of Object.entries(preferred.elements)) {

@@ -28,8 +28,13 @@ export const sourceDescriptions: Record<ErpCollection, string> = {
 
 export function isMonthlyPayrollDepartmentQuestion(intent: string): boolean {
   const text = normalizeErpQuestion(intent);
-  return /nomina|planilla|salarios?|sueldos?|remuneracion|costo de personal/.test(text) && /departamentos?/.test(text)
-    && /distribu|repart|participacion|anillo|tarta|pie|donut|este mes|mes actual|mes anterior|mes pasado|por mes|mes a mes|mensual|trimestre|trimestral|por ano|anual|evolucion|tendencia|categorias?|componentes?|20\d{2}-(?:0[1-9]|1[0-2])|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre/.test(text);
+  if (!/nomina|planilla|salarios?|sueldos?|remuneracion|costo de personal/.test(text) || !/departamentos?/.test(text)) return false;
+  if (/\bnet[oa]\b|\bbrut[oa]\b/.test(text)) return false;
+  const asksDistribution = /distribu|repart|participacion|anillo|tarta|pie|donut|categorias?|componentes?/.test(text);
+  const asksComponentTable = /\b(?:tabla|lista|listado)\b/.test(text) && /\b(?:salario|comisiones?|horas?\s+extra|impuestos?|tss|infotep|rubros?|partidas?)\b/.test(text);
+  const asksPeriod = /este mes|mes actual|mes anterior|mes pasado|por mes|mes a mes|mensual|trimestre|trimestral|por ano|anual|evolucion|tendencia|20\d{2}-(?:0[1-9]|1[0-2])|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre/.test(text);
+  const asksEmployerCost = /costo(?:s)?(?: empresarial| patronal)? de nomina|costo de personal|aportes? patronales?|cargas sociales|costo empresa/.test(text);
+  return (asksDistribution || asksComponentTable) && (asksPeriod || asksEmployerCost || !/\b(?:hoy|ayer)\b/.test(text));
 }
 
 export function requestedPayrollComponentCategories(intent: string): string[] {

@@ -1,4 +1,7 @@
 /** Fictional Dominican company dataset. Replace this provider with authenticated ERP API adapters. */
+import { demoToday } from "@/lib/erp/clock";
+export { demoToday } from "@/lib/erp/clock";
+
 export type ErpRecord = Record<string, string | number>;
 export type ErpCollection = "purchaseOrders" | "purchaseLines" | "salesOrders" | "salesLines" | "vendorBills" | "customerInvoices" | "creditNotes" | "posTickets" | "expenseEntries" | "journalEntries" | "stock" | "payroll" | "payrollRuns" | "payrollCostLines" | "payrollCostAllocations" | "payrollTaxPayments" | "attendance";
 
@@ -11,7 +14,6 @@ const customers = ["Supermercados Colonial", "Farmacia Popular", "Grupo Turísti
 const employees = ["Ana Martínez", "José Rodríguez", "María Pérez", "Carlos Fernández", "Laura Gómez", "Pedro Sánchez", "Isabel Jiménez", "Miguel Torres", "Sofía Castillo", "Daniel Ramírez", "Camila Reyes", "Andrés Núñez"];
 const salespeople = [employees[0], employees[4], employees[8]];
 const products = ["Café tostado 1 kg", "Arroz premium 25 lb", "Aceite vegetal 1 gal", "Leche UHT 1 L", "Papel higiénico 12 u", "Detergente 2 kg", "Harina de trigo 5 lb", "Agua mineral 500 ml", "Azúcar crema 5 lb", "Servilletas 200 u", "Habichuelas rojas 1 lb", "Jugo natural 1 L"];
-export const demoToday = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santo_Domingo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const demoYear = demoToday.slice(0, 4);
 const currentMonth = demoToday.slice(0, 7);
 const shiftDate = (value: string, days: number) => new Date(Date.parse(`${value}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
@@ -173,7 +175,7 @@ export const demoPosTickets = Array.from({ length: 12 }, (_, index) => ({
 
 /** Live-looking demo receipts; timestamps are simulated, never presented as real transactions. */
 function currentPosTickets(): ErpRecord[] {
-  const now = Math.floor(Date.now() / 60_000) * 60_000;
+  const now = Math.floor(new Date(`${demoToday}T15:40:00-04:00`).getTime() / 60_000) * 60_000;
   const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santo_Domingo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
   const minutesSinceMidnight = Number(today.slice(11, 13)) * 60 + Number(today.slice(14, 16));
   return demoPosTickets.map((ticket, index) => {

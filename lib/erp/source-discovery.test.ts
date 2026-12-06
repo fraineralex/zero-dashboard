@@ -63,7 +63,7 @@ describe("semantic ERP source discovery", () => {
     expect(discoverBusinessSources(intent)).toContain("payrollCostLines");
   });
   it.each([
-    ["grafico de torta con el porcentage que se lleva cada deparmento en nomina", "payroll"],
+    ["grafico de torta con el porcentage que se lleva cada deparmento en nomina", "payrollCostAllocations"],
     ["¿Qué suplidores concentran más cuentas por pagar?", "vendorBills"],
     ["¿Quiénes llegaron tarde al trabajo?", "attendance"],
     ["Dame los productos agotados", "stock"],

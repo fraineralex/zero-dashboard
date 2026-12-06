@@ -22,6 +22,13 @@ import { safeCompositionFailure } from "@/lib/dashboard/safe-diagnostics";
 export const runtime = "nodejs";
 export const maxDuration = 45;
 
+const isoDate = /^\d{4}-\d{2}-\d{2}$/;
+const maxRequestBytes = 96_000;
+
+const editSchema = z.object({
+  baseIntent: z.string().trim().min(1).max(500),
+});
+
 const requestSchema = z.object({
   intent: z.string().trim().min(1).max(500),
   source: z.enum(["navigation", "suggestion", "text", "voice"]),
@@ -30,14 +37,15 @@ const requestSchema = z.object({
     segment: z.enum(["Enterprise", "Growth", "Pro", "Starter"]).optional(),
     entityType: z.enum(["customer", "plan", "country"]).optional(),
     entityId: z.string().max(80).optional(),
-    period: z.object({ from: z.string(), to: z.string(), label: z.string() }),
-    comparison: z.object({ type: z.enum(["previous_period", "previous_year", "segment", "cohort"]), value: z.string().optional() }).optional(),
+    period: z.object({ from: z.string().regex(isoDate), to: z.string().regex(isoDate), label: z.string().trim().min(1).max(80) }),
+    comparison: z.object({ type: z.enum(["previous_period", "previous_year", "segment", "cohort"]), value: z.string().max(80).optional() }).optional(),
     investigation: z.enum(["enterprise_decline", "decline_customers", "customer_risk", "cohort_comparison"]).optional(),
   }),
-  initialSpec: z.custom<DashboardSpec>().optional(),
+  edit: editSchema.optional(),
 });
 
 const windows = new Map<string, { count: number; resetAt: number }>();
+const modelWindows = new Map<string, { count: number; resetAt: number }>();
 
 function rateLimited(key: string) {
   const now = Date.now();
@@ -54,6 +62,21 @@ function rateLimited(key: string) {
   return existing.count > 20;
 }
 
+function modelRateLimited(key: string) {
+  const now = Date.now();
+  if (modelWindows.size > 5_000) {
+    for (const [candidate, window] of modelWindows) if (window.resetAt < now) modelWindows.delete(candidate);
+    if (modelWindows.size > 5_000) modelWindows.delete(modelWindows.keys().next().value!);
+  }
+  const existing = modelWindows.get(key);
+  if (!existing || existing.resetAt < now) {
+    modelWindows.set(key, { count: 1, resetAt: now + 60_000 });
+    return false;
+  }
+  existing.count += 1;
+  return existing.count > 8;
+}
+
 function ndjson(value: unknown) {
   return `${JSON.stringify(value)}\n`;
 }
@@ -62,23 +85,66 @@ function logCompositionFailure(stage: string, error: unknown) {
   console.warn("Canvas composition failure", safeCompositionFailure(stage, error));
 }
 
+async function readBodyWithLimit(request: Request, maxBytes: number) {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    received += value.byteLength;
+    if (received > maxBytes) throw new Error("too-large");
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+function validIsoDate(value: string) {
+  return isoDate.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
+}
+
+function validContextDates(context: AnalyticsContext) {
+  if (!validIsoDate(context.period.from) || !validIsoDate(context.period.to)) return false;
+  if (context.period.from > context.period.to) return false;
+  return true;
+}
+
 export async function POST(request: Request) {
   const clientKey = (request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local").slice(0, 80);
   if (rateLimited(clientKey)) return Response.json({ error: "Demasiadas consultas en un minuto. Inténtalo de nuevo en unos segundos." }, { status: 429 });
+  const declaredLength = Number(request.headers.get("content-length") ?? 0);
+  if (Number.isFinite(declaredLength) && declaredLength > maxRequestBytes) {
+    return Response.json({ error: "La consulta supera el tamaño permitido." }, { status: 413 });
+  }
 
   let payload: z.infer<typeof requestSchema>;
   try {
-    const raw = await request.text();
-    if (raw.length > 64_000) return Response.json({ error: "La consulta supera el tamaño permitido." }, { status: 413 });
+    const raw = await readBodyWithLimit(request, maxRequestBytes);
     payload = requestSchema.parse(JSON.parse(raw));
-    if (payload.initialSpec && (Object.keys(payload.initialSpec.elements ?? {}).length > 40 || !dashboardCatalog.validate(payload.initialSpec).success)) payload.initialSpec = undefined;
-  } catch {
+    if (!validContextDates(payload.context as AnalyticsContext)) {
+      return Response.json({ error: "El período solicitado no es válido." }, { status: 400 });
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message === "too-large") {
+      return Response.json({ error: "La consulta supera el tamaño permitido." }, { status: 413 });
+    }
     return Response.json({ error: "La consulta no es válida. Revísala e inténtalo de nuevo." }, { status: 400 });
   }
 
   const context = payload.context as AnalyticsContext;
-  const resolved = resolveCandidates(context, payload.intent);
-  const prepared = buildIntentSpec(payload.intent, context, payload.initialSpec);
+  const initialSpec = payload.edit ? buildIntentSpec(payload.edit.baseIntent, context) : undefined;
+  if (initialSpec && !dashboardCatalog.validate(initialSpec).success) {
+    return Response.json({ error: "No se pudo reconstruir el contexto de edición solicitado." }, { status: 400 });
+  }
+  const prepared = buildIntentSpec(payload.intent, context, initialSpec);
+  const resolved = resolveCandidates(context, payload.intent, prepared);
   const preparedErp = Boolean(prepared.state?.erp || prepared.state?.business);
   const sourceAvailabilityIssue = payload.source === "navigation" ? null : businessSourceAvailabilityIssue(payload.intent);
   const fidelityIssue = payload.source === "navigation" ? null : requestFidelityIssue(payload.intent, prepared);
@@ -99,6 +165,15 @@ export async function POST(request: Request) {
   // Vercel injects runtime OIDC into the function Request, not process.env.
   // The Gateway validates this signed token; never forward it to the browser.
   const apiKey = process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN || request.headers.get("x-vercel-oidc-token");
+  const allowModelCall = () => !modelRateLimited(clientKey);
+  let modelReserved = false;
+  const reserveModel = () => {
+    if (!apiKey) return null;
+    if (modelReserved) return apiKey;
+    if (!allowModelCall()) return null;
+    modelReserved = true;
+    return apiKey;
+  };
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream({
@@ -123,7 +198,8 @@ export async function POST(request: Request) {
           const partsPromise = Promise.all(sections.map(async (intent) => {
             let spec = buildIntentSpec(intent, context);
             if (requestFidelityIssue(intent, spec)) {
-              if (!apiKey) throw new Error("Falta el modelo semántico para esta sección.");
+              const modelKey = reserveModel();
+              if (!modelKey) throw new Error("La capacidad de planificación semántica está agotada temporalmente para esta sesión.");
               planned = true;
               if (isMultiBusinessQuestion(intent)) {
                 const plan = await planMultiBusinessWithLuna(intent, signal);
@@ -140,9 +216,10 @@ export async function POST(request: Request) {
           }));
           const decisionPromise = (async () => {
             const fallbackDecision = deterministicCapabilityDecision(memoryRecipe);
-            if (!apiKey) return fallbackDecision;
+            const modelKey = reserveModel();
+            if (!modelKey) return fallbackDecision;
             try {
-              const evaluate = experimental_createEvaluator({ model: "typesafe-ai/jev", apiKey, timeoutMs: 10_000 });
+              const evaluate = experimental_createEvaluator({ model: "typesafe-ai/jev", apiKey: modelKey, timeoutMs: 10_000 });
               return await evaluateCapabilityDecision(payload.intent, memoryRecipe, evaluate, AbortSignal.timeout(4_500));
             } catch (error) {
               logCompositionFailure("jev-compound-preflight", error);
@@ -168,7 +245,8 @@ export async function POST(request: Request) {
         const deterministicCompositionPlan = deterministicCostCompositionPlan(payload.intent);
         const deterministicPlan = deterministicCompositionPlan
           ?? deterministicBusinessRatioPlan(payload.intent);
-        if (!apiKey && !deterministicPlan) {
+        const modelKey = deterministicPlan ? apiKey : reserveModel();
+        if (!modelKey && !deterministicPlan) {
           const unavailable = unavailableSpec("Esta comparación necesita planificación semántica y el modelo no está configurado en este entorno.");
           send({ type: "step", spec: unavailable, diagnostics: { mode: "development-fallback", stopReason: "multi-business-planner-unavailable", uiMemory } });
           send({ type: "complete", spec: unavailable });
@@ -180,8 +258,8 @@ export async function POST(request: Request) {
             deterministicPlan ?? planMultiBusinessWithLuna(payload.intent, AbortSignal.timeout(24_000)),
             (async () => {
               try {
-                if (!apiKey) return uiMemory;
-                const evaluate = experimental_createEvaluator({ model: "typesafe-ai/jev", apiKey, timeoutMs: 10_000 });
+                if (!modelKey) return uiMemory;
+                const evaluate = experimental_createEvaluator({ model: "typesafe-ai/jev", apiKey: modelKey, timeoutMs: 10_000 });
                 return await evaluateCapabilityDecision(payload.intent, memoryRecipe, evaluate, AbortSignal.timeout(4_500));
               } catch (error) {
                 logCompositionFailure("jev-multi-business-preflight", error);
@@ -217,7 +295,8 @@ export async function POST(request: Request) {
       }
       if (dynamicBusiness) {
         let uiMemory = deterministicCapabilityDecision(memoryRecipe);
-        if (!apiKey) {
+        const modelKey = reserveModel();
+        if (!modelKey) {
           const unavailable = unavailableSpec("Esta pregunta requiere planificación semántica y el modelo no está configurado en este entorno.");
           send({ type: "step", spec: unavailable, diagnostics: { mode: "development-fallback", stopReason: "business-planner-unavailable", uiMemory } });
           send({ type: "complete", spec: unavailable });
@@ -230,7 +309,7 @@ export async function POST(request: Request) {
             planBusinessWithLuna(payload.intent, signal),
             (async () => {
               try {
-                const evaluate = experimental_createEvaluator({ model: "typesafe-ai/jev", apiKey, timeoutMs: 10_000 });
+                const evaluate = experimental_createEvaluator({ model: "typesafe-ai/jev", apiKey: modelKey, timeoutMs: 10_000 });
                 return await evaluateCapabilityDecision(payload.intent, memoryRecipe, evaluate, AbortSignal.timeout(4_500));
               } catch (error) {
                 logCompositionFailure("jev-business-preflight", error);
@@ -283,9 +362,10 @@ export async function POST(request: Request) {
           return;
         }
         let uiMemory = deterministicCapabilityDecision(memoryRecipe);
-        if (apiKey) {
+        const modelKey = reserveModel();
+        if (modelKey) {
           try {
-            const evaluate = experimental_createEvaluator({ model: "typesafe-ai/jev", apiKey, timeoutMs: 10_000 });
+            const evaluate = experimental_createEvaluator({ model: "typesafe-ai/jev", apiKey: modelKey, timeoutMs: 10_000 });
             uiMemory = await evaluateCapabilityDecision(payload.intent, memoryRecipe, evaluate, AbortSignal.timeout(4_500));
           } catch (error) {
             logCompositionFailure("jev-module-comparison", error);
@@ -302,12 +382,13 @@ export async function POST(request: Request) {
             logCompositionFailure("luna-module-comparison", error);
           }
         }
-        send({ type: "step", spec: prepared, diagnostics: { mode: "deterministic", stopReason: apiKey ? "validated-comparison-fallback" : "comparison-model-unavailable", uiMemory } });
+        send({ type: "step", spec: prepared, diagnostics: { mode: "deterministic", stopReason: modelKey ? "validated-comparison-fallback" : "comparison-model-unavailable", uiMemory } });
         send({ type: "complete", spec: prepared });
         controller.close();
         return;
       }
-      if (fidelityIssue || focusedBilling || explicitPie || preparedErp || !apiKey) {
+      const modelKey = reserveModel();
+      if (fidelityIssue || focusedBilling || explicitPie || preparedErp || !modelKey) {
         // Explicit development path: all analysis and data are deterministic.
         // Production never silently claims an AI-selected composition here.
         const responseSpec = fidelityIssue ? unavailableSpec(fidelityIssue) : fallback;
@@ -318,7 +399,7 @@ export async function POST(request: Request) {
             mode: fidelityIssue || focusedBilling || explicitPie || preparedErp ? "deterministic" : "development-fallback",
             candidateCount: resolved.candidates.length,
             resolverMs: resolved.resolverMs,
-            stopReason: fidelityIssue ? "request-not-answerable" : preparedErp ? "erp-data-contract" : focusedBilling ? "focused-billing-recipe" : explicitPie ? "explicit-pie-request" : "no-ai-gateway-credentials",
+            stopReason: fidelityIssue ? "request-not-answerable" : preparedErp ? "erp-data-contract" : focusedBilling ? "focused-billing-recipe" : explicitPie ? "explicit-pie-request" : apiKey ? "model-capacity-throttled" : "no-ai-gateway-credentials",
             uiMemory: deterministicCapabilityDecision(memoryRecipe),
           },
         });
@@ -328,7 +409,7 @@ export async function POST(request: Request) {
       }
 
       try {
-        const evaluate = experimental_createEvaluator({ model: "typesafe-ai/jev", apiKey, timeoutMs: 10_000 });
+        const evaluate = experimental_createEvaluator({ model: "typesafe-ai/jev", apiKey: modelKey, timeoutMs: 10_000 });
         let uiMemory = deterministicCapabilityDecision(memoryRecipe);
         try {
           uiMemory = await evaluateCapabilityDecision(payload.intent, memoryRecipe, evaluate, AbortSignal.timeout(4_500));
@@ -362,7 +443,7 @@ export async function POST(request: Request) {
           candidates: resolved.candidates,
           prompt: payload.intent,
           context: resolved.context,
-          initialSpec: payload.initialSpec as Spec | undefined,
+          initialSpec: initialSpec as Spec | undefined,
           initialState: {},
           evaluate,
           strategy: "batch",

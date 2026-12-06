@@ -232,7 +232,7 @@ export function requestFidelityIssue(intent: string, spec: DashboardSpec, provid
   if (/grafico de barras|bar chart/.test(value) && !find("BarChartCard")) return "Se pidió un gráfico de barras y la vista no contiene uno.";
   if (/dia a dia|diari|por dia|cada dia|daily/.test(value) && !elements.some((element) => element.props.xKey === "day")) return "Se pidió granularidad diaria y la vista no muestra días.";
   if (/tendencia|historial|trend|history/.test(value) && people && billing && individualCustomerTrend && !find("EntityTrendTable")) return "Se pidió la tendencia individual de clientes, pero solo hay cifras agregadas.";
-  if (/\b(muestrame|quiero ver|dame|show me|list)\b/.test(value) && !/ingres|entrada de dinero|salida de dinero|revenue|venta|sales|factur|billing|cliente|customer|usuario|user|churn|retenc|adquis|conversion|pago|payment|caja|cash|gasto|expense|beneficio|profit|plan|pais|country|cohort|acme/.test(value)) return "No hay una fuente de datos demo relacionada con esta solicitud.";
+  if (/\b(muestrame|quiero ver|dame|show me|list|how many|cuant[oa]s?|what|which)\b/.test(value) && !/ingres|entrada de dinero|salida de dinero|revenue|venta|sales|factur|billing|cliente|customer|usuario|user|churn|retenc|adquis|conversion|pago|payment|caja|cash|gasto|expense|beneficio|profit|plan|pais|country|cohort|acme|nomina|payroll|inventario|stock|asistencia|attendance|proveedor|supplier|compras|purchase|producto|product/.test(value)) return "No hay una fuente de datos demo relacionada con esta solicitud.";
   return null;
 }
 

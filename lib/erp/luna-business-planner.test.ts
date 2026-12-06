@@ -32,8 +32,9 @@ describe("generated plans retain all requested grouping dimensions", () => {
 
   it("distinguishes a quarterly grouping from an unsupported quarter date filter", () => {
     const quarterly: BusinessPlan = { ...plan, period: "all", groupBy: "period", timeGrain: "quarter", seriesBy: "department", view: "line" };
-    expect(validateBusinessRequest(quarterly, "Gráfico de líneas de nómina por trimestre y departamento")).toBeNull();
-    expect(validateBusinessRequest({ ...quarterly, timeGrain: undefined }, "Gráfico de líneas de nómina por trimestre y departamento")).toContain("granularidad");
+    const request = "Gráfico de líneas de la distribución del costo de nómina por trimestre y departamento";
+    expect(validateBusinessRequest(quarterly, request)).toBeNull();
+    expect(validateBusinessRequest({ ...quarterly, timeGrain: undefined }, request)).toContain("granularidad");
   });
 
   it("accepts weekly purchase series with singular proveedor and plural proveedores", () => {
@@ -54,14 +55,14 @@ describe("generated plans retain all requested grouping dimensions", () => {
   });
 
   it("preserves a chronological axis with one departmental series per line", () => {
-    expect(validateBusinessRequest({ ...plan, period: "all", groupBy: "period", seriesBy: "department", view: "line" }, "Evolución mensual del costo de nómina por departamento")).toBeNull();
+    expect(validateBusinessRequest({ ...plan, period: "all", groupBy: "period", seriesBy: "department", view: "line" }, "Evolución mensual de la distribución del costo de nómina por departamento")).toBeNull();
   });
 
-  it("allows the semantic gross-payroll filter, but does not invent an unrelated department filter", () => {
-    const request = "Nómina bruta por departamento este mes";
-    const gross = { ...plan, seriesBy: undefined, filters: [{ field: "basis", value: "Remuneración bruta" }] };
+  it("keeps gross payroll separate from allocated employer cost and rejects unrelated filters", () => {
+    const request = "Nómina bruta por departamento";
+    const gross: BusinessPlan = { source: "payroll", period: "all", groupBy: "department", measures: [{ field: "gross", label: "Nómina bruta" }], view: "bar", limit: 30, title: "Nómina bruta por departamento" };
     expect(validateBusinessRequest(gross, request)).toBeNull();
-    expect(validateBusinessRequest({ ...gross, filters: [...gross.filters, { field: "department", value: "Ventas" }] }, request)).toContain("filtro");
+    expect(validateBusinessRequest({ ...gross, filters: [{ field: "department", value: "Ventas" }] }, request)).toContain("filtro");
   });
 
   it("reuses the contract for POS and refuses an unrequested second dimension", () => {

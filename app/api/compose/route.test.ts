@@ -81,7 +81,7 @@ describe("POST /api/compose", () => {
     expect(events.find((event) => event.type === "step")?.diagnostics?.stopReason).toBe("erp-data-contract");
   });
 
-  it("renders the payroll share by department as a pie using the gross-pay basis", async () => {
+  it("renders the payroll share by department as a pie using the monthly employer-cost allocation", async () => {
     vi.stubEnv("AI_GATEWAY_API_KEY", "");
     vi.stubEnv("VERCEL_OIDC_TOKEN", "");
     const month = demoToday.slice(0, 7);
@@ -95,12 +95,12 @@ describe("POST /api/compose", () => {
     const details = completed?.spec?.elements?.records?.props?.data as { share: number }[];
 
     expect(response.status).toBe(200);
-    expect(plan).toMatchObject({ source: "payroll", groupBy: "department", view: "pie", measures: [{ field: "gross" }] });
+    expect(plan).toMatchObject({ source: "payrollCostAllocations", groupBy: "department", view: "pie", measures: [{ field: "amount" }] });
     expect(completed?.spec?.elements?.chart?.type).toBe("PieChartCard");
     expect(rows.map((row) => row.name)).toEqual(expect.arrayContaining(["Ventas", "Compras", "Contabilidad", "Almacén"]));
     expect(details.reduce((sum, row) => sum + row.share, 0)).toBeCloseTo(100);
-    const payrollGross = demoErpProvider.list("payroll").reduce((sum, row) => sum + Number(row.gross), 0);
-    expect(rows.reduce((sum, row) => sum + row.value, 0)).toBe(payrollGross);
+    const payrollEmployerCost = Number(demoErpProvider.list("payrollRuns").find((row) => row.period === month)?.employerCost ?? 0);
+    expect(rows.reduce((sum, row) => sum + row.value, 0)).toBe(payrollEmployerCost);
   });
 
   it("composes last-hour POS sales by cashier without treating the request as a cross-module comparison", async () => {

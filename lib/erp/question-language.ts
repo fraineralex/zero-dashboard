@@ -4,6 +4,7 @@ export function normalizeErpQuestion(value: string): string {
     .replace(/\b(?:deparmentos?|departementos?)\b/g, (match) => match.endsWith("s") ? "departamentos" : "departamento")
     .replace(/\bporcentage(?:s)?\b/g, "porcentaje")
     .replace(/\btortas?\b/g, "tarta")
+    .replace(/\b(?:each|per)\s+customers?\b/g, "cada cliente")
     // Domain language aliases, not a rewrite of stored entity names or displayed requests.
     .replace(/\bthis month\b/g, "este mes").replace(/\b(?:last|previous) month\b/g, "mes anterior")
     .replace(/\b(?:highest.billing|most billed|billed the most)\b/g, "mas facturaron")
