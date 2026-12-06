@@ -45,11 +45,12 @@ period's numbers.
 
 Top-level navigation and known drill-downs are immediate and deterministic.
 Large analytical changes start a new batched composition. Narrow refinements
-may provide the current spec as `initialSpec`.
+send only a compact edit context (`baseIntent`); the server reconstructs any
+trusted seed spec locally.
 
 ## Stack
 
-- Next.js 16.3.5, App Router, React 19, and TypeScript
+- Next.js 16.3.8, App Router, React 19, and TypeScript
 - Tailwind CSS 4 with a restrained Geist-based visual system
 - shadcn Charts conventions over Recharts (`ChartContainer`, `ChartTooltip`,
   `ChartTooltipContent`, semantic chart tokens, and legends)
@@ -86,7 +87,7 @@ The evaluator and `AI_GATEWAY_API_KEY` remain server-only.
 
 ## Local setup
 
-Requirements: Node.js 20 or newer and pnpm 9.
+Requirements: Node.js 22 or newer and pnpm 9.15.9.
 
 ```bash
 pnpm install
@@ -152,8 +153,11 @@ Vox uses browser-native `SpeechRecognition` with the
 - `interimResults = true`
 - locale `es-DO` (or the browser's Spanish locale) for Spanish and `en-US` for English
 - interim results update only the live transcript
-- one final transcript enters the same intent pipeline as typed input
+- a qualifying final phrase enters the same intent pipeline as typed input after a brief pause
+- stopping voice discards any still-pending phrase; it does not undo a request already sent
 - cancel calls `abort()` and does not alter the dashboard
+- after each answer, listening can resume in the same session
+- Escape or switching to a hidden tab ends the voice session
 - permission denial, no-speech, missing microphone, and unsupported browsers
   preserve the current canvas and keep typed commands available
 
@@ -172,8 +176,9 @@ availability vary; Chromium-based browsers provide the target experience.
   snapshots as NDJSON.
 - The current dashboard stays visible with a small `aria-busy` composing state
   until a valid replacement arrives.
-- The compose route uses the Node.js runtime, a 30-second Fluid Compute-compatible
-  duration, input validation, cancellation, and a lightweight request limiter.
+- The compose route uses the Node.js runtime, a 45-second Fluid
+  Compute-compatible duration, bounded body/context validation, cancellation,
+  and request throttling for both anonymous traffic and model-backed planning.
 
 ## Developer Mode
 
@@ -190,6 +195,10 @@ pnpm lint
 pnpm build
 ```
 
+```bash
+pnpm exec tsc --noEmit
+```
+
 The logic tests cover deterministic generation, analytics invariants, the exact
 demo context transitions, candidate-set bounds, payroll growth formulas,
 credit-note reconciliation, today's named invoices, POS grouping, and exact
@@ -197,17 +206,22 @@ ticket limits.
 
 ## Demo flow
 
-1. Load Overview.
-2. Click **Revenue**.
-3. Click **Enterprise** in Segment performance.
-4. Ask or say: “Show me why enterprise revenue dropped this month.”
-5. Ask: “Which customers are responsible for most of that decline?”
-6. Ask: “Open Acme.”
-7. Ask: “Compare Acme with similar customers.”
-8. Open Developer Mode to inspect the real composition diagnostics.
+1. Start at the empty welcome screen.
+2. Click **¿Cómo se distribuye mi nómina?**
+3. Compare the donut with the four auditable rows below it.
+4. Open Developer Mode with `Ctrl/Cmd + Shift + D`.
+5. Ask **Gráfico mostrando nómina vs compras vs ventas**.
+6. Ask **Muéstrame los 5 clientes que más facturaron este mes con nombres y montos**.
 
 The same journey works with typed input on browsers that do not implement the
 Web Speech API.
+
+## Evaluation script
+
+`pnpm eval:production [baseUrl] [scenario-filter]` sends compose requests to
+`/api/compose` for each selected scenario and validates the returned
+chart/table contract. It defaults to `http://localhost:3000`, so pass an
+explicit URL when targeting a deployed demo.
 
 ## Experimental caveats
 

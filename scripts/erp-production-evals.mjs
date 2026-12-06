@@ -1,4 +1,4 @@
-const baseUrl = (process.argv[2] ?? "https://zero-dashboard-m1cm.vercel.app").replace(/\/$/, "");
+const baseUrl = (process.argv[2] ?? "http://localhost:3000").replace(/\/$/, "");
 const scenarioFilter = process.argv[3]?.toLowerCase();
 const today = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "America/Santo_Domingo",

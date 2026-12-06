@@ -2,9 +2,9 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowLeft, ArrowUpRight, CircleAlert, Command, LayoutGrid, Moon, RotateCcw, Send, Settings2, Sparkles, Sun, X } from "lucide-react";
-import { type CSSProperties, type FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import dynamic from "next/dynamic";
+import { type CSSProperties, type FormEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { DashboardRenderer } from "@/components/dashboard/registry";
 import { ExportControl } from "@/components/dashboard/export-control";
 import { localizeSpec } from "@/lib/dashboard/locale";
 import { useLocale } from "@/lib/dashboard/use-locale";
@@ -12,6 +12,8 @@ import { SHOWCASE_VIEWS } from "@/lib/dashboard/showcase";
 import { cn } from "@/lib/utils";
 import { useVox } from "@/lib/voice/use-vox";
 import { useDashboardStore } from "@/store/dashboard-store";
+
+const DashboardRenderer = dynamic(() => import("@/components/dashboard/registry").then((module) => module.DashboardRenderer), { ssr: false });
 
 const viewGroups = [
   { label: "Compras y ventas", description: "Pedidos, proveedores y productos vendidos", items: ["Últimas 10 órdenes de compra a proveedores", "Últimas 10 órdenes de venta", "Compara compras y ventas", "Compras por proveedor", "Gráfico de tarta de los productos más vendidos"] },
@@ -48,11 +50,12 @@ function ThemeToggle() {
 }
 
 function DeveloperPanel() {
+  const { t } = useLocale();
   const open = useDashboardStore((state) => state.developerMode);
   const setOpen = useDashboardStore((state) => state.setDeveloperMode);
   const diagnostics = useDashboardStore((state) => state.diagnostics);
   const context = useDashboardStore((state) => state.context);
-  return <Dialog.Root open={open} onOpenChange={setOpen}><Dialog.Portal><Dialog.Overlay className="dialog-overlay subtle" /><Dialog.Content className="developer-panel"><Dialog.Description className="sr-only">Inspect composition mode, candidate count, selected components, context, and measured timings.</Dialog.Description><div className="developer-heading"><div><p>Composition inspector</p><Dialog.Title>Developer mode</Dialog.Title></div><Dialog.Close aria-label="Close developer mode"><X size={16} /></Dialog.Close></div><div className="developer-section"><span>Input source</span><strong>{diagnostics.source}</strong><span>Composition mode</span><strong>{diagnostics.mode}</strong><span>Layout</span><strong>{diagnostics.layout}</strong><span>Candidates resolved</span><strong>{diagnostics.candidateCount || "Deterministic default"}</strong>{diagnostics.uiMemory ? <><span>UI Memory decision</span><strong>{diagnostics.uiMemory.decision}</strong><span>Decision source</span><strong>{diagnostics.uiMemory.source}</strong>{diagnostics.uiMemory.recipeId ? <><span>Recipe</span><strong>{diagnostics.uiMemory.recipeId} v{diagnostics.uiMemory.recipeVersion}</strong></> : null}</> : null}</div><div className="developer-section"><p className="developer-label">Measured timings</p><span>Resolver</span><strong>{diagnostics.resolverMs} ms</strong><span>First valid spec</span><strong>{diagnostics.firstSpecMs} ms</strong><span>Total</span><strong>{diagnostics.totalMs} ms</strong></div><div className="developer-section"><p className="developer-label">Analytics context</p><pre>{JSON.stringify(context, null, 2)}</pre></div><div className="developer-components"><p>Selected components · {diagnostics.selectedComponents.length}</p><div>{diagnostics.selectedComponents.map((component, index) => <span key={`${component}-${index}`}>{component}</span>)}</div></div><p className="developer-note">One canvas is recomposed from approved, data-backed components. The model never generates arbitrary JSX or values.</p></Dialog.Content></Dialog.Portal></Dialog.Root>;
+  return <Dialog.Root open={open} onOpenChange={setOpen}><Dialog.Portal><Dialog.Overlay className="dialog-overlay subtle" /><Dialog.Content className="developer-panel"><Dialog.Description className="sr-only">{t("Inspecciona el modo de composición, candidatos resueltos, componentes seleccionados, contexto y tiempos.")}</Dialog.Description><div className="developer-heading"><div><p>{t("Inspector de composición")}</p><Dialog.Title>{t("Modo desarrollador")}</Dialog.Title></div><Dialog.Close aria-label={t("Cerrar modo desarrollador")}><X size={16} /></Dialog.Close></div><div className="developer-section"><span>{t("Origen de entrada")}</span><strong>{diagnostics.source}</strong><span>{t("Modo de composición")}</span><strong>{diagnostics.mode}</strong><span>{t("Distribución")}</span><strong>{diagnostics.layout}</strong><span>{t("Candidatos resueltos")}</span><strong>{diagnostics.candidateCount || t("Predeterminado determinista")}</strong>{diagnostics.uiMemory ? <><span>{t("Decisión de UI Memory")}</span><strong>{diagnostics.uiMemory.decision}</strong><span>{t("Origen de la decisión")}</span><strong>{diagnostics.uiMemory.source}</strong>{diagnostics.uiMemory.recipeId ? <><span>{t("Receta")}</span><strong>{diagnostics.uiMemory.recipeId} v{diagnostics.uiMemory.recipeVersion}</strong></> : null}</> : null}</div><div className="developer-section"><p className="developer-label">{t("Tiempos medidos")}</p><span>{t("Resolución")}</span><strong>{diagnostics.resolverMs} ms</strong><span>{t("Primer spec válido")}</span><strong>{diagnostics.firstSpecMs} ms</strong><span>{t("Total")}</span><strong>{diagnostics.totalMs} ms</strong></div><div className="developer-section"><p className="developer-label">{t("Contexto analítico")}</p><pre>{JSON.stringify(context, null, 2)}</pre></div><div className="developer-components"><p>{t("Componentes seleccionados")} · {diagnostics.selectedComponents.length}</p><div>{diagnostics.selectedComponents.map((component, index) => <span key={`${component}-${index}`}>{component}</span>)}</div></div><p className="developer-note">{t("El lienzo se recompone con componentes aprobados y datos verificados. El modelo no genera JSX ni importes arbitrarios.")}</p></Dialog.Content></Dialog.Portal></Dialog.Root>;
 }
 
 function VoxControl() {
@@ -102,7 +105,7 @@ function HeaderComposer() {
   const inputRef = useRef<HTMLInputElement>(null);
   const submit = (event: FormEvent) => { event.preventDefault(); const next = value.trim(); if (!next || status === "composing") return; void submitIntent(next, "text"); setValue(""); };
   useEffect(() => { const onKeyDown = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); inputRef.current?.focus(); } }; window.addEventListener("keydown", onKeyDown); return () => window.removeEventListener("keydown", onKeyDown); }, []);
-  return <form className="header-composer" onSubmit={submit}><Command size={15} /><label className="sr-only" htmlFor="canvas-intent">{t("¿Qué quieres ver?")}</label><input ref={inputRef} id="canvas-intent" value={value} onChange={(event) => setValue(event.target.value)} placeholder={t("Pide, compara o cambia lo que quieras ver…")} maxLength={500} autoComplete="off" /><button type="button" className="library-trigger" onClick={() => setCommandOpen(true)}><LayoutGrid size={14} /><span>{t("Ideas")}</span></button><VoxControl />{status === "composing" ? <button type="button" className="header-submit cancel" onClick={cancelComposition}>{t("Detener")}</button> : <button type="submit" className="header-submit" disabled={!value.trim()} aria-label={t("Crear vista")}><Send size={14} /></button>}</form>;
+  return <form className="header-composer" onSubmit={submit}><Command size={15} /><label className="sr-only" htmlFor="canvas-intent">{t("¿Qué quieres ver?")}</label><input ref={inputRef} id="canvas-intent" value={value} onChange={(event) => setValue(event.target.value)} placeholder={t("Pide, compara o cambia lo que quieras ver…")} maxLength={500} autoComplete="off" /><button type="button" className="library-trigger" aria-label={t("Ideas")} onClick={() => setCommandOpen(true)}><LayoutGrid size={14} /><span>{t("Ideas")}</span></button><VoxControl />{status === "composing" ? <button type="button" className="header-submit cancel" onClick={cancelComposition}>{t("Detener")}</button> : <button type="submit" className="header-submit" disabled={!value.trim()} aria-label={t("Crear vista")}><Send size={14} /></button>}</form>;
 }
 
 function EmptyCanvas() {
@@ -116,7 +119,7 @@ function EmptyCanvas() {
   return <section className="zero-welcome">
     <span className="welcome-eyebrow"><span />{t("Un dashboard sin dashboard")}</span>
     <h1>{t("¿Qué quieres ver")}<br /><span>{t("el día de hoy?")}</span></h1>
-    <p>{t("Tu empresa tiene respuestas. Empieza con una pregunta.")}<br />{t("El lienzo toma forma contigo.")}</p>
+    <p>{t("Haz una pregunta o prueba una de abajo.")}</p>
     <form className="welcome-composer" onSubmit={submit}><Sparkles size={19} /><label htmlFor="welcome-intent" className="sr-only">{t("Describe lo que quieres ver hoy")}</label><input id="welcome-intent" value={value} onChange={(event) => setValue(event.target.value)} placeholder={t("Por ejemplo, ¿quiénes son mis mejores clientes?")} maxLength={500} autoComplete="off" disabled={busy} /><button type="button" className="welcome-voice" onClick={() => window.dispatchEvent(new Event("zero-voice-start"))} disabled={busy}><span className="voice-mini-orb" />{t("Usar voz")}</button><button type={busy ? "button" : "submit"} className="welcome-submit" aria-label={busy ? t("Detener generación") : t("Crear mi vista")} onClick={busy ? cancel : undefined} disabled={!busy && !value.trim()}>{busy ? <X size={18} /> : <ArrowUpRight size={20} />}</button></form>
     <div className="welcome-examples">{SHOWCASE_VIEWS.map((view, index) => <button key={view.id} onClick={() => void submitIntent(t(view.intent), "suggestion")} disabled={busy}><span className="example-number">0{index + 1}</span><strong>{t(view.label)}</strong><span>{t(view.kind)}<ArrowUpRight size={13} /></span></button>)}</div>
     <footer>{t("Texto o voz · Datos de una empresa ficticia · Tú eliges la vista")}</footer>
@@ -131,7 +134,7 @@ function CommandCenter() {
   const status = useDashboardStore((state) => state.status);
   const [value, setValue] = useState("");
   const submit = (intent: string) => { const next = intent.trim(); if (!next || status === "composing") return; void submitIntent(next, "suggestion"); setValue(""); };
-  return <Dialog.Root open={open} onOpenChange={setOpen}><Dialog.Portal><Dialog.Overlay className="dialog-overlay" /><Dialog.Content className="view-library"><div className="library-heading"><div><span><Sparkles size={12} /> {t("Inteligencia de negocio")}</span><Dialog.Title>{t("Crea una vista")}</Dialog.Title><Dialog.Description>{t("Empieza con una idea y hazla tuya.")}</Dialog.Description></div><Dialog.Close aria-label={t("Cerrar biblioteca")}><X size={17} /></Dialog.Close></div><form className="library-composer" onSubmit={(event) => { event.preventDefault(); submit(value); }}><Command size={16} /><input autoFocus value={value} onChange={(event) => setValue(event.target.value)} placeholder={t("Describe una pregunta o visualización…")} /><button disabled={!value.trim()}><span>{t("Crear vista")}</span><ArrowUpRight size={14} /></button></form><div className="view-groups">{viewGroups.map((group, index) => <section key={t(group.label)}><span>0{index + 1}</span><div><h3>{t(group.label)}</h3><p>{t(group.description)}</p></div><div className="view-options">{group.items.map((item) => <button key={item} onClick={() => submit(item)}><span>{t(item)}</span><ArrowUpRight size={13} /></button>)}</div></section>)}</div><footer className="library-footer"><span>{t("Cada vista se puede editar en el lienzo.")}</span><span>{t("Eliminar · duplicar · redimensionar · recombinar")}</span></footer></Dialog.Content></Dialog.Portal></Dialog.Root>;
+  return <Dialog.Root open={open} onOpenChange={setOpen}><Dialog.Portal><Dialog.Overlay className="dialog-overlay" /><Dialog.Content className="view-library"><div className="library-heading"><div><span><Sparkles size={12} /> {t("Inteligencia de negocio")}</span><Dialog.Title>{t("Crea una vista")}</Dialog.Title><Dialog.Description>{t("Empieza con una idea y hazla tuya.")}</Dialog.Description></div><Dialog.Close aria-label={t("Cerrar biblioteca")}><X size={17} /></Dialog.Close></div><form className="library-composer" onSubmit={(event) => { event.preventDefault(); submit(value); }}><Command size={16} /><label htmlFor="library-intent" className="sr-only">{t("Describe una pregunta o visualización…")}</label><input id="library-intent" autoFocus value={value} onChange={(event) => setValue(event.target.value)} placeholder={t("Describe una pregunta o visualización…")} /><button aria-label={t("Crear vista")} disabled={!value.trim()}><span>{t("Crear vista")}</span><ArrowUpRight size={14} /></button></form><div className="view-groups">{viewGroups.map((group, index) => <section key={t(group.label)}><span>0{index + 1}</span><div><h3>{t(group.label)}</h3><p>{t(group.description)}</p></div><div className="view-options">{group.items.map((item) => <button key={item} onClick={() => submit(item)}><span>{t(item)}</span><ArrowUpRight size={13} /></button>)}</div></section>)}</div><footer className="library-footer"><span>{t("Cada vista se puede editar en el lienzo.")}</span><span>{t("Eliminar · duplicar · redimensionar · recombinar")}</span></footer></Dialog.Content></Dialog.Portal></Dialog.Root>;
 }
 
 export function DashboardApp() {
@@ -149,19 +152,33 @@ export function DashboardApp() {
   const blockCount = spec.elements[spec.root]?.children?.length ?? 0;
   const displaySpec = localizeSpec(spec, locale);
   const rememberedRecipe = spec.state?.uiMemory as { recipeName?: string; recipeVersion?: number } | undefined;
+  const previousBlockCount = useRef(blockCount);
+  const resultAnchor = useRef<HTMLDivElement>(null);
   useEffect(() => { const onKeyDown = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "d") { event.preventDefault(); setDeveloperMode(true); } }; window.addEventListener("keydown", onKeyDown); return () => window.removeEventListener("keydown", onKeyDown); }, [setDeveloperMode]);
+  const announcement = useMemo(() => {
+    if (status === "composing") return t("Preparando tu vista");
+    if (error) return error;
+    if (!blockCount) return "";
+    const title = String(displaySpec.elements[displaySpec.root]?.props.title ?? t("Vista lista"));
+    return `${title}. ${blockCount} ${t("bloques")}.`;
+  }, [status, error, blockCount, displaySpec, t]);
+  useEffect(() => {
+    if (previousBlockCount.current === 0 && blockCount > 0) resultAnchor.current?.focus();
+    previousBlockCount.current = blockCount;
+  }, [blockCount]);
 
   return <div className={cn("app-shell single-canvas", !blockCount && "is-empty")}>
     <header className="app-header"><Wordmark /><HeaderComposer /><div className="header-actions">
       {history.length ? <button className="header-text-action" aria-label={t("Deshacer último cambio")} onClick={goBack}><ArrowLeft size={14} /><span>{t("Deshacer")}</span></button> : null}
-      {blockCount ? <><ExportControl disabled={status === "composing"} /><button className="header-text-action" aria-label={t("Empezar de cero")} onClick={resetCanvas}><RotateCcw size={14} /><span>{t("De cero")}</span></button></> : null}
+      {blockCount ? <><ExportControl disabled={status === "composing"} /><button className="header-text-action" aria-label={t("Reiniciar lienzo")} onClick={resetCanvas}><RotateCcw size={14} /><span>{t("Reiniciar")}</span></button></> : null}
       <label className="language-picker"><span className="sr-only">{t("Idioma")}</span><select aria-label={t("Idioma")} value={locale} onChange={(event) => setLocale(event.target.value as "es" | "en")}><option value="es">ES</option><option value="en">EN</option></select></label><ThemeToggle /><button className="icon-button" aria-label={t("Abrir inspector")} onClick={() => setDeveloperMode(true)}><Settings2 size={15} /></button>
     </div></header>
+    <div className="sr-only" role="status" aria-live="polite">{announcement}</div>
     <main className="analytics-canvas" aria-busy={status === "composing"}>
       {blockCount ? <div className="canvas-controlbar"><div><span className={cn("live-dot", status === "composing" && "working")} /><strong>{blockCount} {t("bloques")}</strong>{rememberedRecipe ? <span className="memory-badge"><Sparkles size={11} />{t("Vista reutilizada")}</span> : lastIntent ? <p title={lastIntent}>{lastIntent}</p> : <p>{t("Tu lienzo, a tu manera")}</p>}</div><button onClick={() => setCommandOpen(true)}><LayoutGrid size={14} />{t("Explorar ideas")}</button></div> : null}
-      {error ? <div className="inline-error" role="alert"><CircleAlert size={15} /><span>{error}</span><button onClick={resetCanvas}>{t("Empezar de cero")}</button></div> : null}
-      <div className={cn("composition-status", status === "composing" && "visible")} role="status"><span /><p>{t("Preparando tu vista")}</p></div>
-      {!blockCount ? <EmptyCanvas /> : <div id="canvas-export-target"><div className="spec-transition" key={revision}><DashboardRenderer spec={displaySpec} loading={status === "composing"} /></div><footer className="canvas-signature"><strong>Zero Dash</strong><span>{t("Un dashboard sin dashboard")} · {t("Datos de demostración")}</span></footer></div>}
+      {error ? <div className="inline-error" role="alert"><CircleAlert size={15} /><span>{error}</span><button onClick={resetCanvas}>{t("Reiniciar")}</button></div> : null}
+      <div className={cn("composition-status", status === "composing" && "visible")} aria-hidden={status !== "composing"}><span /><p>{t("Preparando tu vista")}</p></div>
+      {!blockCount ? <EmptyCanvas /> : <div id="canvas-export-target" ref={resultAnchor} tabIndex={-1}><div className="spec-transition" key={revision}><DashboardRenderer spec={displaySpec} loading={status === "composing"} /></div><footer className="canvas-signature"><strong>Zero Dash</strong><span>{t("Un dashboard sin dashboard")} · {t("Datos de demostración")}</span></footer></div>}
     </main><CommandCenter /><DeveloperPanel />
   </div>;
 }

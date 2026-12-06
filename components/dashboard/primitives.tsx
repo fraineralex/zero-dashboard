@@ -82,10 +82,9 @@ export function LineChartCard({ props }: { props: BaseCardProps & { data: ChartR
   const displayConfig = Object.fromEntries(displaySeries.map((item, index) => [item.displayKey, { label: item.label, color: analyticalSeriesColor(index) }]));
   const leftSeries = props.series.find((item) => item.axis !== "right") ?? props.series[0];
   const rightSeries = props.series.find((item) => item.axis === "right");
-  return (
-    <CardFrame {...props} description={normalized ? `${props.description ?? "Comparative movement"} · Normalized range 0–100` : props.description}>
-      <button className="chart-action-layer" aria-label={props.action ? `Open ${props.action}` : undefined} onClick={props.action ? () => navigate(props.action as "revenue") : undefined} tabIndex={props.action ? 0 : -1}>
-        <ChartContainer config={normalized ? displayConfig : chartConfig(props.series)} className="chart-standard" aria-label={`${props.title} chart`}>
+  const latest = props.data.at(-1) ?? {};
+  const summary = props.series.map((series) => `${series.label}: ${formatValue(latest[series.key], series.format ?? props.format)}`).join(" · ");
+  const chart = <ChartContainer config={normalized ? displayConfig : chartConfig(props.series)} className="chart-standard" aria-label={`${props.title} chart`}>
           <LineChart data={chartData} margin={{ top: !normalized && props.series.length === 1 && props.data.length <= 6 ? 28 : 12, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke="var(--grid-line)" />
             <XAxis dataKey={props.xKey} tickLine={false} axisLine={false} tickMargin={10} interval="preserveStartEnd" minTickGap={24} />
@@ -97,8 +96,13 @@ export function LineChartCard({ props }: { props: BaseCardProps & { data: ChartR
             </Line>)}
             {props.series.length > 1 ? <ChartLegend verticalAlign="top" /> : null}
           </LineChart>
-        </ChartContainer>
-      </button>
+        </ChartContainer>;
+  return (
+    <CardFrame {...props} description={normalized ? `${props.description ?? "Comparative movement"} · Normalized range 0–100` : props.description}>
+      <p className="sr-only">{summary}</p>
+      {props.action
+        ? <button className="chart-action-layer" aria-label={`Open ${props.action}`} onClick={() => navigate(props.action as "revenue")}>{chart}</button>
+        : <div className="chart-action-layer">{chart}</div>}
     </CardFrame>
   );
 }
@@ -109,8 +113,11 @@ export function ComparisonChart(props: Parameters<typeof LineChartCard>[0]) {
 
 export function AreaChartCard({ props }: { props: BaseCardProps & { data: ChartRow[]; xKey: string; series: Series[]; format?: string } }) {
   const firstSeries = props.series[0];
+  const latest = props.data.at(-1) ?? {};
+  const summary = props.series.map((series) => `${series.label}: ${formatValue(latest[series.key], series.format ?? props.format)}`).join(" · ");
   return (
     <CardFrame {...props}>
+      <p className="sr-only">{summary}</p>
       <ChartContainer config={chartConfig(props.series)} className="chart-standard" aria-label={`${props.title} chart`}>
         <AreaChart data={props.data} margin={{ top: 12, right: 8, bottom: 0, left: 0 }}>
           <defs>{props.series.map((series) => <linearGradient key={series.key} id={`fill-${series.key}`} x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor={`var(--color-${series.key})`} stopOpacity={0.18} /><stop offset="95%" stopColor={`var(--color-${series.key})`} stopOpacity={0} /></linearGradient>)}</defs>
@@ -134,9 +141,11 @@ export function BarChartCard({ props }: { props: BaseCardProps & { data: ChartRo
   const showHorizontalLabels = props.horizontal && !hasNegative && props.series.length === 1;
   const valueFormat = firstSeries?.format ?? props.format;
   const label = (value: unknown) => formatValue(value, valueFormat === "dop" ? "dopExact" : valueFormat);
+  const summary = props.series.map((series) => `${series.label}: ${formatValue(props.data.reduce((sum, row) => sum + Number(row[series.key] ?? 0), 0), series.format ?? props.format)}`).join(" · ");
   const layout = horizontalBarLayout(props.data.length, props.series.length, showHorizontalLabels ? props.data.map((row) => label(row[firstSeries.key])) : []);
   return (
     <CardFrame {...props}>
+      <p className="sr-only">{summary}</p>
       <div className={props.horizontal ? "horizontal-bar-viewport" : undefined} tabIndex={props.horizontal && layout.scroll ? 0 : undefined} role={props.horizontal && layout.scroll ? "region" : undefined} aria-label={props.horizontal && layout.scroll ? `${props.title}: desplázate para ver todos los grupos` : undefined}>
       <ChartContainer config={chartConfig(props.series)} className="chart-standard" style={props.horizontal ? { height: layout.height } : undefined} aria-label={`${props.title} chart`}>
         <BarChart data={props.data} layout={props.horizontal ? "vertical" : "horizontal"} margin={{ top: props.horizontal ? 12 : props.data.length <= 6 ? 23 : 12, right: props.horizontal ? layout.rightMargin : 10, bottom: 0, left: props.horizontal ? 8 : 0 }}>
@@ -252,7 +261,11 @@ export function DataTable({ props }: { props: BaseCardProps & TablePresentation 
           <option value="default">{t("Orden original")}</option>{props.columns.flatMap((column) => [<option key={`${column.key}:asc`} value={`${column.key}:asc`}>{column.label} ↑</option>, <option key={`${column.key}:desc`} value={`${column.key}:desc`}>{column.label} ↓</option>])}
         </select>
       </div>
-      <div className="table-scroll"><Table className="erp-table"><TableHeader><TableRow>{props.columns.map((column) => <TableHead key={column.key} aria-sort={sort?.key === column.key ? sort.descending ? "descending" : "ascending" : "none"}><button type="button" className="erp-sort-button" onClick={() => toggleSort(column.key)} aria-label={t(`Ordenar por ${column.label}`)}>{column.label}<ArrowUpDown size={11} /></button></TableHead>)}</TableRow></TableHeader><TableBody>{displayedRows.map((row, index) => <TableRow key={String(row.id ?? row.customer ?? index)} className={props.rowAction ? "clickable-row" : undefined} onClick={props.rowAction && String(row.id ?? "").includes("acme") ? () => openCustomer("acme") : undefined}>{props.columns.map((column) => <TableCell key={column.key} className={cn(column.format === "dop" && "erp-amount", column.key === "status" && "erp-status-cell")}>{column.key === "status" ? <span className="erp-status">{cellValue(row, column)}</span> : cellValue(row, column)}{column.key === "customer" && String(row.id ?? "").includes("acme") ? <ChevronRight size={13} /> : null}</TableCell>)}</TableRow>)}{visibleRows.length === 0 ? <TableRow><TableCell colSpan={props.columns.length}>{t("No hay coincidencias en esta vista.")}</TableCell></TableRow> : null}</TableBody></Table></div>
+      <div className="table-scroll"><Table className="erp-table"><TableHeader><TableRow>{props.columns.map((column) => <TableHead key={column.key} aria-sort={sort?.key === column.key ? sort.descending ? "descending" : "ascending" : "none"}><button type="button" className="erp-sort-button" onClick={() => toggleSort(column.key)} aria-label={t(`Ordenar por ${column.label}`)}>{column.label}<ArrowUpDown size={11} /></button></TableHead>)}</TableRow></TableHeader><TableBody>{displayedRows.map((row, index) => {
+        const acmeRow = String(row.id ?? "").includes("acme");
+        const actionable = Boolean(props.rowAction && acmeRow);
+        return <TableRow key={String(row.id ?? row.customer ?? index)} className={actionable ? "drilldown-row" : undefined}>{props.columns.map((column) => <TableCell key={column.key} className={cn(column.format === "dop" && "erp-amount", column.key === "status" && "erp-status-cell", column.key === "customer" && actionable && "drilldown-cell")}>{column.key === "status" ? <span className="erp-status">{cellValue(row, column)}</span> : column.key === "customer" && actionable ? <button type="button" className="drilldown-button" onClick={() => openCustomer("acme")} aria-label={t("Abrir detalle del cliente")}><span>{cellValue(row, column)}</span><ChevronRight size={13} /></button> : cellValue(row, column)}</TableCell>)}</TableRow>;
+      })}{visibleRows.length === 0 ? <TableRow><TableCell colSpan={props.columns.length}>{t("No hay coincidencias en esta vista.")}</TableCell></TableRow> : null}</TableBody></Table></div>
       <div className="erp-mobile-records">{displayedRows.map((row, index) => {
         const record = mobileTableRecord(row, props.columns, props);
         return <article key={String(row.id ?? index)} className="erp-mobile-record">
@@ -416,7 +429,18 @@ export function RetentionExplorer({ props }: { props: BaseCardProps & { data: Re
 
 export function SegmentTable({ props }: { props: BaseCardProps & { data: Record<string, unknown>[] } }) {
   const navigate = useDashboardStore((state) => state.navigate);
-  return <CardFrame {...props}><div className="segment-list">{props.data.map((item) => <button key={String(item.name)} onClick={() => item.name === "Enterprise" && navigate("revenue", "Enterprise")}><span>{String(item.name)}</span><strong>{formatValue(item.value as number, "currency")}</strong><em className={Number(item.change) < 0 ? "negative" : "positive"}>{Number(item.change) > 0 ? "+" : ""}{String(item.change)}%</em><ChevronRight size={14} /></button>)}</div></CardFrame>;
+  return <CardFrame {...props}><div className="segment-list">{props.data.map((item) => {
+    const actionable = item.name === "Enterprise";
+    const content = <>
+      <span>{String(item.name)}</span>
+      <strong>{formatValue(item.value as number, "currency")}</strong>
+      <em className={Number(item.change) < 0 ? "negative" : "positive"}>{Number(item.change) > 0 ? "+" : ""}{String(item.change)}%</em>
+      {actionable ? <ChevronRight size={14} /> : <span aria-hidden="true" />}
+    </>;
+    return actionable
+      ? <button key={String(item.name)} onClick={() => navigate("revenue", "Enterprise")}>{content}</button>
+      : <div key={String(item.name)} className="segment-row-static">{content}</div>;
+  })}</div></CardFrame>;
 }
 
 export function MovementCard({ props }: { props: BaseCardProps & { data: Record<string, unknown>[] } }) {

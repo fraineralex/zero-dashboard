@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -19,10 +20,10 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image", title: "Zero Dash — Un dashboard sin dashboard", description: "Empieza con una pregunta. Mira cómo cambia tu lienzo." },
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html
-      lang="es-DO"
+      lang="es"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body>{children}</body>

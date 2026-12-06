@@ -73,6 +73,7 @@ const { registry } = defineRegistry(dashboardCatalog, {
 });
 
 export function DashboardRenderer({ spec, loading }: { spec: DashboardSpec; loading: boolean }) {
+  const { t } = useLocale();
   const root = spec.elements[spec.root];
   const variant = layoutVariants[root?.type];
   if (!root || !variant) {
@@ -85,7 +86,7 @@ export function DashboardRenderer({ spec, loading }: { spec: DashboardSpec; load
         {root.children?.map((id) => {
           const element = spec.elements[id];
           if (!element) return null;
-          return <CanvasBlock key={id} id={id} element={element} balancedSpan={balancedSpans[id]}><Renderer spec={{ ...spec, root: id }} registry={registry} loading={loading} fallback={({ element: unknown }) => <div className="dashboard-card">Unknown component: {unknown.type}</div>} /></CanvasBlock>;
+          return <CanvasBlock key={id} id={id} element={element} balancedSpan={balancedSpans[id]}><Renderer spec={{ ...spec, root: id }} registry={registry} loading={loading} fallback={({ element: unknown }) => <div className="dashboard-card">{t("Componente no reconocido")}: {unknown.type}</div>} /></CanvasBlock>;
         })}
         {!root.children?.length ? <EmptyCanvas /> : null}
       </Layout>
@@ -120,6 +121,7 @@ function CanvasBlock({ id, element, balancedSpan, children }: { id: string; elem
 }
 
 function EmptyCanvas() {
+  const { t } = useLocale();
   const open = useDashboardStore((state) => state.setCommandOpen);
-  return <div className="empty-canvas"><span>Blank canvas</span><h2>Build exactly the view you need.</h2><p>Open the view library or describe the numbers, comparisons, and level of detail you want.</p><button onClick={() => open(true)}>Add a view</button></div>;
+  return <div className="empty-canvas"><span>{t("Lienzo vacío")}</span><h2>{t("Construye exactamente la vista que necesitas.")}</h2><p>{t("Abre la biblioteca de ideas o describe tus números, comparaciones y nivel de detalle.")}</p><button onClick={() => open(true)}>{t("Agregar una vista")}</button></div>;
 }
