@@ -267,7 +267,7 @@ export function DataTable({ props }: { props: BaseCardProps & TablePresentation 
         return <TableRow key={String(row.id ?? row.customer ?? index)} className={actionable ? "drilldown-row" : undefined}>{props.columns.map((column) => <TableCell key={column.key} className={cn(column.format === "dop" && "erp-amount", column.key === "status" && "erp-status-cell", column.key === "customer" && actionable && "drilldown-cell")}>{column.key === "status" ? <span className="erp-status">{cellValue(row, column)}</span> : column.key === "customer" && actionable ? <button type="button" className="drilldown-button" onClick={() => openCustomer("acme")} aria-label={t("Abrir detalle del cliente")}><span>{cellValue(row, column)}</span><ChevronRight size={13} /></button> : cellValue(row, column)}</TableCell>)}</TableRow>;
       })}{visibleRows.length === 0 ? <TableRow><TableCell colSpan={props.columns.length}>{t("No hay coincidencias en esta vista.")}</TableCell></TableRow> : null}</TableBody></Table></div>
       <div className="erp-mobile-records">{displayedRows.map((row, index) => {
-        const record = mobileTableRecord(row, props.columns, props);
+        const record = mobileTableRecord(row, props.columns, { ...props, rowLabel: props.rowLabel ?? t("Resultado solicitado") });
         return <article key={String(row.id ?? index)} className="erp-mobile-record">
           <div className="erp-mobile-record-head">
             <strong>{record.identity}</strong>
@@ -286,40 +286,42 @@ export function DataTable({ props }: { props: BaseCardProps & TablePresentation 
 }
 
 export function CustomerRanking({ props }: { props: BaseCardProps & { data: { rank: number; id: string; name: string; segment: string; value: number }[] } }) {
+  const { t } = useLocale();
   const maximum = Math.max(...props.data.map((row) => row.value), 1);
   const total = props.data.reduce((sum, row) => sum + row.value, 0);
   const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
   return <CardFrame {...props} className="customer-ranking-card">
-    <div className="customer-ranking-meta"><span>{props.data.length} clientes identificados</span><span>USD · datos demo</span></div>
+    <div className="customer-ranking-meta"><span>{t(`${props.data.length} clientes identificados`)}</span><span>{t("USD · datos demo")}</span></div>
     <Table className="customer-ranking-table">
       <TableHeader><TableRow>
         <TableHead className="ranking-index">#</TableHead>
-        <TableHead>Cliente</TableHead>
-        <TableHead className="ranking-share">Peso en el grupo</TableHead>
-        <TableHead className="ranking-amount">Facturación</TableHead>
+        <TableHead>{t("Cliente")}</TableHead>
+        <TableHead className="ranking-share">{t("Peso en el grupo")}</TableHead>
+        <TableHead className="ranking-amount">{t("Facturación")}</TableHead>
       </TableRow></TableHeader>
       <TableBody>{props.data.length ? props.data.map((row) => <TableRow key={row.id}>
         <TableCell className="ranking-index"><span className="ranking-position">{String(row.rank).padStart(2, "0")}</span></TableCell>
         <TableCell><div className="ranking-identity"><strong title={row.name}>{row.name}</strong><span>{row.segment} · {row.id}</span></div></TableCell>
         <TableCell className="ranking-share"><div className="ranking-share-content"><span className="ranking-track"><span style={{ width: `${(row.value / maximum) * 100}%` }} /></span><span>{total ? `${((row.value / total) * 100).toFixed(1)}%` : "0%"}</span></div></TableCell>
         <TableCell className="ranking-amount">{currency.format(row.value)}</TableCell>
-      </TableRow>) : <TableRow><TableCell colSpan={4} className="ranking-empty">No hay clientes para este período.</TableCell></TableRow>}</TableBody>
-      {props.data.length ? <TableFooter><TableRow><TableCell colSpan={2}>Total del grupo</TableCell><TableCell className="ranking-share">100%</TableCell><TableCell className="ranking-amount">{currency.format(total)}</TableCell></TableRow></TableFooter> : null}
+      </TableRow>) : <TableRow><TableCell colSpan={4} className="ranking-empty">{t("No hay clientes para este período.")}</TableCell></TableRow>}</TableBody>
+      {props.data.length ? <TableFooter><TableRow><TableCell colSpan={2}>{t("Total del grupo")}</TableCell><TableCell className="ranking-share">100%</TableCell><TableCell className="ranking-amount">{currency.format(total)}</TableCell></TableRow></TableFooter> : null}
     </Table>
   </CardFrame>;
 }
 
 export function BillingLedger({ props }: { props: BaseCardProps & { data: { id: string; name: string; segment: string; billedAt: string; billedOn: string; amount: number }[] } }) {
+  const { t } = useLocale();
   const total = props.data.reduce((sum, row) => sum + row.amount, 0);
   const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
   return <CardFrame {...props} className="customer-ranking-card billing-ledger-card">
-    <div className="customer-ranking-meta"><span>{props.data.length} clientes identificados · más reciente primero</span><span>USD · registros simulados</span></div>
+    <div className="customer-ranking-meta"><span>{t(`${props.data.length} clientes identificados · más reciente primero`)}</span><span>{t("USD · registros simulados")}</span></div>
     <Table className="customer-ranking-table billing-ledger-table">
       <TableHeader><TableRow>
         <TableHead className="ranking-index">#</TableHead>
-        <TableHead>Cliente</TableHead>
-        <TableHead className="ledger-date">Fecha de emisión</TableHead>
-        <TableHead className="ranking-amount"><span className="ledger-full-label">Importe facturado</span><span className="ledger-short-label">Importe</span></TableHead>
+        <TableHead>{t("Cliente")}</TableHead>
+        <TableHead className="ledger-date">{t("Fecha de emisión")}</TableHead>
+        <TableHead className="ranking-amount"><span className="ledger-full-label">{t("Importe facturado")}</span><span className="ledger-short-label">{t("Importe")}</span></TableHead>
       </TableRow></TableHeader>
       <TableBody>{props.data.map((row, index) => <TableRow key={`${row.id}-${row.billedAt}`}>
         <TableCell className="ranking-index"><span className="ranking-position">{String(index + 1).padStart(2, "0")}</span></TableCell>
@@ -327,7 +329,7 @@ export function BillingLedger({ props }: { props: BaseCardProps & { data: { id: 
         <TableCell className="ledger-date"><time dateTime={row.billedAt}>{row.billedOn}</time></TableCell>
         <TableCell className="ranking-amount">{currency.format(row.amount)}</TableCell>
       </TableRow>)}</TableBody>
-      <TableFooter><TableRow><TableCell colSpan={3}>Total de los {props.data.length} registros mostrados</TableCell><TableCell className="ranking-amount">{currency.format(total)}</TableCell></TableRow></TableFooter>
+      <TableFooter><TableRow><TableCell colSpan={3}>{t(`Total de los ${props.data.length} registros mostrados`)}</TableCell><TableCell className="ranking-amount">{currency.format(total)}</TableCell></TableRow></TableFooter>
     </Table>
   </CardFrame>;
 }

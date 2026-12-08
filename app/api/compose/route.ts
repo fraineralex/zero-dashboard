@@ -42,6 +42,7 @@ const requestSchema = z.object({
     investigation: z.enum(["enterprise_decline", "decline_customers", "customer_risk", "cohort_comparison"]).optional(),
   }),
   edit: editSchema.optional(),
+  locale: z.enum(["es", "en"]).default("es"),
 });
 
 const windows = new Map<string, { count: number; resetAt: number }>();
@@ -371,7 +372,7 @@ export async function POST(request: Request) {
             logCompositionFailure("jev-module-comparison", error);
           }
           try {
-            const generated = await composeWithLuna(payload.intent, resolved.candidates, prepared, AbortSignal.timeout(10_000));
+            const generated = await composeWithLuna(payload.intent, resolved.candidates, prepared, AbortSignal.timeout(10_000), payload.locale);
             const issue = requestFidelityIssue(payload.intent, generated);
             if (issue) throw new Error(issue);
             send({ type: "step", spec: generated, diagnostics: { mode: "luna", stopReason: "validated-module-comparison", uiMemory } });
@@ -426,7 +427,7 @@ export async function POST(request: Request) {
         let generatedRecipeFallback = false;
         if (compositionStrategy === "generate_recipe") {
           try {
-            const generated = await composeWithLuna(payload.intent, resolved.candidates, fallback, AbortSignal.timeout(10_000));
+            const generated = await composeWithLuna(payload.intent, resolved.candidates, fallback, AbortSignal.timeout(10_000), payload.locale);
             const issue = requestFidelityIssue(payload.intent, generated);
             if (issue) throw new Error(`Generated composition failed request fidelity: ${issue}`);
             send({ type: "step", spec: generated, diagnostics: { mode: "luna", candidateCount: resolved.candidates.length, resolverMs: resolved.resolverMs, stopReason: "validated-generated-recipe-composition", uiMemory } });

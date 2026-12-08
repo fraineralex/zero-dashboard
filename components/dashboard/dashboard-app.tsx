@@ -157,7 +157,7 @@ export function DashboardApp() {
   useEffect(() => { const onKeyDown = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "d") { event.preventDefault(); setDeveloperMode(true); } }; window.addEventListener("keydown", onKeyDown); return () => window.removeEventListener("keydown", onKeyDown); }, [setDeveloperMode]);
   const announcement = useMemo(() => {
     if (status === "composing") return t("Preparando tu vista");
-    if (error) return error;
+    if (error) return t(error);
     if (!blockCount) return "";
     const title = String(displaySpec.elements[displaySpec.root]?.props.title ?? t("Vista lista"));
     return `${title}. ${blockCount} ${t("bloques")}.`;
@@ -176,7 +176,7 @@ export function DashboardApp() {
     <div className="sr-only" role="status" aria-live="polite">{announcement}</div>
     <main className="analytics-canvas" aria-busy={status === "composing"}>
       {blockCount ? <div className="canvas-controlbar"><div><span className={cn("live-dot", status === "composing" && "working")} /><strong>{blockCount} {t("bloques")}</strong>{rememberedRecipe ? <span className="memory-badge"><Sparkles size={11} />{t("Vista reutilizada")}</span> : lastIntent ? <p title={lastIntent}>{lastIntent}</p> : <p>{t("Tu lienzo, a tu manera")}</p>}</div><button onClick={() => setCommandOpen(true)}><LayoutGrid size={14} />{t("Explorar ideas")}</button></div> : null}
-      {error ? <div className="inline-error" role="alert"><CircleAlert size={15} /><span>{error}</span><button onClick={resetCanvas}>{t("Reiniciar")}</button></div> : null}
+      {error ? <div className="inline-error" role="alert"><CircleAlert size={15} /><span>{t(error)}</span><button onClick={resetCanvas}>{t("Reiniciar")}</button></div> : null}
       <div className={cn("composition-status", status === "composing" && "visible")} aria-hidden={status !== "composing"}><span /><p>{t("Preparando tu vista")}</p></div>
       {!blockCount ? <EmptyCanvas /> : <div id="canvas-export-target" ref={resultAnchor} tabIndex={-1}><div className="spec-transition" key={revision}><DashboardRenderer spec={displaySpec} loading={status === "composing"} /></div><footer className="canvas-signature"><strong>Zero Dash</strong><span>{t("Un dashboard sin dashboard")} · {t("Datos de demostración")}</span></footer></div>}
     </main><CommandCenter /><DeveloperPanel />
