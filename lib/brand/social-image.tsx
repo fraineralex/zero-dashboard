@@ -102,12 +102,9 @@ export function SocialShareImage() {
 
 function MotionHeading() {
   return (
-    <div style={{ display: "flex", flexDirection: "column", fontSize: 58, lineHeight: 1.04, letterSpacing: "-0.05em", fontWeight: 600 }}>
-      <span>Ask once.</span>
-      <span style={{ display: "flex", flexWrap: "wrap" }}>
-        <span style={{ color: brand.muted }}>See the</span>
-        <span> dashboard.</span>
-      </span>
+    <div style={{ display: "flex", flexDirection: "column", fontSize: 58, lineHeight: 1.04, fontWeight: 600 }}>
+      <span style={{ letterSpacing: "-0.05em" }}>Ask once.</span>
+      <div style={{ fontSize: 58, fontWeight: 600, color: brand.foreground }}>See the dashboard.</div>
     </div>
   );
 }
