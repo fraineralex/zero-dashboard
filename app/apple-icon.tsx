@@ -16,10 +16,10 @@ export default function AppleIcon() {
         alignItems: "center",
         justifyContent: "center",
         gap: 14,
-        background: brand.background,
+        background: brand.iconTile,
       }}
     >
-      <ZeroDashMark size={92} stroke={3} />
+      <ZeroDashMark size={92} stroke={3.2} color={brand.iconMark} />
       <div
         style={{
           display: "flex",
@@ -27,12 +27,11 @@ export default function AppleIcon() {
           gap: 6,
           fontSize: 28,
           letterSpacing: "-0.04em",
-          color: brand.foreground,
           fontFamily: "ui-sans-serif, system-ui, sans-serif",
         }}
       >
-        <span style={{ fontWeight: 620 }}>Zero</span>
-        <span style={{ color: brand.muted }}>Dash</span>
+        <span style={{ fontWeight: 620, color: brand.iconMark }}>Zero</span>
+        <span style={{ color: "#b5b5b5" }}>Dash</span>
       </div>
     </div>,
     size,

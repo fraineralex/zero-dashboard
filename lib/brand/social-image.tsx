@@ -104,9 +104,9 @@ function MotionHeading() {
   return (
     <div style={{ display: "flex", flexDirection: "column", fontSize: 58, lineHeight: 1.04, letterSpacing: "-0.05em", fontWeight: 600 }}>
       <span>Ask once.</span>
-      <span>
-        <span style={{ color: brand.muted }}>See the </span>
-        dashboard.
+      <span style={{ display: "flex", flexWrap: "wrap" }}>
+        <span style={{ color: brand.muted }}>See the</span>
+        <span> dashboard.</span>
       </span>
     </div>
   );

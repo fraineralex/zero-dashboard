@@ -14,11 +14,11 @@ export default function Icon() {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        background: brand.background,
+        background: brand.iconTile,
         borderRadius: 7,
       }}
     >
-      <ZeroDashMark size={20} stroke={1.4} />
+      <ZeroDashMark size={20} stroke={1.5} color={brand.iconMark} />
     </div>,
     size,
   );

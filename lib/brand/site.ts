@@ -23,4 +23,6 @@ export const brand = {
   chart2: "#42856f",
   chart3: "#68947f",
   chartAccent: "#d0ad6d",
+  iconTile: "#171717",
+  iconMark: "#f5f7f5",
 } as const;
