@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { createContext, contextFromIntent } from "@/lib/dashboard/context";
+import { currentLocale } from "@/lib/dashboard/use-locale";
 import { buildDefaultSpec, buildEmptySpec, selectedComponents } from "@/lib/dashboard/specs";
 import type { AnalyticsArea, AnalyticsContext, CompositionDiagnostics, DashboardSpec } from "@/types/analytics";
 
@@ -138,7 +139,7 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
       const response = await fetch("/api/compose", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ intent: trimmed, context: nextContext, source, edit }),
+        body: JSON.stringify({ intent: trimmed, context: nextContext, source, edit, locale: currentLocale() }),
         signal: controller.signal,
       });
       if (!response.ok) {
