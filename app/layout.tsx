@@ -1,6 +1,14 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
+import {
+  SITE_AUTHOR,
+  SITE_AUTHOR_URL,
+  SITE_DESCRIPTION,
+  SITE_NAME,
+  SITE_TAGLINE,
+  SITE_URL,
+} from "@/lib/brand/site";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -13,11 +21,43 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const openGraphTitle = `${SITE_NAME}: ${SITE_TAGLINE}`;
+
 export const metadata: Metadata = {
-  title: "Zero Dash — Un dashboard sin dashboard",
-  description: "Empieza con una pregunta. Zero Dash transforma tus consultas por texto o voz en gráficos y datos útiles, en un solo lienzo. Demo con datos simulados.",
-  openGraph: { title: "Zero Dash — Un dashboard sin dashboard", description: "Cero gráficos al entrar. Toda tu empresa cuando preguntas.", siteName: "Zero Dash", locale: "es_DO", type: "website" },
-  twitter: { card: "summary_large_image", title: "Zero Dash — Un dashboard sin dashboard", description: "Empieza con una pregunta. Mira cómo cambia tu lienzo." },
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: SITE_NAME,
+    template: `%s | ${SITE_NAME}`,
+  },
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  authors: [{ name: SITE_AUTHOR, url: SITE_AUTHOR_URL }],
+  creator: SITE_AUTHOR,
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    locale: "en_US",
+    url: SITE_URL,
+    siteName: SITE_NAME,
+    title: openGraphTitle,
+    description: SITE_DESCRIPTION,
+    images: [
+      {
+        url: "/opengraph-image",
+        width: 1200,
+        height: 630,
+        alt: openGraphTitle,
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: openGraphTitle,
+    description: SITE_TAGLINE,
+    images: ["/twitter-image"],
+  },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
