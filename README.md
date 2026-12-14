@@ -1,231 +1,104 @@
+<div align="center">
+
 # Zero Dash
 
-Zero Dash is an analytics product whose central canvas starts empty and adapts
-to the question being investigated. Ask by text or continuous voice, compose a
-view, and export the resulting canvas as PNG or print it to PDF.
+**Ask a business question. Get an interactive dashboard you can check, edit and export.**
 
-The application is not a chatbot beside a dashboard. The dashboard itself is
-the answer. The shell stays stable while only the analytical canvas is
-recomposed.
+[**Try the live demo ↗**](https://jevdash.vercel.app) · [Run locally](#run-locally) · [How it works](#how-it-works) · [Testing](#testing)
 
-## Architecture
+</div>
 
-```text
-click / suggestion / text / voice
-            ↓
-  read-only question plan
-  (fast semantic plan or Luna)
-            ↓
-  whitelisted ERP fields + period
-            ↓
-  query execution + fidelity check
-            ↓
-  responsive json-render Spec
-            ↓
-  approved React registry
-            ↓
-  shadcn-style analytics UI
-```
+[![Three typed requests generate a sales comparison, a payroll donut and a customer ranking in Zero Dash.](docs/images/zero-dash.gif)](https://jevdash.vercel.app)
 
-Application code owns every value, component, chart, layout, and action. For
-business questions the model may propose a declarative plan, but only the
-server executes whitelisted, read-only fields. It cannot produce JSX, CSS,
-SQL, arbitrary Odoo calls, or business numbers. Known requests use the same
-executor without model latency. The renderer chooses compact metric, chart,
-and record blocks from the approved registry, not a fixed dashboard page.
+**24-second walkthrough** · [Download the MP4](https://raw.githubusercontent.com/fraineralex/zero-dashboard/main/docs/images/zero-dash.mp4) · [Inspect the full comparison](docs/images/comparison.png)
 
-The ERP provider is currently a **simulated Dominican company**, not a live
-Odoo connection. It includes dated invoices and credit notes so questions
-about today's billing and this month's credit-note consumption can be
-demonstrated without substituting unrelated SaaS MRR. Production use requires
-an authenticated, company-scoped provider for each exposed model plus
-permissions on every queried record. A missing period or unsupported
-operation must produce an explicit unavailable/empty result, never another
-period's numbers.
+*How do sales, purchases and payroll compare?* In the demo month, sales orders total **RD$1.11M**, purchase orders **RD$1.02M** and employer payroll costs **RD$775.4K**. The table under the chart explains why subtracting those bars would give a misleading estimate of cash flow.
 
-Top-level navigation and known drill-downs are immediate and deterministic.
-Large analytical changes start a new batched composition. Narrow refinements
-send only a compact edit context (`baseIntent`); the server reconstructs any
-trusted seed spec locally.
+## Try it in a minute
 
-## Stack
+Open the [demo](https://jevdash.vercel.app) and select **EN** in the top right. Start with an empty canvas, then type, speak or pick a suggested question. The three examples work with simulated data and require no API key.
 
-- Next.js 16.3.8, App Router, React 19, and TypeScript
-- Tailwind CSS 4 with a restrained Geist-based visual system
-- shadcn Charts conventions over Recharts (`ChartContainer`, `ChartTooltip`,
-  `ChartTooltipContent`, semantic chart tokens, and legends)
-- json-render catalog, registry, renderer, and experimental Jev composer
-- Jev (`typesafe-ai/jev`) through Vercel AI Gateway
-- Zustand for the interactive analytics context and history
-- Web Speech API for Vox
-- Vitest for deterministic logic
+| 1 · Choose a question | 2 · Check the breakdown | 3 · Explore individual customers |
+| :--- | :--- | :--- |
+| [![Welcome screen with three suggested questions](docs/images/welcome.png)](docs/images/welcome.png) | [![Payroll donut and four department rows](docs/images/payroll.png)](docs/images/payroll.png) | [![Top five customers ranked by monthly billing](docs/images/customers.png)](docs/images/customers.png) |
+| Pick **How is my payroll distributed?** | Compare the four department amounts with the **RD$775,420** total. | Click **Reset**, then **Who are my best customers?** Filter the table by customer name. |
 
-## json-render and Jev revision
+Select any thumbnail in the table to enlarge it. To recreate the first chart in the walkthrough, choose **How do sales, purchases and payroll compare?** on the welcome screen.
 
-The official json-render documentation still described the Jev composer as
-unreleased when this project was built. The project therefore follows the
-official source-build path and pins both local packages to the same repository
-revision:
+- **Edit the view.** Duplicate, resize or remove blocks. Use **Undo** to step back.
+- **Share a result.** Open **Export** to save a PNG or use the print dialog to save a PDF.
+- **Ask by voice.** In a compatible browser, allow microphone access and speak in English or Spanish. Press Escape to end the session. Typed input works without a microphone.
+- **Inspect a request.** Press `Ctrl + Shift + D` or `Cmd + Shift + D` to see the input source, composition mode, selected components and timing.
 
-```text
-json-render commit: 3ad381881194e7011ad3ccd6d668033495a06c29
-@json-render/core: 0.21.0 source tarball
-@json-render/react: 0.21.0 source tarball
-```
+## Run locally
 
-The tarballs and provenance note live in `vendor/`. No caret or tilde range is
-used for either experimental package. Review json-render release notes and
-rebuild both packages together before changing this revision.
-
-The server route uses the current experimental APIs:
-
-- `experimental_composeSpec`
-- `experimental_createEvaluator`
-- model `typesafe-ai/jev`
-
-The evaluator and `AI_GATEWAY_API_KEY` remain server-only.
-
-## Local setup
-
-Requirements: Node.js 22 or newer and pnpm 9.15.9.
+Use **Node.js 24** and **pnpm 9.15.9**. The commands below use Corepack to pick up the pnpm version pinned in [package.json](package.json).
 
 ```bash
-pnpm install
-pnpm dev
+git clone https://github.com/fraineralex/zero-dashboard.git
+cd zero-dashboard
+corepack pnpm install --frozen-lockfile
+corepack pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open [localhost:3000](http://localhost:3000). Select the payroll example and look for a donut chart followed by four department rows. The demo data ships with the repository. You can skip database setup, Odoo and AI credentials.
 
-## Live demo
+If Corepack is unavailable, install pnpm 9.15.9 with `npm install --global pnpm@9.15.9` and run the commands without the `corepack` prefix. If port 3000 is busy, use `corepack pnpm dev -p 3100` and open [localhost:3100](http://localhost:3100).
 
-Hosted demo: [https://jevdash.vercel.app](https://jevdash.vercel.app).
+<details>
+<summary><strong>Optional · Enable model-assisted questions</strong></summary>
 
-For real Jev composition, copy `.env.example` to `.env.local` and set:
+Create a file named `.env.local` in the project root, add your Vercel AI Gateway key and restart the dev server.
 
-```text
-AI_GATEWAY_API_KEY=...
+```dotenv
+AI_GATEWAY_API_KEY=your_gateway_key_here
 ```
 
-The Vercel AI Gateway team must allow the `typesafe-ai` provider. There is no
-`OPENAI_API_KEY` requirement and no voice-service API key.
+Keep the key server-side and out of Git. Your gateway team needs access to the configured planning model and the `typesafe-ai/jev` evaluator. Model requests may incur charges. Voice recognition uses the browser's Web Speech API.
 
-Without an AI Gateway credential, deterministic dashboards, supported typed
-questions, navigation, and Vox transcript capture continue to work. A new
-question that requires Luna planning returns an explicit unavailable response
-until a credential is configured; it does not silently substitute a generic
-dashboard. The endpoint marks that path as `development-fallback`.
+Without a key, prepared queries still run. A question that needs a model-generated plan can return an unavailable response. Use the inspector to see which path a request took.
 
-## Deterministic dataset and analytics
+</details>
 
-`lib/dataset/seed.ts` creates 2,481 reproducible SaaS customers with 12 months
-of MRR and usage history, plans, segments, countries, acquisition sources,
-payments, seats, and customer health. Acme Corp, Meridian Systems, Northstar
-Labs, Helix Health, and Atlas Commerce carry intentional, testable storylines.
+## How it works
 
-The analytics engine derives current and previous revenue, plan/country/segment
-breakdowns, MRR movement, churn, net retention, acquisition conversion, risk,
-loss contributors, and peer comparisons. Jev never receives the raw dataset.
+The question determines both **what to calculate** and **how to display it**. For example, “Who are my best customers?” uses monthly billing as the ranking metric. Zero Dash groups invoices by customer, sorts the totals, takes the top five and displays the same result as a chart and a table.
 
-The separate ERP demo provider exposes purchase orders, sales orders/lines,
-invoices, credit notes, POS tickets, expense entries, payroll runs and taxes,
-stock, attendance, and journal entries. `lib/erp/business-question.ts` contains
-the validated query contract, execution, and view composition. ERP questions
-that are not covered by a prepared plan go to a bounded, model-generated query
-plan. Unsupported periods or missing records are explicit rather than replaced
-by SaaS revenue. Adding a real module means registering its read-only
-fields/date semantics, an authorized provider, and request/result fidelity
-cases. Merely adding a component is not sufficient.
+| Stage | What happens | Source |
+| --- | --- | --- |
+| Capture | Text, suggested questions and final voice transcripts enter the same request flow. | [Dashboard](components/dashboard/dashboard-app.tsx) · [Vox](lib/voice/use-vox.ts) |
+| Plan | Recognized questions use prepared plans. For more complex requests, a model can propose a structured query. | [Compose route](app/api/compose/route.ts) |
+| Calculate | The server validates fields and periods, runs read-only operations and computes the numbers. The model has no direct SQL or Odoo access. | [Business queries](lib/erp/business-question.ts) |
+| Verify | Checks compare the requested metric, grouping and visualization against the proposed result. Missing data can produce an explicit empty or unavailable view. | [Fidelity checks](lib/dashboard/fidelity.ts) |
+| Render | The client receives a JSON specification and renders registered React components. The current view stays visible while the next one is prepared. | [Dashboard components](components/dashboard) |
 
-The demo is **not connected to Odoo**. Its sample records cannot answer every
-business question. Real deployment needs authenticated, company-scoped Odoo
-adapters; accounting definitions agreed per company; and persistent,
-versioned recipe storage before newly generated recipes can be reused across
-users. The current in-code recipe registry is curated, not a durable shared
-memory. The model creates validated specifications from available fields; it
-does not execute generated JSX, SQL, or arbitrary Odoo RPC.
+**Built with** Next.js App Router, React, TypeScript, Tailwind CSS, Recharts, Zustand and json-render. The [vendored json-render packages](vendor/README.md) share a pinned source revision so the experimental Jev composer and React renderer stay compatible.
 
-## Vox architecture
+### What the data represents
 
-Vox uses browser-native `SpeechRecognition` with the
-`webkitSpeechRecognition` fallback:
+The screenshots use a **fictional Dominican company**. Its ERP records cover sales, purchasing, payroll, invoices, credit notes, inventory and point-of-sale tickets. The demo clock can differ from today's date. Read the period shown above each chart.
 
-- `continuous = true`
-- `interimResults = true`
-- locale `es-DO` (or the browser's Spanish locale) for Spanish and `en-US` for English
-- interim results update only the live transcript
-- a qualifying final phrase enters the same intent pipeline as typed input after a brief pause
-- stopping voice discards any still-pending phrase; it does not undo a request already sent
-- cancel calls `abort()` and does not alter the dashboard
-- after each answer, listening can resume in the same session
-- Escape or switching to a hidden tab ends the voice session
-- permission denial, no-speech, missing microphone, and unsupported browsers
-  preserve the current canvas and keep typed commands available
+A separate [seeded SaaS dataset](lib/dataset/seed.ts) contains 2,481 customers and 12 months of history for recurring revenue, churn and retention analysis. These metrics stay separate from ERP billing.
 
-No paid speech-to-text service is used. Browser support and recognition service
-availability vary; Chromium-based browsers provide the target experience.
+There is no live Odoo connection. A production integration would need authenticated, company-scoped data access, record permissions and agreed accounting definitions. See the [audit and scenario matrix](AUDIT.md) for coverage and limitations.
 
-## Performance model
+## Testing
 
-- The Overview is deterministic and prerenderable; it is never hidden behind an
-  AI request.
-- Navigation uses precomputed specs and avoids AI calls.
-- The local dataset is generated from a fixed seed and analytics are computed
-  once per runtime module.
-- Candidate payloads contain configured aggregates, not transactions.
-- Jev creation defaults to batched composition and streams full validated spec
-  snapshots as NDJSON.
-- The current dashboard stays visible with a small `aria-busy` composing state
-  until a valid replacement arrives.
-- The compose route uses the Node.js runtime, a 45-second Fluid
-  Compute-compatible duration, bounded body/context validation, cancellation,
-  and request throttling for both anonymous traffic and model-backed planning.
+From the repository root, run these checks independently.
 
-## Developer Mode
+| Command | Purpose |
+| --- | --- |
+| `corepack pnpm test` | Run the Vitest suite, including calculations, query validation and chart contracts. |
+| `corepack pnpm test:watch` | Rerun affected tests while editing. |
+| `corepack pnpm lint` | Check the source with ESLint. |
+| `corepack pnpm exec tsc --noEmit` | Check TypeScript types. |
+| `corepack pnpm build` | Create a production build. |
+| `corepack pnpm start` | Serve the completed build locally. Stop the dev server first if it uses the same port. |
 
-Open the small settings control in the header or press `Ctrl/Cmd + Shift + D`.
-It shows the real input source, composition mode, candidate count, selected
-components, chosen layout, resolver time, first-spec time, total time, and the
-typed analytics context.
-
-## Tests and quality checks
+To exercise the running API, keep the dev server open and run this in a second terminal.
 
 ```bash
-pnpm test
-pnpm lint
-pnpm build
+corepack pnpm eval:production http://localhost:3000
 ```
 
-```bash
-pnpm exec tsc --noEmit
-```
-
-The logic tests cover deterministic generation, analytics invariants, the exact
-demo context transitions, candidate-set bounds, payroll growth formulas,
-credit-note reconciliation, today's named invoices, POS grouping, and exact
-ticket limits.
-
-## Demo flow
-
-1. Start at the empty welcome screen.
-2. Click **¿Cómo se distribuye mi nómina?**
-3. Compare the donut with the four auditable rows below it.
-4. Open Developer Mode with `Ctrl/Cmd + Shift + D`.
-5. Ask **Gráfico mostrando nómina vs compras vs ventas**.
-6. Ask **Muéstrame los 5 clientes que más facturaron este mes con nombres y montos**.
-
-The same journey works with typed input on browsers that do not implement the
-Web Speech API.
-
-## Evaluation script
-
-`pnpm eval:production [baseUrl] [scenario-filter]` sends compose requests to
-`/api/compose` for each selected scenario and validates the returned
-chart/table contract. It defaults to `http://localhost:3000`, so pass an
-explicit URL when targeting a deployed demo.
-
-## Experimental caveats
-
-Jev composition APIs can change without a major release. A valid composed spec
-does not guarantee analytical relevance, so the candidate descriptions and
-deterministic fallback are covered by tests. If composition errors, times out,
-or returns no usable root, the last valid dashboard remains visible.
+Despite the script name, this command targets your local server. It sends business questions to the compose endpoint and checks the returned charts and tables. Model-backed scenarios can use gateway credits when a key is configured.
