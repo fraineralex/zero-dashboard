@@ -8,9 +8,11 @@
 
 </div>
 
-[![Three typed requests generate a sales comparison, a payroll donut and a customer ranking in Zero Dash.](docs/images/zero-dash.gif)](https://jevdash.vercel.app)
+[![Three captioned voice requests generate a sales comparison, a payroll donut and a customer ranking in Zero Dash.](docs/images/zero-dash.gif)](docs/images/zero-dash.mp4)
 
-**24-second walkthrough** · [Download the MP4](https://raw.githubusercontent.com/fraineralex/zero-dashboard/main/docs/images/zero-dash.mp4) · [Inspect the full comparison](docs/images/comparison.png)
+[**Watch with sound · 30 seconds**](docs/images/zero-dash.mp4) · [Download the MP4](https://raw.githubusercontent.com/fraineralex/zero-dashboard/main/docs/images/zero-dash.mp4) · [Inspect the full comparison](docs/images/comparison.png)
+
+The silent preview shows Vox turning three spoken requests into charts. For this recording, Windows Speech Recognition transcribed synthetic English audio using a limited vocabulary. A recording adapter replayed those transcripts through Vox. The live app uses your browser’s speech recognition.
 
 *How do sales, purchases and payroll compare?* In the demo month, sales orders total **RD$1.11M**, purchase orders **RD$1.02M** and employer payroll costs **RD$775.4K**. The table under the chart explains why subtracting those bars would give a misleading estimate of cash flow.
 
@@ -23,7 +25,9 @@ Open the [demo](https://jevdash.vercel.app) and select **EN** in the top right. 
 | [![Welcome screen with three suggested questions](docs/images/welcome.png)](docs/images/welcome.png) | [![Payroll donut and four department rows](docs/images/payroll.png)](docs/images/payroll.png) | [![Top five customers ranked by monthly billing](docs/images/customers.png)](docs/images/customers.png) |
 | Pick **How is my payroll distributed?** | Compare the four department amounts with the **RD$775,420** total. | Click **Reset**, then **Who are my best customers?** Filter the table by customer name. |
 
-Select any thumbnail in the table to enlarge it. To recreate the first chart in the walkthrough, choose **How do sales, purchases and payroll compare?** on the welcome screen.
+Select any thumbnail in the table to enlarge it. To recreate the first chart in the walkthrough, choose *The silent preview shows Vox turning three spoken requests into charts. For this recording, Windows Speech Recognition transcribed synthetic English audio using a limited vocabulary. A recording adapter replayed those transcripts through Vox. The live app uses your browser’s speech recognition.
+
+*How do sales, purchases and payroll compare?** on the welcome screen.
 
 - **Edit the view.** Duplicate, resize or remove blocks. Use **Undo** to step back.
 - **Share a result.** Open **Export** to save a PNG or use the print dialog to save a PDF.
